@@ -1,6 +1,3 @@
-// Build and launch a macOS desktop app for recording, isolated from the installed app and home.
-//   bun scripts/desktop-demo.ts [--home <new directory under the system temp directory>]
-// The script stays alive with the app; stop it when the recording ends.
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -15,7 +12,6 @@ const temp = realpathSync(tmpdir());
 if (requestedHome) {
   const parent = realpathSync(dirname(requestedHome));
   if (parent !== temp && !parent.startsWith(temp + sep)) throw new Error('--home must be a new directory under the system temp directory');
-  // An existing path could be a live Seismic home or a symlink to one. Never attach to it.
   if (existsSync(requestedHome)) throw new Error(`demo home already exists: ${requestedHome}`);
 }
 const take = mkdtempSync(join(temp, 'seismic-desktop-take-'));
@@ -27,7 +23,6 @@ const built = Bun.spawnSync([process.execPath, join(root, 'scripts/build-app.ts'
   cwd: root, stdout: 'inherit', stderr: 'inherit',
 });
 if (built.exitCode !== 0) process.exit(built.exitCode ?? 1);
-// The isolated build output cannot be replaced by another build. Run a private copy throughout the recording.
 const bundle = join(take, 'Seismic Demo.app');
 const isolatedBuild = join(root, 'desktop/target/demo', takeId);
 const copy = Bun.spawnSync(['ditto', join(isolatedBuild, 'cargo/debug/bundle/macos/Seismic.app'), bundle], { stdout: 'inherit', stderr: 'inherit' });
@@ -38,7 +33,7 @@ console.log(`Desktop demo: ${program}\nIdentity: ${identity}\nHome: ${home}\nLau
 const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(SEISMIC|OBEYA)_/.test(key)));
 const app = Bun.spawn([program], {
   cwd: root,
-  detached: true, // terminal Ctrl-C reaches the launcher, not the shell or its server
+  detached: true,
   env: { ...env, SEISMIC_HOME: home, OBEYA_HOME: home, SEISMIC_DISABLE_UPDATES: '1' },
   stdout: 'inherit', stderr: 'inherit',
 });
@@ -59,8 +54,6 @@ async function close(signal: boolean) {
   const startupDeadline = Date.now() + (signal ? 120_000 : 5_000);
   let drainDeadline = 0;
   let asked = false;
-  // A server can publish its entry after the launcher receives a signal. Keep the shell alive
-  // until that server can be asked to drain workers, then wait for its entry to go away.
   while (true) {
     const entry = existsSync(entryPath);
     if (entry && !asked) {
@@ -72,11 +65,11 @@ async function close(signal: boolean) {
     if (asked && Date.now() >= drainDeadline) throw new Error(`demo server did not stop; its home is ${home}`);
     await Bun.sleep(250);
   }
-  if (app.exitCode === null) app.kill(); // also closes a window showing a remote workspace
+  if (app.exitCode === null) app.kill();
   await app.exited;
 }
 for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => {
-  if (closing) { void stopServer(); return; } // a second signal asks the server to stop promptly
+  if (closing) { void stopServer(); return; }
   closing = close(true);
 });
 const code = await app.exited;
