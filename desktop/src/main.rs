@@ -329,13 +329,13 @@ fn start_server(app: &AppHandle, home: &Path, port: u16, log: &(fs::File, PathBu
   // beside this program (a sidecar), or on Linux among the resources (desktop/tauri.linux.conf.json)
   let beside = std::env::current_exe()?.with_file_name(SERVER);
   let server = match app.path().resource_dir() {
-    Ok(dir) if !beside.exists() => dir.join(SERVER),
+    Ok(dir) if cfg!(target_os = "linux") && !beside.exists() => dir.join(SERVER),
     _ => beside,
   };
   if checkout().is_none() && !server.is_file() {
     return Err(std::io::Error::new(
       std::io::ErrorKind::NotFound,
-      format!("the server binary is missing at {}. Build the desktop app with scripts/build-app.ts, which stages the server before packaging.", server.display()),
+      format!("The bundled server is missing at {}. Reinstall Seismic. For a development build, run `bun scripts/build-app.ts` to stage the server before packaging.", server.display()),
     ));
   }
   let mut cmd = match checkout() {

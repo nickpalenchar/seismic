@@ -86,11 +86,12 @@ not how it is built; a change users notice updates them in the same change.
 - The colleagues use Windows or Linux: features must work there; macOS-only tools (e.g. `say`)
   only as an additional option.
 - Demo videos and voice recordings never go into git.
-- For a demo of the desktop app itself, run `bun scripts/build-app.ts --bundles app --debug` before
-  recording and launch `desktop/target/debug/bundle/macos/Seismic.app` on macOS. This stages the
-  compiled server and resources inside the app. A direct `tauri build` with `externalBin: null`
-  makes a shell without a server; opening that app from Finder loses any `SEISMIC_CHECKOUT` and
-  `SEISMIC_BUN` variables from the build terminal and fails at startup.
+- For a macOS demo of the desktop app itself, run `bun scripts/desktop-demo.ts` and record its
+  window. The script builds and stages the compiled server and resources, gives this checkout a
+  distinct app identity, and starts it with a scratch `SEISMIC_HOME`; `--home <directory>` reuses
+  a chosen scratch home. Stop the script after recording. A direct `tauri build` with
+  `externalBin: null` makes a shell without a server; opening it outside the build terminal loses
+  `SEISMIC_CHECKOUT` (and any optional `SEISMIC_BUN` override) and fails at startup.
 - A demo video shows the entire feature from start to finish, not only what changed since the last demo.
 - Before a demo video goes to the owner, watch it for faults of the demo itself and fix them first:
   every dictated text it shows is transcribed completely and correctly (no missing words or
