@@ -16,11 +16,12 @@
 
 
 
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { messageOf } from '../src/core/text';
 import { ownerHeaders } from '../src/server/owner';
-import { check, exited, expect, failed, until } from './check-harness';
+import { bad, check, exited, expect, expectEqual, failed, request, requireAppProgram, serverReady, startChecked, until } from './check-harness';
 
 const args = process.argv.slice(2);
 const keep = args.includes('--keep');
@@ -30,6 +31,7 @@ if (!programArg) {
   process.exit(2);
 }
 const program = resolve(programArg);
+requireAppProgram(program);
 const ROOT = resolve(import.meta.dir, '..');
 
 const dir = mkdtempSync(join(tmpdir(), 'seismic-restart-drafts-check-'));
@@ -37,7 +39,8 @@ const home = join(dir, 'home');
 const repo = join(dir, 'lab');
 mkdirSync(home);
 mkdirSync(repo);
-Bun.spawnSync(['git', 'init', '-q', repo]);
+const git = Bun.spawnSync(['git', 'init', '-q', repo]);
+expect(git.exitCode === 0, `git init failed for ${repo} (exit ${git.exitCode}): ${git.stderr.toString().trim()}`);
 writeFileSync(join(home, 'projects.json'), JSON.stringify([{ name: 'Lab', repos: [{ path: repo }] }]));
 
 const free = () => {
@@ -108,15 +111,23 @@ const harness = Bun.serve({
   },
 });
 let n = 0;
-const run = async (js: string) => {
+const run = async (js: string, action = js) => {
   const id = ++n;
-  todo.set(reports.at(-1)!.page, { id, js });
-  const d = await until('the page to answer', 15_000, () => done.get(id));
+  const page = reports.at(-1)!.page;
+  todo.set(page, { id, js });
+  const command = `webview command #${id} on page ${page} (${action})`;
+  const d = await until(`${command} to report to ${new URL('done', harness.url)}`, 15_000, () => done.get(id)).catch(error => {
+    const detail = todo.get(page)?.id === id
+      ? `The page never collected the queued command from ${new URL('todo', harness.url)}.`
+      : 'The page collected the command but sent no result.';
+    throw new Error(`${messageOf(error)}. ${detail}`, { cause: error });
+  });
   done.delete(id);
-  expect(d.ok, d.error ?? 'failed');
+  expect(d.ok, `${command} failed: ${d.error ?? 'no error returned'}`);
   return d.value;
 };
-const report = (after: number, ms = 60_000) => until('the local page', ms, () => reports.length > after && reports.at(-1));
+const report = (after: number, what: string) =>
+  until(`${what} to report its mounted canvas to ${new URL('result', harness.url)}`, 60_000, () => reports.length > after && reports.at(-1));
 const field = "document.querySelector('#ksheet textarea')";
 const writeDraft = (draft: string) => run(`(() => {
   const field = ${field};
@@ -124,7 +135,7 @@ const writeDraft = (draft: string) => run(`(() => {
   Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set.call(field, ${JSON.stringify(draft)});
   field.dispatchEvent(new Event('input', { bubbles: true }));
   return JSON.parse(sessionStorage.getItem('seismic-drafts-lab')).seismic.text;
-})()`);
+})()`, 'write the editor draft');
 
 
 const port = free();
@@ -162,57 +173,79 @@ const env: Record<string, string> = {
   
   SEISMIC_CHECKOUT: ROOT,
 };
-const terminal = Bun.spawn([process.execPath, '--preload', preload, join(ROOT, 'src', 'server', 'main.ts'), '--dev', '--idle-workers', '--port', String(port)], { env, stdout: 'ignore', stderr: keep ? 'inherit' : 'ignore' });
-const handover = () => fetch(`${local}/api/app-rebuilt/handover`, {
-  headers: { ...ownerHeaders(home), 'x-seismic-check-probe': '1' },
-}).then((r) => r.json()) as Promise<Handover | null>;
+const projectsUrl = `${local}/api/projects`;
+const handoverUrl = `${local}/api/app-rebuilt/handover`;
+const handover = async (): Promise<Handover | null> => {
+  const response = await request(handoverUrl, {
+    headers: { ...ownerHeaders(home), 'x-seismic-check-probe': '1' },
+    signal: AbortSignal.timeout(1_000),
+  });
+  try {
+    return await response.json();
+  } catch (error) {
+    throw new Error(`GET ${handoverUrl} returned HTTP ${response.status} but could not read handover JSON: ${messageOf(error)}`, { cause: error });
+  }
+};
+let terminal: ReturnType<typeof Bun.spawn> | undefined;
 let app: ReturnType<typeof Bun.spawn> | undefined;
 
 /** Starts the shell again as a new build of it does, beside the terminal's server, with a draft and view state typed into the page. */
 async function relaunch(draft: string) {
-  await run(`sessionStorage.setItem('seismic-drafts-check', ${JSON.stringify(draft)}); sessionStorage.setItem('check-view', 'open'); true`);
+  await run(`sessionStorage.setItem('seismic-drafts-check', ${JSON.stringify(draft)}); sessionStorage.setItem('check-view', 'open'); true`, 'seed draft and view state before relaunch');
   const before = reports.length;
   writeFileSync(join(home, 'check-queue-rebuild'), '');
-  return report(before);
+  const page = await report(before, 'the relaunched webview');
+  expectEqual('relaunched page window.seismicApp.handedOver', page.handedOver, true);
+  return page;
 }
 
 try {
-  await until('the terminal server to answer', 60_000, async () => (await fetch(`${local}/api/projects`, { headers: ownerHeaders(home) })).ok);
+  const server = startChecked(`terminal server (GET ${projectsUrl})`, [
+    process.execPath, '--preload', preload, join(ROOT, 'src', 'server', 'main.ts'), '--dev', '--idle-workers', '--port', String(port),
+  ], env, keep ? undefined : join(dir, 'terminal.stderr'));
+  terminal = server.child;
+  await server.ready(serverReady(projectsUrl, ownerHeaders(home), 60_000));
   
   
   writeFileSync(join(home, 'app-windows.json'), JSON.stringify({ at: Date.now(), windows: [{
     desk: 'local', x: 40, y: 40, width: 900, height: 700, visible: false, next: '/',
   }] }));
-  app = Bun.spawn([program], { env, stdout: 'ignore', stderr: keep ? 'inherit' : 'ignore' });
-  const first = await Promise.race([
-    report(0),
-    app.exited.then((code) => { throw new Error(`The debug app exited at launch (${code}). Check its app identifier.`); }),
-  ]);
-  expect(first.page, 'the project canvas did not mount');
-  expect(readFileSync(join(dir, 'app-lease.pid'), 'utf8') === String(app.pid), 'build the debug app from this checkout to enable scratch-run cleanup');
+  const desktop = startChecked(`desktop app ${program} (local server ${local})`, [program], env, keep ? undefined : join(dir, 'app.stderr'));
+  app = desktop.child;
+  const first = await desktop.ready(report(0, 'the initial webview'));
+  expect(first.page, `initial canvas report has no page identifier: ${JSON.stringify(first)}`);
+  const leasePidFile = join(dir, 'app-lease.pid');
+  expect(existsSync(leasePidFile), `Debug app build did not write ${leasePidFile}. Build the debug app from this checkout to enable scratch-run cleanup.`);
+  expectEqual(`debug app cleanup lease PID from ${leasePidFile}`, readFileSync(leasePidFile, 'utf8'), String(app.pid));
 
   await check('a relaunch beside a terminal server restores the draft and view state, and frees the server copy', async () => {
     const page = await relaunch('Unsent note before the first restart');
-    expect(page.handedOver, JSON.stringify(page));
-    expect(page.draft === 'Unsent note before the first restart', `draft: ${page.draft}`);
-    expect(page.view === 'open', `view state: ${page.view}`);
-    await until('the server copy to be freed', 5_000, async () => await handover() === null, 100);
+    expectEqual('restored session draft', page.draft, 'Unsent note before the first restart');
+    expectEqual('restored view state', page.view, 'open');
+    await until(`GET ${handoverUrl} to return null after the draft was restored`, 5_000, async () => {
+      expect(await handover() === null, 'server still has a pending handover copy');
+      return true;
+    }, 100);
   });
 
   await check('the canvas opens with the shell draft while its handover GET is held, then keeps it without the server copy', async () => {
     const draft = 'Unsent note before the second restart';
     await run("document.querySelector('#talk-docked button').click()");
     await until('the Seismic editor to open', 15_000, async () => await run(`!!${field}`), 100);
-    expect(await writeDraft(draft) === draft, 'the starting editor draft was not saved');
+    expectEqual('starting draft saved in session storage', await writeDraft(draft), draft);
     const pending = armGate();
     try {
-      const page = await relaunch(draft);
-      expect(page.handedOver, JSON.stringify(page));
-      expect(new Map(pending.captured?.entries).get('seismic-drafts-check') === draft, 'the relaunched webview did not request the new server copy');
-      await until('the native draft to show before delivery', 15_000, async () => await run(`${field}?.value`) === draft, 100);
+      await relaunch(draft);
+      if (!pending.captured) throw new Error(`the relaunched webview made no captured GET ${handoverUrl}`);
+      expectEqual('draft in the held server handover', new Map(pending.captured.entries).get('seismic-drafts-check'), draft);
+      await until('the native draft to show before delivery', 15_000, async () => {
+        expectEqual('native draft in the editor before handover delivery', await run(`${field}?.value`), draft);
+        return true;
+      }, 100);
       pending.response.resolve(false);
-      expect(await run(`${field}?.value`) === draft, 'the shell draft disappeared');
-      expect((await handover())?.token === pending.captured?.token, 'the undelivered copy was acknowledged');
+      expectEqual('editor draft after the server withheld its copy', await run(`${field}?.value`), draft);
+      const copy = await handover();
+      expect(copy?.token === pending.captured.token, `GET ${handoverUrl} ${copy ? 'returned a different copy' : 'returned no copy'}. Expected the undelivered copy to remain pending.`);
     } finally {
       pending.response.resolve(false);
       gate = undefined;
@@ -235,30 +268,40 @@ try {
         entries.set(${JSON.stringify(viewKey)}, JSON.stringify({ at: Date.now(), sheet: 'koordinator', scroll: [], drafts: [] }));
         return fetch(url, { ...init, body: JSON.stringify({ ...body, entries: [...entries] }) });
       };
-    })()`);
+    })()`, 'put the recovery draft and view state in server handover only');
     const pending = armGate();
     try {
-      const page = await relaunch('Native draft carried alongside server-only state');
-      expect(page.handedOver, JSON.stringify(page));
-      expect(new Map(pending.captured?.entries).has(draftKey), 'the relaunched webview did not request the recovery draft');
+      await relaunch('Native draft carried alongside server-only state');
+      if (!pending.captured) throw new Error(`the relaunched webview made no captured GET ${handoverUrl}`);
+      expect(new Map(pending.captured.entries).has(draftKey), `held handover is missing the recovery draft key ${draftKey}`);
       expect(await run(`!${field} && sessionStorage.getItem(${JSON.stringify(draftKey)}) === null`), 'the recovery draft or its sheet was present before delivery');
       pending.response.resolve(true);
-      await until('the reopened sheet and its recovered editor text', 15_000, async () => await run(`${field}?.value`) === draft, 100);
+      await until('the reopened sheet to show the recovered draft', 15_000, async () => {
+        expectEqual('editor text after handover delivery', await run(`${field}?.value`), draft);
+        return true;
+      }, 100);
       const edited = draft + ' and edited after recovery';
-      expect(await writeDraft(edited) === edited, 'the next edit did not keep the recovered draft');
-      await until('the recovered server copy to be freed', 5_000, async () => await handover() === null, 100);
+      expectEqual('recovered draft saved after the next edit', await writeDraft(edited), edited);
+      await until(`GET ${handoverUrl} to return null after the recovery draft was delivered`, 5_000, async () => {
+      expect(await handover() === null, 'server still has a pending handover copy');
+        return true;
+      }, 100);
     } finally {
       pending.response.resolve(false);
       gate = undefined;
     }
   });
+} catch (error) {
+  bad('restart-drafts check could not run', messageOf(error));
 } finally {
   
   rmSync(lease, { force: true });
   if (app && (await exited(app, 5_000)) === null) app.kill();
   
-  terminal.kill();
-  await exited(terminal, 5_000);
+  if (terminal) {
+    terminal.kill();
+    await exited(terminal, 5_000);
+  }
   harness.stop(true);
   if (!keep) rmSync(dir, { recursive: true, force: true });
   else console.log(`kept: ${dir}`);

@@ -2,9 +2,10 @@ import { type Subprocess } from 'bun';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { release, tmpdir } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
+import { messageOf } from '../src/core/text';
 import { ownerHeaders } from '../src/server/owner';
 import { t } from '../src/ui/strings';
-import { bad, check, exited, expect, failed, sleep, until } from './check-harness';
+import { bad, check, exited, expect, expectEqual, failed, request, requireAppProgram, serverReady, sleep, startChecked, until, within } from './check-harness';
 
 const args = process.argv.slice(2);
 const programArg = args.find((a) => !a.startsWith('--'));
@@ -13,6 +14,7 @@ if (!programArg) {
   process.exit(2);
 }
 const program = resolve(programArg);
+requireAppProgram(program);
 const ROOT = resolve(import.meta.dir, '..');
 const debugFailures = args.includes('--debug-failures');
 const minimizedTakeover = args.includes('--minimized-takeover');
@@ -35,7 +37,8 @@ mkdirSync(remoteHome);
 
 const repo = join(dir, 'lab');
 mkdirSync(repo);
-Bun.spawnSync(['git', 'init', '-q', repo]);
+const git = Bun.spawnSync(['git', 'init', '-q', repo]);
+expect(git.exitCode === 0, `git init failed for ${repo} (exit ${git.exitCode}): ${git.stderr.toString().trim()}`);
 for (const workspaceHome of [home, remoteHome]) {
   writeFileSync(join(workspaceHome, 'projects.json'), JSON.stringify([{ name: 'Lab', repos: [{ path: repo }] }]));
 }
@@ -52,12 +55,7 @@ const free = () => {
 };
 const remotePort = free();
 const remoteUrl = `http://127.0.0.1:${remotePort}`;
-const remote = Bun.spawn(['bun', join(ROOT, 'src', 'server', 'main.ts'), '--port', String(remotePort)], {
-  env: Object.fromEntries(Object.entries({ ...process.env, SEISMIC_HOME: remoteHome }).filter(([k]) => !/^(SEISMIC|OBEYA)_SUPERVISED$/.test(k))) as Record<string, string>,
-  stdout: 'ignore',
-  stderr: 'ignore',
-});
-const asOwner = (path: string, init: RequestInit = {}) => fetch(`${remoteUrl}${path}`, { ...init, headers: { ...ownerHeaders(remoteHome), 'content-type': 'application/json', ...init.headers } });
+const asOwner = (path: string, init: RequestInit = {}) => request(`${remoteUrl}${path}`, { ...init, headers: { ...ownerHeaders(remoteHome), 'content-type': 'application/json', ...init.headers } });
 
 
 
@@ -327,7 +325,15 @@ const startProxy = (port = proxyPort) => {
     },
   });
 };
-const code = async () => ((await (await asOwner('/api/access/pair', { method: 'POST' })).json()) as { code: string }).code;
+const code = async () => {
+  const response = await asOwner('/api/access/pair', { method: 'POST' });
+  const endpoint = `POST ${remoteUrl}/api/access/pair (HTTP ${response.status})`;
+  const data = await response.json().catch(error => {
+    throw new Error(`${endpoint} did not return pairing JSON: ${messageOf(error)}`, { cause: error });
+  });
+  expect(typeof data?.code === 'string' && data.code, `${endpoint} did not return a pairing code`);
+  return data.code as string;
+};
 
 
 type Done = { id: number; ok: boolean; value?: unknown; error?: string };
@@ -455,10 +461,7 @@ const harness = Bun.serve({
     const json = (v: unknown) => Response.json(v, { headers: cors });
     if (path === '/check.js') return new Response(MODULE, { headers: { ...cors, 'content-type': 'text/javascript' } });
     if (path === '/quota.js') {
-      const bundle = await (quotaBundle ??= Bun.build({ entrypoints: [quotaFixture], target: 'browser' }).then(async (built) => {
-        if (!built.success || !built.outputs[0]) throw new Error(built.logs.join('\n'));
-        return built.outputs[0].text();
-      }));
+      const bundle = await buildQuotaBundle();
       return new Response(bundle, { headers: { ...cors, 'content-type': 'text/javascript' } });
     }
     if (path === '/seed-draft') return json({ seed: seedDraft });
@@ -477,6 +480,15 @@ const harness = Bun.serve({
   },
 });
 
+const buildQuotaBundle = () => quotaBundle ??= Bun.build({ entrypoints: [quotaFixture], target: 'browser' })
+  .then(built => {
+    expect(built.success && built.outputs[0], built.logs.join('\n') || 'build produced no output');
+    return built.outputs[0]!.text();
+  })
+  .catch(error => {
+    throw new Error(`Could not build the quota fixture ${quotaFixture} for ${new URL('quota.js', harness.url)}: ${messageOf(error)}`, { cause: error });
+  });
+
 let n = 0;
 const displayed = () => reports.findLast((r) => ['local', 'remote', 'status'].includes(String(r.kind)));
 const send = (cmd: string, args?: Record<string, unknown>) => {
@@ -486,8 +498,9 @@ const send = (cmd: string, args?: Record<string, unknown>) => {
   return id;
 };
 const run = (cmd: string, args?: Record<string, unknown>) => {
+  const page = displayed();
   const id = send(cmd, args);
-  return until(`${cmd} to answer`, 10_000, () => done.get(id));
+  return until(`command ${cmd} #${id} on the ${page?.kind ?? 'unknown'} webview to report to ${new URL('done', harness.url)}`, 10_000, () => done.get(id));
 };
 const pasteScreenshot = `(async () => {
   const canvas = document.createElement('canvas'); canvas.width = canvas.height = 10;
@@ -526,11 +539,15 @@ const holdLocalScreenshot = async (image: string) => {
     (await run('check_eval', { js: "typeof window.releaseScreenshot === 'function'" })).value === true);
 };
 const releaseLocalScreenshot = () => run('check_eval', { js: 'window.releaseScreenshot(); delete window.releaseScreenshot' });
-const expectConnectionProgress = () => until('connection progress on the visible workspace', 5000, async () => {
+const expectConnectionProgress = () => until(`connection progress on the visible workspace while connecting to ${REMOTE}`, 5000, async () => {
   const result = await run('check_eval', {
     js: "[document.visibilityState, document.querySelector('[role=dialog] [role=status]')?.textContent.trim()]",
   });
-  return JSON.stringify(result.value) === '["visible","Connecting to workspace…"]';
+  expect(result.ok, `could not read the workspace connection status: ${result.error ?? 'no error returned'}`);
+  const state = result.value as [string, string | null] | undefined;
+  expectEqual('workspace document visibility', state?.[0], 'visible');
+  expectEqual('workspace connection status text', state?.[1], 'Connecting to workspace…');
+  return true;
 });
 const pairAfterUpload = async (cmd: 'add_desk' | 'pair_desk', args: Record<string, string>) => {
   const attempts = pairRequests;
@@ -551,7 +568,7 @@ const pairAfterUpload = async (cmd: 'add_desk' | 'pair_desk', args: Record<strin
     onHealth = () => { probe.resolve(); return answer.promise; };
     uploadReleased = true;
     await releaseLocalScreenshot();
-    await Promise.race([probe.promise, sleep(5000).then(() => { throw new Error('no pairing health check'); })]);
+    await within(`the pairing health request to reach ${REMOTE}`, 5000, probe.promise);
     await expectConnectionProgress();
     return retry;
   } finally {
@@ -582,15 +599,26 @@ const expectStatusCopy = (report: (typeof reports)[number]) => {
   const problem = desks?.problem;
   const reason = problem === 'unreachable' || problem === 'notSeismic' || problem === 'notLoaded'
     ? strings[problem] : strings.check;
-  expect(report.title === title && report.documentTitle === title && report.why === reason(workspace.origin), JSON.stringify(report));
-  expect(report.help === strings.help && report.helpHref === 'https://seismic.im/docs/start/install/', JSON.stringify(report));
+  expectEqual('recovery heading', report.title, title);
+  expectEqual('recovery document title', report.documentTitle, title);
+  expectEqual('recovery reason', report.why, reason(workspace.origin));
+  expectEqual('recovery help text', report.help, strings.help);
+  expectEqual('recovery help URL', report.helpHref, 'https://seismic.im/docs/start/install/');
 };
 const report = async (kind: string, after = 0, timeout = 60_000) => {
-  const result = await until(`the ${kind} page to report`, timeout, () => reports.slice(after).find((r) => r.kind === kind));
+  const result = await until(`the ${kind} webview to report to ${new URL('result', harness.url)}`, timeout, () =>
+    reports.slice(after).find((r) => r.kind === kind)).catch(error => {
+    const received = [...new Set(reports.slice(after).map(r => r.kind))].join(', ');
+    throw new Error(`${messageOf(error)}. Received reports: ${received || 'none'}`, { cause: error });
+  });
   if (kind === 'status') expectStatusCopy(result);
   return result;
 };
-const desks = async () => (await run('desks')).value as Desks;
+const desks = async () => {
+  const result = await run('desks');
+  expect(result.ok && result.value, `desks command failed: ${result.error ?? 'missing workspace state'}`);
+  return result.value as Desks;
+};
 const changedDesk = (after: number, id: string, origin: string) => until('the workspace list to refresh', 5_000, () =>
   reports.slice(after).some((r) => r.kind === 'desksChanged' && r.ok === true &&
     (r.value as Desks).list.some((w) => w.id === id && w.origin === origin && !w.open)),
@@ -615,64 +643,85 @@ delete env.OBEYA_SUPERVISED;
 delete env.SEISMIC_FROM_APP;
 delete env.OBEYA_FROM_APP;
 const entry = () => {
+  const file = join(home, 'server.json');
   try {
-    return JSON.parse(readFileSync(join(home, 'server.json'), 'utf8')) as { url: string; pid: number };
-  } catch {
-    return null;
+    return JSON.parse(readFileSync(file, 'utf8')) as { url: string; pid: number };
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+    throw new Error(`Could not read local server registration ${file}: ${messageOf(error)}`, { cause: error });
   }
 };
-const startApp = () => Bun.spawn([program], { env, stdout: 'ignore', stderr: args.includes('--keep') ? 'inherit' : 'ignore' });
-const appApi = async (path: string, body?: object) => {
+const appApi = async (path: string, body?: object, allowStopped = false) => {
   const e = entry();
-  if (!e) return;
-  return fetch(`${e.url}${path}`, {
+  if (!e) {
+    if (allowStopped) return null;
+    throw new Error(`Cannot POST ${path}: no local server registered in ${join(home, 'server.json')}`);
+  }
+  const url = `${e.url}${path}`;
+  const response = await request(url, {
     method: 'POST',
     headers: { ...ownerHeaders(home), 'content-type': 'application/json' },
     body: body === undefined ? undefined : JSON.stringify(body),
+    signal: AbortSignal.timeout(5_000),
+  }).catch(error => {
+    if (error.cause?.code === 'ECONNRESET') return null;
+    if (allowStopped && error.cause?.code === 'ECONNREFUSED' && !entry()) return null;
+    throw error;
   });
+  return response && { response, url };
 };
-const relaunch = async () => {
-  const res = await appApi('/api/app-update', { rebuilt: true }).catch((error) => {
-    
-    if (error.code !== 'ECONNRESET') throw error;
-    return null;
+const expectAppAction = async (path: string, flag: 'updating' | 'taking', body?: object) => {
+  const result = await appApi(path, body);
+  if (!result) return;
+  const { response, url } = result;
+  const data = await response.json().catch(error => {
+    throw new Error(`POST ${url} returned HTTP ${response.status} but could not read JSON: ${messageOf(error)}`, { cause: error });
   });
-  expect(res === null || (res?.ok && (await res.json()).updating), 'the shell update did not start');
+  expectEqual(`POST ${url} returned HTTP ${response.status} with ${flag}`, data?.[flag], true);
 };
+const relaunch = () => expectAppAction('/api/app-update', 'updating', { rebuilt: true });
 
 let app: Subprocess | undefined;
 let terminal: Subprocess | undefined;
+let remote: Subprocess | undefined;
+const startTerminal = (port: number) => {
+  const projects = `http://127.0.0.1:${port}/api/projects`;
+  const server = startChecked(`terminal server (GET ${projects})`, [
+    process.execPath, join(ROOT, 'src', 'server', 'main.ts'), '--port', String(port),
+  ], env, join(dir, 'terminal.stderr'));
+  terminal = server.child;
+  return { ...server, projects };
+};
 async function checkApp() {
-  await until('the remote Seismic to answer', 60_000, async () => (await fetch(`${remoteUrl}/api/projects`, { headers: ownerHeaders(remoteHome) }).catch(() => null))?.ok);
-  const on = await asOwner('/api/access', { method: 'PUT', body: JSON.stringify({ remote: { via: 'hosts', hosts: ['localhost'] } }) });
-  expect(on.ok, `the remote's access: ${on.status} ${await on.text()}`);
+  const remoteProjects = `${remoteUrl}/api/projects`;
+  const remoteServer = startChecked(`remote server (GET ${remoteProjects})`, [
+    process.execPath, join(ROOT, 'src', 'server', 'main.ts'), '--port', String(remotePort),
+  ], Object.fromEntries(Object.entries({ ...process.env, SEISMIC_HOME: remoteHome })
+    .filter(([key]) => !/^(SEISMIC|OBEYA)_SUPERVISED$/.test(key))) as Record<string, string>, join(dir, 'remote.stderr'));
+  remote = remoteServer.child;
+  await remoteServer.ready(serverReady(remoteProjects, ownerHeaders(remoteHome), 60_000));
+  await asOwner('/api/access', { method: 'PUT', body: JSON.stringify({ remote: { via: 'hosts', hosts: ['localhost'] } }) });
   proxy.server = startProxy();
 
-  
-  terminal = Bun.spawn([process.execPath, join(ROOT, 'src', 'server', 'main.ts'), '--port', String(oldPort)], {
-    env,
-    stdout: 'ignore',
-    stderr: 'ignore',
-  });
-  await until('the terminal server to answer', 60_000, async () => {
-    const res = await fetch(`http://127.0.0.1:${oldPort}/api/projects`, { headers: ownerHeaders(home) });
-    return res.ok;
-  });
+  const server = startTerminal(oldPort);
+  await server.ready(serverReady(server.projects, ownerHeaders(home), 60_000));
   if (minimizedTakeover) {
     writeFileSync(join(home, 'app-windows.json'), JSON.stringify({ at: Date.now(), windows: [{
       desk: 'local', x: 40, y: 40, width: 900, height: 700, minimized: true, visible: false, next: '/',
     }] }));
   }
-  app = startApp();
-  const initial = await report('local');
+  const desktop = startChecked(`desktop app ${program} (local server ${server.projects})`, [program], env,
+    args.includes('--keep') ? undefined : join(dir, 'app.stderr'));
+  app = desktop.child;
+  const initial = await desktop.ready(report('local'));
   const description = quitDuringTakeover
     ? 'Quit stops the replacement server while the attachment dialog is open'
     : failedSamePortNavigation ? 'the queued reload recovers when same-port navigation never commits'
       : `taking over on ${samePortTakeover ? 'the same port' : 'a different port'} honors Go back and reconnects after the upload`;
   const transferred = await check(description, async () => {
     const oldLabel = String(initial.label);
-    expect(String(initial.href).startsWith(`http://127.0.0.1:${oldPort}/`), JSON.stringify(initial));
-    expect((await desks()).current === 'local', 'the original window cannot use its local capability');
+    expectEqual('original window server origin', new URL(String(initial.href)).origin, `http://127.0.0.1:${oldPort}`);
+    expectEqual('original window workspace', (await desks()).current, 'local');
     const before = reports.length;
     await holdLocalScreenshot('takeover-shot');
     if (samePortTakeover) {
@@ -685,11 +734,7 @@ async function checkApp() {
         }
       }` });
     }
-    const res = await appApi('/api/app-takeover').catch((error) => {
-      if (error.code !== 'ECONNRESET') throw error;
-      return null;
-    });
-    expect(res === null || (res?.ok && (await res.json()).taking), 'the takeover did not start');
+    await expectAppAction('/api/app-takeover', 'taking');
     if (quitDuringTakeover) {
       await until('the attachment dialog', 15_000, async () =>
         (await run('check_eval', { js: "!!document.querySelector('[role=alertdialog]')" })).value === true);
@@ -731,13 +776,17 @@ async function checkApp() {
     const next = await until('the local page after sign-in', 60_000, () => reports.slice(before).find((r) =>
       r.kind === 'local' && new URL(String(r.href)).pathname !== '/login'));
     expect((await run('check_eval', { js: "JSON.stringify(Object.entries(sessionStorage))" })).value?.toString().includes('takeover-shot'), 'the screenshot was lost during reattachment');
-    expect((new URL(String(next.href)).origin === new URL(String(initial.href)).origin) === samePortTakeover, JSON.stringify(next));
-    expect(typeof next.label === 'string' && (next.label === oldLabel) === samePortTakeover, JSON.stringify(next));
+    const previousOrigin = new URL(String(initial.href)).origin;
+    const replacementOrigin = new URL(String(next.href)).origin;
+    expect((replacementOrigin === previousOrigin) === samePortTakeover,
+      `replacement window origin: expected ${samePortTakeover ? 'the same origin as' : 'a different origin from'} ${previousOrigin}, got ${replacementOrigin}`);
+    expect(typeof next.label === 'string' && (next.label === oldLabel) === samePortTakeover,
+      `replacement webview label: expected ${samePortTakeover ? 'the same label as' : 'a different label from'} ${oldLabel}, got ${JSON.stringify(next.label)}`);
     if (workspacesDuringReload) {
       await until('New Workspace on the reauthenticated document', 5000, async () =>
         (await run('check_eval', { js: "location.search === '?new' && !!document.querySelector('.desk-connect')" })).value === true);
     } else {
-      expect(new URL(String(next.href)).searchParams.get('takeover-check') === 'kept', JSON.stringify(next));
+      expectEqual('restored takeover-check query parameter', new URL(String(next.href)).searchParams.get('takeover-check'), 'kept');
     }
     if (minimizedTakeover) {
       expect(initial.minimized === true && next.minimized === true, JSON.stringify({ initial, next }));
@@ -752,7 +801,7 @@ async function checkApp() {
     expect((polls.get(oldLabel) !== polled) === samePortTakeover, 'unexpected polling from the original webview');
     return `${oldLabel} at ${new URL(String(initial.href)).origin} → ${next.label} at ${new URL(String(next.href)).origin}${minimizedTakeover ? ', both minimized' : ''}`;
   });
-  expect(transferred, 'the local server was not taken over');
+  if (!transferred) return;
   if (samePortTakeover || quitDuringTakeover) return;
   let id = '';
   await check('this machine has its own workspace and nothing else', async () => {
@@ -961,20 +1010,25 @@ async function checkApp() {
       const next = reports.slice(before).find((r) => r.kind === kind);
       return next ? { next } : undefined;
     });
-    if (!result.next) throw new Error(result.error);
+    if (!result.next) throw new Error(`open_desk(${id}) failed while waiting for the ${kind} webview: ${result.error ?? 'no error returned'}`);
     const next = result.next;
-    expect(next.window === previous?.window && next.windows === 1 && next.label !== previous?.label, JSON.stringify({ previous, next }));
+    expectEqual('native window after switching workspace', next.window, previous?.window);
+    expectEqual('native window count after switching workspace', next.windows, 1);
+    expect(next.label !== previous?.label, `workspace switch reused the previous webview label ${next.label}`);
     if (kind === 'status') expectStatusCopy(next);
     return next;
   };
-  const reconnect = (mounted = false) => {
+  const reconnect = async (mounted = false) => {
     const before = reports.length;
     const request = send('retry_desk');
-    return until('the selected workspace to reconnect', 15_000, () => {
+    const outcome = await until(`the selected workspace at ${REMOTE} to reconnect`, 15_000, () => {
       const result = done.get(request);
-      if (result?.ok === false) throw new Error(result.error);
-      return reports.slice(before).find((r) => r.kind === 'remote' && (!mounted || r.mounted === true));
+      if (result?.ok === false) return { error: result.error ?? 'no error returned' };
+      const page = reports.slice(before).find((r) => r.kind === 'remote' && (!mounted || r.mounted === true));
+      return page ? { page } : undefined;
     });
+    if (!outcome.page) throw new Error(`retry_desk at ${REMOTE} failed: ${outcome.error}`);
+    return outcome.page;
   };
   /**
    * Clicks the displayed status page's Try again once it is visible and enabled. The click has to
@@ -1064,7 +1118,7 @@ async function checkApp() {
     onHealth = () => { hit.resolve(); return release.promise; };
     try {
       const stale = send('pair_desk', again);
-      await Promise.race([hit.promise, sleep(6000).then(() => { throw new Error('no held health check'); })]);
+      await within(`the held health request to reach ${REMOTE}`, 6000, hit.promise);
       expect((await run('open_desk', { id: 'local' })).ok, 'selecting the current workspace failed');
       onHealth = undefined;
       release.resolve();
@@ -1101,7 +1155,7 @@ async function checkApp() {
     const before = reports.length;
     send('open_desk', { id });
     try {
-      await Promise.race([hit.promise, sleep(6000).then(() => { throw new Error('no held health check'); })]);
+      await within(`the held health request to reach ${REMOTE}`, 6000, hit.promise);
       const edit = await run('check_eval', { js: `
         history.replaceState(null, '', '/?view=last-edit');
         sessionStorage.setItem('seismic-drafts-last-edit', 'edited during the switch');
@@ -1128,7 +1182,7 @@ async function checkApp() {
     const before = reports.length;
     try {
       const stale = send('open_desk', { id });
-      await Promise.race([hit.promise, sleep(6000).then(() => { throw new Error('no held health check'); })]);
+      await within(`the held health request to reach ${REMOTE}`, 6000, hit.promise);
       expect((await run('open_desk', { id: 'local' })).ok, 'selecting the current workspace failed');
       const result = await until('the older selection to settle', 5000, () => done.get(stale));
       expect(result.error === 'superseded', JSON.stringify(result));
@@ -1156,6 +1210,7 @@ async function checkApp() {
     expect(remote.label === status.label && remote.windows === 1 && String(remote.href).endsWith(LAST_PAGE), JSON.stringify(remote));
   });
   await check('Try again keeps newer drafts that could only fit in memory', async () => {
+    await buildQuotaBundle();
     const edit = await run('check_eval', { js: `(async () => {
       history.replaceState(null, '', ${JSON.stringify(PAGE_BEFORE_BACK)});
       sessionStorage.setItem('seismic-config-draft-project:quota-check', ${JSON.stringify(STALE_CONFIG)});
@@ -1166,7 +1221,8 @@ async function checkApp() {
       }
       return (await import(${JSON.stringify(new URL('quota.js', harness.url).href)})).edit(${JSON.stringify(OVERFLOW_DRAFT)});
     })()` });
-    expect(edit.value === true, JSON.stringify(edit));
+    expect(edit.ok, `quota fixture in the remote webview failed: ${edit.error ?? 'no error returned'}`);
+    expectEqual('quota fixture kept the newest changes in memory only', edit.value, true);
     const before = reports.length;
     send('check_eval', { js: 'history.back()' });
     const status = await report('status', before, 12_000);
@@ -1242,7 +1298,7 @@ async function checkApp() {
     const before = reports.length;
     try {
       send('open_desk', { id });
-      await Promise.race([checking.promise, sleep(22_000).then(() => { throw new Error('no timeout verification'); })]);
+      await within(`verification after the workspace load deadline at ${REMOTE}`, 22_000, checking.promise);
       page.resolve();
       await report('remote', before);
       await until('a new verification for the finished page', 4000, () => probes >= 3);
@@ -1546,19 +1602,20 @@ async function checkApp() {
     } finally {
       renameSync(launcherDir + '.held', launcherDir);
     }
-    terminal = Bun.spawn([process.execPath, join(ROOT, 'src', 'server', 'main.ts'), '--port', String(oldPort)], { env, stdout: 'ignore', stderr: 'ignore' });
-    await until('the terminal server to return', 15_000, () => entry()?.url.endsWith(':' + oldPort));
+    const server = startTerminal(oldPort);
+    await server.ready(until(`the terminal server to register port ${oldPort} in ${join(home, 'server.json')}`, 15_000, () => entry()?.url.endsWith(':' + oldPort)));
     await sleep(1200);
-    await appApi('/api/app-takeover').catch(() => null);
-    await until('the app-owned server after takeover', 20_000, () => entry() && !entry()!.url.endsWith(':' + oldPort));
+    await expectAppAction('/api/app-takeover', 'taking');
+    await until(`the app-owned server to register a different port from ${oldPort} after takeover`, 20_000, () => entry() && !entry()!.url.endsWith(':' + oldPort));
   });
   await check('a remote document keeps its edits when the local child or terminal server stops', async () => {
     const remoteLabel = displayed()?.label;
     let draft = 'Draft before the stop.';
     await run('check_eval', { js: `sessionStorage.setItem('seismic-drafts-stop', ${JSON.stringify(draft)})` });
     for (const owner of ['shell', 'terminal']) {
-      await appApi('/api/stop').catch(() => null);
-      await until(`the ${owner} server to stop`, 20_000, () => !entry());
+      const origin = entry()?.url;
+      await appApi('/api/stop', undefined, true);
+      await until(`the ${owner} server${origin ? ` at ${origin}` : ''} to unregister from ${join(home, 'server.json')}`, 20_000, () => !entry());
       await sleep(1600);
       const edit = await run('check_eval', { js: "sessionStorage.getItem('seismic-drafts-stop')" });
       expect(edit.value === draft && displayed()?.label === remoteLabel, JSON.stringify(edit));
@@ -1566,10 +1623,8 @@ async function checkApp() {
       expect((await run('check_eval', { js: `sessionStorage.setItem('seismic-drafts-stop', ${JSON.stringify(draft)})` })).ok, 'edit failed');
       expect((await run('open_desk', { id: 'local' })).error === 'unreachable', 'stopped server selected');
       const port = free();
-      terminal = Bun.spawn([process.execPath, join(ROOT, 'src', 'server', 'main.ts'), '--port', String(port)], {
-        env, stdout: 'ignore', stderr: 'ignore',
-      });
-      await until('the restarted terminal server to answer', 15_000, async () => (await fetch(`http://127.0.0.1:${port}/api/projects`, { headers: ownerHeaders(home) })).ok);
+      const server = startTerminal(port);
+      await server.ready(serverReady(server.projects, ownerHeaders(home), 15_000));
       await sleep(1500);
     }
     await select('local', 'local');
@@ -1597,7 +1652,7 @@ async function checkApp() {
       try {
         const pasted = await run('check_eval', { js: pasteScreenshot });
         if (pasted.value !== true) throw new Error('the project did not accept the pasted screenshot: ' + JSON.stringify(await run('check_eval', { js: 'document.body.innerText.slice(0,300)' })));
-        await Promise.race([hit.promise, sleep(5000).then(() => { throw new Error('no upload'); })]);
+        await within(`the screenshot upload request to reach ${REMOTE}`, 5000, hit.promise);
         const cancelled = send('open_desk', { id: 'local' });
         await decideAttachment('Go back');
         await until('Go back to cancel the selection', 5000, () => done.get(cancelled)?.error === 'cancelled');
@@ -1649,7 +1704,7 @@ async function checkApp() {
       rejectHealth = false;
       onHealth = () => { probe.resolve(); return answer.promise; };
       await releaseLocalScreenshot();
-      await Promise.race([probe.promise, sleep(5000).then(() => { throw new Error('no second health check'); })]);
+      await within(`the second health request to reach ${REMOTE}`, 5000, probe.promise);
       await expectConnectionProgress();
       expect(displayed()?.label === local.label, 'the current workspace changed during the probe');
     } finally {
@@ -1668,7 +1723,7 @@ async function checkApp() {
     imageUpload = async () => { hit.resolve(); await release.promise; return Response.json({ id: 'kept-while-offline' }); };
     try {
       expect((await run('check_eval', { js: pasteScreenshot })).value === true, 'the project did not accept the screenshot');
-      await Promise.race([hit.promise, sleep(5000).then(() => { throw new Error('no upload'); })]);
+      await within(`the screenshot upload request to reach ${REMOTE}`, 5000, hit.promise);
       const selection = send('open_desk', { id: 'local' });
       await decideAttachment('Switch after upload');
       
@@ -1698,7 +1753,7 @@ async function checkApp() {
       imageUpload = async () => { hit.resolve(); await release.promise; return Response.json({ id: 'destination-shot' }); };
       try {
         expect((await run('check_eval', { js: pasteScreenshot })).value === true, 'the project did not accept the screenshot');
-        await Promise.race([hit.promise, sleep(5000).then(() => { throw new Error('no upload'); })]);
+        await within(`the screenshot upload request to reach ${REMOTE}`, 5000, hit.promise);
         const original = send('open_desk', { id: 'local', page: first });
         await decideAttachment('Switch after upload');
         const before = reports.length;
@@ -1797,13 +1852,13 @@ async function checkApp() {
       send('check_eval', { js: `location.replace(${JSON.stringify(new URL('/__seismic-check-maintenance', current).href)})` });
       await until('the maintenance document', 10_000, () =>
         reports.slice(before).find((r) => r.href === maintenance.href && r.mounted === false));
-      await Promise.race([refreshing.promise, sleep(5000).then(() => { throw new Error('no cache refresh to hold'); })]);
+      await within(`the cache refresh request for ${current.href}`, 5000, refreshing.promise);
 
       placeholder = undefined;
       nextPage = () => { navigating.resolve(); return page.promise; };
       const moved = reports.length;
       send('check_eval', { js: `location.replace(${JSON.stringify(newer.href)})` });
-      await Promise.race([navigating.promise, sleep(5000).then(() => { throw new Error('no newer navigation to hold'); })]);
+      await within(`the newer navigation request for ${newer.href}`, 5000, navigating.promise);
       refresh.resolve();
       await sleep(1200);
       expect(!reports.slice(moved).some((r) => ['remote', 'status'].includes(String(r.kind))), 'the delayed refresh interrupted the newer navigation');
@@ -1868,10 +1923,10 @@ async function checkApp() {
       const before = reports.length;
       send('check_eval', { js: `location.replace(${JSON.stringify(route.href)})` });
       await report('remote', before);
-      await Promise.race([checking.promise, sleep(5000).then(() => { throw new Error('no verification to hold'); })]);
+      await within(`the workspace verification request at ${REMOTE}`, 5000, checking.promise);
       nextPage = () => { navigating.resolve(); return page.promise; };
       send('check_eval', { js: 'location.reload()' });
-      await Promise.race([navigating.promise, sleep(5000).then(() => { throw new Error('no reload to hold'); })]);
+      await within(`the reload request for ${route.href}`, 5000, navigating.promise);
       checked.resolve();
       await sleep(800);
       const stalled = reports.length;
@@ -1924,7 +1979,7 @@ async function checkApp() {
       const before = reports.length;
       send('check_eval', { js: `location.replace(${JSON.stringify(route.href)})` });
       await report('remote', before);
-      await Promise.race([checking.promise, sleep(5000).then(() => { throw new Error('no verification to hold'); })]);
+      await within(`the workspace verification request at ${REMOTE}`, 5000, checking.promise);
       const live = await run('check_eval', { js: `history.replaceState(null, '', ${JSON.stringify(moved.href)}); location.href` });
       expect(live.value === moved.href, JSON.stringify(live));
       await select('local', 'local');
@@ -2001,7 +2056,7 @@ async function checkApp() {
         const before = reports.length;
         send('check_eval', { js: 'location.reload()' });
         await until('the placeholder to display', 10_000, () => reports.slice(before).find(r => r.kind === 'remote' && r.mounted === false));
-        await Promise.race([checking.promise, sleep(5000).then(() => { throw new Error('no placeholder check to hold'); })]);
+        await within(`the placeholder verification request at ${REMOTE}`, 5000, checking.promise);
         send('check_eval', { js: "location.assign('/__seismic-check-download')" });
         await until('the attachment to download', 8000, () => existsSync(file) && readFileSync(file, 'utf8') === 'Workspace export');
         checked.resolve();
@@ -2027,7 +2082,7 @@ async function checkApp() {
       const before = reports.length;
       send('check_eval', { js: `location.replace(${JSON.stringify(route.href)})` });
       await report('remote', before);
-      await Promise.race([checking.promise, sleep(5000).then(() => { throw new Error('no verification to hold'); })]);
+      await within(`the workspace verification request at ${REMOTE}`, 5000, checking.promise);
       const live = await run('check_eval', { js: `history.replaceState(null, '', ${JSON.stringify(moved.href)}); location.href` });
       expect(live.value === moved.href, JSON.stringify(live));
       placeholder = { redirect: true, hideTiming: false };
@@ -2057,7 +2112,7 @@ async function checkApp() {
         rejectHealth = true;
         nextPage = () => { reached.resolve(); return redirect.promise; };
         send('check_eval', { js: "location.assign('/__seismic-check-browser-redirect')" });
-        await Promise.race([reached.promise, sleep(5000).then(() => { throw new Error('no redirect request'); })]);
+        await within(`the browser handoff redirect request at ${REMOTE}`, 5000, reached.promise);
         redirect.resolve();
         await until('the redirect to be handed to the browser', 5000, () =>
           existsSync(handoffs) && readFileSync(handoffs, 'utf8').includes('https://example.invalid/workspace-export'));
@@ -2072,8 +2127,7 @@ async function checkApp() {
     });
   }
   await check('a cache refresh restores the saved fragment when only the fragment differs', async () => {
-    const canvas = await asOwner('/api/c/lab/canvases', { method: 'POST', body: JSON.stringify({ name: 'Release' }) });
-    expect(canvas.ok, 'could not create the Release canvas');
+    await asOwner('/api/c/lab/canvases', { method: 'POST', body: JSON.stringify({ name: 'Release' }) });
     const saved = new URL('/p/lab?check-navigation=fragment#Release', REMOTE);
     const maintenance = new URL(saved);
     maintenance.hash = '#main';
@@ -2110,7 +2164,7 @@ async function checkApp() {
     onHealth = () => { hit.resolve(); return release.promise; };
     try {
       const pending = send('open_desk', { id });
-      await Promise.race([hit.promise, sleep(6000).then(() => { throw new Error('no held health check'); })]);
+      await within(`the held health request to reach ${REMOTE}`, 6000, hit.promise);
       expect((await run('remove_desk', { id })).ok, 'removal failed');
       const result = await until('the pending selection to settle', 5000, () => done.get(pending));
       expect(!result.ok && !(await desks()).list.some((d) => d.id === id), JSON.stringify(result));
@@ -2125,13 +2179,16 @@ async function checkApp() {
 }
 try {
   await checkApp();
+} catch (error) {
+  bad('desks check could not run', messageOf(error));
 } finally {
-  await appApi('/api/stop').catch(() => null);
-  await until('the local server to stop', 30_000, () => !entry()).catch(() => null);
+  await appApi('/api/stop', undefined, true).catch(error => bad('desks cleanup could not stop the local server', messageOf(error)));
+  await until(`the local server to unregister from ${join(home, 'server.json')}`, 30_000, () => !entry())
+    .catch(error => bad('desks cleanup', messageOf(error)));
   if (app && app.exitCode === null && (await exited(app, 5_000)) === null) app.kill();
   proxy.server?.stop(true);
   terminal?.kill();
-  remote.kill();
+  remote?.kill();
   harness.stop(true);
   if (!args.includes('--keep')) rmSync(dir, { recursive: true, force: true });
   else console.log(`kept: ${dir}`);
