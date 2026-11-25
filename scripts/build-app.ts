@@ -49,11 +49,14 @@ const ROOT = resolve(import.meta.dir, '..');
 const APP = join(ROOT, 'desktop');
 const args = process.argv.slice(2);
 const here = `${process.platform === 'win32' ? 'windows' : process.platform}-${process.arch}` as Target;
-const target = (args.find((a, i) => !a.startsWith('--') && !['--bundles', '--config'].includes(args[i - 1] ?? '')) ?? here) as Target;
+const target = (args.find((a, i) => !a.startsWith('--') && !['--bundles', '--config', '--isolated'].includes(args[i - 1] ?? '')) ?? here) as Target;
 if (!(target in TRIPLES)) fail(`unknown target ${target} (known: ${Object.keys(TRIPLES).join(', ')})`);
 const triple = TRIPLES[target];
 const os = target.split('-')[0];
 const bundles = opt('bundles') ?? (os === 'darwin' ? 'dmg' : os === 'windows' ? 'nsis' : 'appimage,deb');
+const isolated = opt('isolated');
+if (isolated && (os !== 'darwin' || !/^[a-zA-Z0-9-]+$/.test(isolated))) fail('--isolated needs a simple name and currently supports macOS only');
+const isolatedBase = isolated ? join(APP, 'target', 'demo', isolated) : undefined;
 
 function fail(msg: string): never {
   console.error(`build-app: ${msg}`);
@@ -93,31 +96,35 @@ const APPLE = ['APPLE_SIGNING_IDENTITY', 'APPLE_CERTIFICATE', 'APPLE_CERTIFICATE
 for (const name of APPLE) if (!process.env[name]) delete process.env[name];
 
 const started = Date.now();
-const dist = join(ROOT, 'dist');
+const dist = isolatedBase ? join(isolatedBase, 'dist') : join(ROOT, 'dist');
 run([process.execPath, 'scripts/build.ts', target, '--out', dist]);
 const built = join(dist, `seismic-${pkg.version}-${target}`);
 const exe = os === 'windows' ? '.exe' : '';
 
-
-mkdirSync(join(APP, 'binaries'), { recursive: true });
-cpSync(join(built, `seismic${exe}`), join(APP, 'binaries', `seismic-server-${triple}${exe}`));
-rmSync(join(APP, 'staged'), { recursive: true, force: true });
-cpSync(join(built, 'resources'), join(APP, 'staged', 'resources'), { recursive: true });
-
-if (os === 'linux') cpSync(join(built, 'seismic'), join(APP, 'staged', 'seismic-server'));
+const binaries = isolatedBase ? join(isolatedBase, 'binaries') : join(APP, 'binaries');
+const staged = isolatedBase ? join(isolatedBase, 'staged') : join(APP, 'staged');
+mkdirSync(binaries, { recursive: true });
+cpSync(join(built, `seismic${exe}`), join(binaries, `seismic-server-${triple}${exe}`));
+rmSync(staged, { recursive: true, force: true });
+cpSync(join(built, 'resources'), join(staged, 'resources'), { recursive: true });
+if (os === 'linux') cpSync(join(built, 'seismic'), join(staged, 'seismic-server'));
 
 const cross = target !== here;
-const out = join(APP, 'target', ...(cross ? [triple] : []), args.includes('--debug') ? 'debug' : 'release', 'bundle');
-
+const cargoTarget = isolatedBase ? join(isolatedBase, 'cargo') : join(APP, 'target');
+const out = join(cargoTarget, ...(cross ? [triple] : []), args.includes('--debug') ? 'debug' : 'release', 'bundle');
 rmSync(out, { recursive: true, force: true });
 const developerId = os === 'darwin' && !!(process.env.APPLE_SIGNING_IDENTITY || process.env.APPLE_CERTIFICATE);
 
 const signing = developerId ? ['--config', JSON.stringify({ bundle: { macOS: { signingIdentity: process.env.APPLE_SIGNING_IDENTITY ?? null } } })] : [];
+const isolatedConfig = isolatedBase ? ['--config', JSON.stringify({ bundle: {
+  externalBin: [`target/demo/${isolated}/binaries/seismic-server`],
+  resources: { [`target/demo/${isolated}/staged/resources/`]: 'resources/' },
+} })] : [];
 const tauri = (bundles: string, ...more: string[]) =>
   run(
-    [process.execPath, 'x', 'tauri', 'build', '--bundles', bundles, ...(cross ? ['--target', triple] : []), ...(args.includes('--debug') ? ['--debug'] : []), ...(args.includes('--verbose') ? ['--verbose'] : []), ...(opt('config') ? ['--config', opt('config')!] : []), ...signing, ...more],
+    [process.execPath, 'x', 'tauri', 'build', '--bundles', bundles, ...(cross ? ['--target', triple] : []), ...(args.includes('--debug') ? ['--debug'] : []), ...(args.includes('--verbose') ? ['--verbose'] : []), ...(opt('config') ? ['--config', opt('config')!] : []), ...isolatedConfig, ...signing, ...more],
     APP,
-    { CI: 'true' },
+    { CI: 'true', ...(isolatedBase ? { CARGO_TARGET_DIR: cargoTarget } : {}) },
   );
 const wanted = bundles.split(',');
 
@@ -130,7 +137,7 @@ if (wanted.includes('appimage')) {
   tauri('appimage', '--config', JSON.stringify({ bundle: { resources: { 'staged/seismic-server': null } } }));
   const appdir = join(out, 'appimage', `Seismic.AppDir`);
   const server = join(appdir, 'usr', 'lib', 'Seismic', 'seismic-server');
-  cpSync(join(APP, 'staged', 'seismic-server'), server);
+  cpSync(join(staged, 'seismic-server'), server);
   chmodSync(server, 0o755);
   const cache = join(process.env.XDG_CACHE_HOME ?? join(homedir(), '.cache'), 'tauri');
   const packer = readdirSync(cache).find((f) => f.startsWith('linuxdeploy-plugin-appimage') && f.endsWith('.AppImage'));

@@ -21,24 +21,28 @@ if (requestedHome) {
 const take = mkdtempSync(join(temp, 'seismic-desktop-take-'));
 const home = requestedHome ?? join(take, 'home');
 mkdirSync(home);
-const identity = `im.seismic.demo.${createHash('sha256').update(root).digest('hex').slice(0, 12)}`;
-const built = Bun.spawnSync([process.execPath, join(root, 'scripts/build-app.ts'), '--bundles', 'app', '--debug', '--config', JSON.stringify({ identifier: identity })], {
+const takeId = createHash('sha256').update(take).digest('hex').slice(0, 12);
+const identity = `im.seismic.demo.${takeId}`;
+const built = Bun.spawnSync([process.execPath, join(root, 'scripts/build-app.ts'), '--bundles', 'app', '--debug', '--isolated', takeId, '--config', JSON.stringify({ identifier: identity })], {
   cwd: root, stdout: 'inherit', stderr: 'inherit',
 });
 if (built.exitCode !== 0) process.exit(built.exitCode ?? 1);
-// The build output is shared with other builds. Run a private copy throughout the recording.
+// The isolated build output cannot be replaced by another build. Run a private copy throughout the recording.
 const bundle = join(take, 'Seismic Demo.app');
-const copy = Bun.spawnSync(['ditto', join(root, 'desktop/target/debug/bundle/macos/Seismic.app'), bundle], { stdout: 'inherit', stderr: 'inherit' });
+const isolatedBuild = join(root, 'desktop/target/demo', takeId);
+const copy = Bun.spawnSync(['ditto', join(isolatedBuild, 'cargo/debug/bundle/macos/Seismic.app'), bundle], { stdout: 'inherit', stderr: 'inherit' });
 if (copy.exitCode !== 0) process.exit(copy.exitCode ?? 1);
+rmSync(isolatedBuild, { recursive: true, force: true });
 const program = join(bundle, 'Contents/MacOS/seismic');
 console.log(`Desktop demo: ${program}\nIdentity: ${identity}\nHome: ${home}\nLauncher PID: ${process.pid}`);
 const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(SEISMIC|OBEYA)_/.test(key)));
 const app = Bun.spawn([program], {
   cwd: root,
+  detached: true, // terminal Ctrl-C reaches the launcher, not the shell or its server
   env: { ...env, SEISMIC_HOME: home, OBEYA_HOME: home, SEISMIC_DISABLE_UPDATES: '1' },
   stdout: 'inherit', stderr: 'inherit',
 });
-let stopping = false;
+let closing: Promise<void> | undefined;
 async function stopServer(): Promise<boolean> {
   try {
     const entry = JSON.parse(readFileSync(join(home, 'server.json'), 'utf8')) as { url?: string; app?: boolean };
@@ -50,16 +54,32 @@ async function stopServer(): Promise<boolean> {
     return answer.ok;
   } catch { return false; }
 }
-async function stop() {
-  if (stopping) return;
-  stopping = true;
-  // A signal to the shell alone skips its normal worker-aware shutdown path.
-  if (!(await stopServer())) app.kill();
+async function close(signal: boolean) {
+  const entryPath = join(home, 'server.json');
+  const startupDeadline = Date.now() + (signal ? 120_000 : 5_000);
+  let drainDeadline = 0;
+  let asked = false;
+  // A server can publish its entry after the launcher receives a signal. Keep the shell alive
+  // until that server can be asked to drain workers, then wait for its entry to go away.
+  while (true) {
+    const entry = existsSync(entryPath);
+    if (entry && !asked) {
+      asked = await stopServer();
+      if (asked) drainDeadline = Date.now() + 15 * 60_000;
+    }
+    if (asked && !entry) break;
+    if (!asked && Date.now() >= startupDeadline) break;
+    if (asked && Date.now() >= drainDeadline) throw new Error(`demo server did not stop; its home is ${home}`);
+    await Bun.sleep(250);
+  }
+  if (app.exitCode === null) app.kill(); // also closes a window showing a remote workspace
   await app.exited;
-  await stopServer(); // catches a server that started while the shell was ending
 }
-for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => { void stop(); });
+for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => {
+  if (closing) { void stopServer(); return; } // a second signal asks the server to stop promptly
+  closing = close(true);
+});
 const code = await app.exited;
-await stopServer();
+await (closing ??= close(false));
 if (!existsSync(join(home, 'server.json'))) rmSync(bundle, { recursive: true, force: true });
 process.exit(code);
