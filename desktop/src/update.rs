@@ -84,6 +84,8 @@ fn deb() -> bool {
 
 pub fn start(app: &AppHandle, seismic: Arc<Seismic>) -> Arc<Updates> {
   let updates = Arc::new(Updates::default());
+  // A demo bundle must stay on the code being recorded, even when a newer release exists.
+  if crate::seismic_env("DISABLE_UPDATES").is_some_and(|v| v == "1") { return updates; }
   if let Some(checkout) = crate::checkout() {
     if let Some(built) = option_env!("SEISMIC_BUILT_TREE").or(option_env!("OBEYA_BUILT_TREE")).filter(|t| !t.is_empty()) {
       let (home, u) = (crate::home(), updates.clone());

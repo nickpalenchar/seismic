@@ -88,8 +88,10 @@ not how it is built; a change users notice updates them in the same change.
 - Demo videos and voice recordings never go into git.
 - For a macOS demo of the desktop app itself, run `bun scripts/desktop-demo.ts` and record its
   window. The script builds and stages the compiled server and resources, gives this checkout a
-  distinct app identity, and starts it with a scratch `SEISMIC_HOME`; `--home <directory>` reuses
-  a chosen scratch home. Stop the script after recording. A direct `tauri build` with
+  distinct app identity, and starts it with a scratch `SEISMIC_HOME`; `--home <directory>` accepts
+  only a new directory under the system temp directory. The running bundle is a private copy, and
+  the launcher disables release updates. Stop the script after recording: it asks the scratch
+  server to finish its workers before the app exits. A direct `tauri build` with
   `externalBin: null` makes a shell without a server; opening it outside the build terminal loses
   `SEISMIC_CHECKOUT` (and any optional `SEISMIC_BUN` override) and fails at startup.
 - A demo video shows the entire feature from start to finish, not only what changed since the last demo.
