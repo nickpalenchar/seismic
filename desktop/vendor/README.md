@@ -38,6 +38,10 @@ On macOS, build the actual desktop bundle from the repository root and run its w
 bun scripts/check-app-desks.ts desktop/target/debug/bundle/macos/Seismic.app/Contents/MacOS/seismic
 ```
 
+This shell-only bundle is for the check, which supplies `SEISMIC_CHECKOUT` and a Bun override when
+it launches the program. For a desktop demo, use `bun scripts/desktop-demo.ts` so the server and
+resources are staged and the app identity and home are isolated from the installed release.
+
 The check exercises workspace navigation in the shipping shell. Its IPC probe sends inert
 malformed messages from the main page, a same-origin frame and an opaque
 sandboxed frame. Both frames must report that they sent a message, while Tauri's decoder must see

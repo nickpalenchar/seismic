@@ -332,6 +332,12 @@ fn start_server(app: &AppHandle, home: &Path, port: u16, log: &(fs::File, PathBu
     Ok(dir) if !beside.exists() => dir.join(SERVER),
     _ => beside,
   };
+  if checkout().is_none() && !server.is_file() {
+    return Err(std::io::Error::new(
+      std::io::ErrorKind::NotFound,
+      format!("the server binary is missing at {}. Build the desktop app with scripts/build-app.ts, which stages the server before packaging.", server.display()),
+    ));
+  }
   let mut cmd = match checkout() {
     Some(checkout) => {
       let mut cmd = Command::new(bun());
