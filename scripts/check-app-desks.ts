@@ -644,7 +644,7 @@ delete env.OBEYA_FROM_APP;
 const entry = () => {
   const file = join(home, 'server.json');
   try {
-    return JSON.parse(readFileSync(file, 'utf8')) as { url: string; pid: number };
+    return JSON.parse(readFileSync(file, 'utf8')) as { url: string; pid: number; app?: boolean; takenOver?: boolean };
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
     throw new Error(`Could not read local server registration ${file}: ${messageOf(error)}`, { cause: error });
@@ -663,7 +663,7 @@ const appApi = async (path: string, body?: object, allowStopped = false) => {
     body: body === undefined ? undefined : JSON.stringify(body),
     signal: AbortSignal.timeout(5_000),
   }).catch(error => {
-    if (!allowStopped && error.cause?.code === 'ECONNRESET') return null;
+    if (path === '/api/app-update' && error.cause?.code === 'ECONNRESET') return null;
     throw error;
   });
   return response && { response, url };
@@ -694,6 +694,21 @@ const expectAppAction = async (path: string, flag: 'updating' | 'taking', body?:
   expectEqual(`POST ${url} returned HTTP ${response.status} with ${flag}`, data?.[flag], true);
 };
 const relaunch = () => expectAppAction('/api/app-update', 'updating', { rebuilt: true });
+const takeOver = async (samePort: boolean, timeout: number) => {
+  const requestError = await expectAppAction('/api/app-takeover', 'taking').then(() => undefined, messageOf);
+  const expectedPort = samePort ? `port ${oldPort}` : `a different port from ${oldPort}`;
+  try {
+    return await until(`the app-owned server to register on ${expectedPort} after takeover`, timeout, () => {
+      const replacement = entry();
+      if (!replacement?.app || replacement.takenOver) return false;
+      const port = new URL(replacement.url).port;
+      return (port === String(oldPort)) === samePort && replacement;
+    });
+  } catch (error) {
+    if (!requestError) throw error;
+    throw new Error(`${messageOf(error)}. Takeover request: ${requestError}`, { cause: error });
+  }
+};
 
 let app: Subprocess | undefined;
 let terminal: Subprocess | undefined;
@@ -748,13 +763,10 @@ async function checkApp() {
         }
       }` });
     }
-    await expectAppAction('/api/app-takeover', 'taking');
+    const replacement = await takeOver(samePortTakeover, 60_000);
     if (quitDuringTakeover) {
       await until('the attachment dialog', 15_000, async () =>
         (await run('check_eval', { js: "!!document.querySelector('[role=alertdialog]')" })).value === true);
-      const replacement = entry();
-      expect(replacement && new URL(replacement.url).port !== String(oldPort), 'no replacement server');
-      
       const quit = Bun.spawnSync(['swift', '-e', `
         import AppKit
         guard NSRunningApplication(processIdentifier: ${app!.pid})?.terminate() == true else { exit(1) }
@@ -763,7 +775,7 @@ async function checkApp() {
       expect(await exited(app!, 15_000) === 0, 'the app did not quit with the upload still held');
       await until('Quit to stop the replacement server', 15_000, async () => {
         if (entry()) return false;
-        const response = await fetch(`${replacement!.url}/api/projects`, { signal: AbortSignal.timeout(500) }).catch(() => null);
+        const response = await fetch(`${replacement.url}/api/projects`, { signal: AbortSignal.timeout(500) }).catch(() => null);
         return response === null;
       });
       return;
@@ -1642,8 +1654,7 @@ async function checkApp() {
     const server = startTerminal(oldPort);
     await server.ready(until(`the terminal server to register port ${oldPort} in ${join(home, 'server.json')}`, 15_000, () => entry()?.url.endsWith(':' + oldPort)));
     await sleep(1200);
-    await expectAppAction('/api/app-takeover', 'taking');
-    await until(`the app-owned server to register a different port from ${oldPort} after takeover`, 20_000, () => entry() && !entry()!.url.endsWith(':' + oldPort));
+    await takeOver(false, 20_000);
   });
   await check('a remote document keeps its edits when the local child or terminal server stops', async () => {
     const remoteLabel = displayed()?.label;
