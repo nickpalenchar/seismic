@@ -19,15 +19,22 @@ const home = requestedHome ?? join(take, 'home');
 mkdirSync(home);
 const takeId = createHash('sha256').update(take).digest('hex').slice(0, 12);
 const identity = `im.seismic.demo.${takeId}`;
-const built = Bun.spawnSync([process.execPath, join(root, 'scripts/build-app.ts'), '--bundles', 'app', '--debug', '--isolated', takeId, '--config', JSON.stringify({ identifier: identity })], {
-  cwd: root, stdout: 'inherit', stderr: 'inherit',
-});
-if (built.exitCode !== 0) process.exit(built.exitCode ?? 1);
 const bundle = join(take, 'Seismic Demo.app');
 const isolatedBuild = join(root, 'desktop/target/demo', takeId);
-const copy = Bun.spawnSync(['ditto', join(isolatedBuild, 'cargo/debug/bundle/macos/Seismic.app'), bundle], { stdout: 'inherit', stderr: 'inherit' });
-if (copy.exitCode !== 0) process.exit(copy.exitCode ?? 1);
-rmSync(isolatedBuild, { recursive: true, force: true });
+try {
+  const built = Bun.spawnSync([process.execPath, join(root, 'scripts/build-app.ts'), '--bundles', 'app', '--debug', '--isolated', takeId, '--config', JSON.stringify({ identifier: identity })], {
+    cwd: root, stdout: 'inherit', stderr: 'inherit',
+  });
+  if (built.exitCode !== 0) throw new Error(`desktop demo build failed (${built.exitCode})`);
+  const copy = Bun.spawnSync(['ditto', join(isolatedBuild, 'cargo/debug/bundle/macos/Seismic.app'), bundle], { stdout: 'inherit', stderr: 'inherit' });
+  if (copy.exitCode !== 0) throw new Error(`desktop demo bundle copy failed (${copy.exitCode})`);
+} catch (error) {
+  rmSync(home, { recursive: true, force: true });
+  rmSync(take, { recursive: true, force: true });
+  throw error;
+} finally {
+  rmSync(isolatedBuild, { recursive: true, force: true });
+}
 const program = join(bundle, 'Contents/MacOS/seismic');
 console.log(`Desktop demo: ${program}\nIdentity: ${identity}\nHome: ${home}\nLauncher PID: ${process.pid}`);
 const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(SEISMIC|OBEYA)_/.test(key)));
@@ -37,6 +44,10 @@ const app = Bun.spawn([program], {
   env: { ...env, SEISMIC_HOME: home, OBEYA_HOME: home, SEISMIC_DISABLE_UPDATES: '1' },
   stdout: 'inherit', stderr: 'inherit',
 });
+const entryPath = join(home, 'server.json');
+let sawServer = existsSync(entryPath);
+const observeServer = setInterval(() => { sawServer ||= existsSync(entryPath); }, 100);
+observeServer.unref();
 let closing: Promise<void> | undefined;
 async function stopServer(): Promise<boolean> {
   try {
@@ -50,29 +61,38 @@ async function stopServer(): Promise<boolean> {
   } catch { return false; }
 }
 async function close(signal: boolean) {
-  const entryPath = join(home, 'server.json');
   const startupDeadline = Date.now() + (signal ? 120_000 : 5_000);
   let drainDeadline = 0;
   let asked = false;
   while (true) {
     const entry = existsSync(entryPath);
+    sawServer ||= entry;
     if (entry && !asked) {
       asked = await stopServer();
-      if (asked) drainDeadline = Date.now() + 15 * 60_000;
+      if (asked) drainDeadline = Date.now() + 17 * 60_000;
     }
-    if (asked && !entry) break;
-    if (!asked && Date.now() >= startupDeadline) break;
+    if (!entry && (sawServer || app.exitCode !== null && !signal)) break;
+    if (!asked && Date.now() >= startupDeadline) {
+      if (signal) {
+        try { process.kill(-app.pid, 'SIGTERM'); } catch {}
+      }
+      break;
+    }
     if (asked && Date.now() >= drainDeadline) throw new Error(`demo server did not stop; its home is ${home}`);
     await Bun.sleep(250);
   }
   if (app.exitCode === null) app.kill();
   await app.exited;
+  const fallbackDeadline = Date.now() + 10_000;
+  while (existsSync(entryPath) && Date.now() < fallbackDeadline) await Bun.sleep(250);
+  if (existsSync(entryPath)) throw new Error(`demo server is still running; its home is ${home}`);
 }
 for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => {
-  if (closing) { void stopServer(); return; }
+  if (closing) return;
   closing = close(true);
 });
 const code = await app.exited;
 await (closing ??= close(false));
+clearInterval(observeServer);
 if (!existsSync(join(home, 'server.json'))) rmSync(bundle, { recursive: true, force: true });
 process.exit(code);

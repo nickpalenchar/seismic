@@ -118,7 +118,7 @@ const developerId = os === 'darwin' && !!(process.env.APPLE_SIGNING_IDENTITY || 
 const signing = developerId ? ['--config', JSON.stringify({ bundle: { macOS: { signingIdentity: process.env.APPLE_SIGNING_IDENTITY ?? null } } })] : [];
 const isolatedConfig = isolatedBase ? ['--config', JSON.stringify({ bundle: {
   externalBin: [`target/demo/${isolated}/binaries/seismic-server`],
-  resources: { [`target/demo/${isolated}/staged/resources/`]: 'resources/' },
+  resources: { 'staged/resources/': null, [`target/demo/${isolated}/staged/resources/`]: 'resources/' },
 } })] : [];
 const tauri = (bundles: string, ...more: string[]) =>
   run(
