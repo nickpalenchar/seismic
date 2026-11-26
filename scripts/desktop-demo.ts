@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import { cargoPath } from './common';
 
 if (process.platform !== 'darwin') throw new Error('desktop-demo currently builds a macOS app bundle');
 const root = resolve(import.meta.dir, '..');
@@ -27,7 +28,7 @@ const cancelBuild = () => {
 for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, cancelBuild);
 const buildStep = async (command: string[]) => {
   if (buildCancelled) throw new Error('desktop demo build cancelled');
-  buildChild = Bun.spawn(command, { cwd: root, detached: true, stdout: 'inherit', stderr: 'inherit' });
+  buildChild = Bun.spawn(command, { cwd: root, detached: true, env: { ...process.env, PATH: cargoPath() }, stdout: 'inherit', stderr: 'inherit' });
   const code = await buildChild.exited;
   buildChild = undefined;
   if (buildCancelled) throw new Error('desktop demo build cancelled');
@@ -79,6 +80,10 @@ const app = (() => {
     throw error;
   }
 })();
+const groupAlive = () => {
+  try { process.kill(-app.pid, 0); return true; }
+  catch (error) { return (error as NodeJS.ErrnoException).code === 'EPERM'; }
+};
 const entryPath = join(home, 'server.json');
 let sawServer = existsSync(entryPath);
 const observeServer = setInterval(() => { sawServer ||= existsSync(entryPath); }, 100);
@@ -107,7 +112,7 @@ async function close(signal: boolean) {
       asked = await stopServer();
       if (asked) drainDeadline = Date.now() + 17 * 60_000;
     }
-    if (!entry && (sawServer || app.exitCode !== null && !signal)) break;
+    if (!entry && (sawServer || app.exitCode !== null)) break;
     if (!asked && Date.now() >= startupDeadline) {
       if (signal) {
         try { process.kill(-app.pid, 'SIGTERM'); } catch {}
@@ -119,6 +124,17 @@ async function close(signal: boolean) {
   }
   if (app.exitCode === null) app.kill();
   await app.exited;
+  if (!sawServer && groupAlive()) {
+    try { process.kill(-app.pid, 'SIGTERM'); } catch {}
+    const groupDeadline = Date.now() + 10_000;
+    while (groupAlive() && Date.now() < groupDeadline) await Bun.sleep(100);
+    if (groupAlive()) {
+      try { process.kill(-app.pid, 'SIGKILL'); } catch {}
+      const killDeadline = Date.now() + 2_000;
+      while (groupAlive() && Date.now() < killDeadline) await Bun.sleep(100);
+      if (groupAlive()) throw new Error(`demo startup process group did not stop; its home is ${home}`);
+    }
+  }
   const fallbackDeadline = Date.now() + 10_000;
   while (existsSync(entryPath) && Date.now() < fallbackDeadline) await Bun.sleep(250);
   if (existsSync(entryPath)) throw new Error(`demo server is still running; its home is ${home}`);
