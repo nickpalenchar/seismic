@@ -141,6 +141,8 @@ const writeDraft = (draft: string) => run(`(() => {
 const port = free();
 const local = `http://127.0.0.1:${port}`;
 const lease = join(dir, 'app-lease');
+const leasePidFile = `${lease}.pid`;
+const rebuildTrigger = join(home, 'check-queue-rebuild');
 writeFileSync(lease, '');
 
 
@@ -189,12 +191,41 @@ const handover = async (): Promise<Handover | null> => {
 let terminal: ReturnType<typeof Bun.spawn> | undefined;
 let app: ReturnType<typeof Bun.spawn> | undefined;
 
+function leasePid() {
+  const value = readFileSync(leasePidFile, 'utf8').trim();
+  const pid = Number(value);
+  if (!/^\d+$/.test(value) || !Number.isSafeInteger(pid) || pid < 1) {
+    throw new Error(`Invalid app PID in ${leasePidFile}: ${JSON.stringify(value)}`);
+  }
+  return pid;
+}
+
 /** Starts the shell again as a new build of it does, beside the terminal's server, with a draft and view state typed into the page. */
 async function relaunch(draft: string) {
   await run(`sessionStorage.setItem('seismic-drafts-check', ${JSON.stringify(draft)}); sessionStorage.setItem('check-view', 'open'); true`, 'seed draft and view state before relaunch');
+  const previousPid = leasePid();
+  const resultUrl = new URL('result', harness.url);
   const before = reports.length;
-  writeFileSync(join(home, 'check-queue-rebuild'), '');
-  const page = await report(before, 'the relaunched webview');
+  writeFileSync(rebuildTrigger, '');
+  const page = await until(`the app relaunch from PID ${previousPid} at ${local}`, 60_000, () => {
+    if (existsSync(rebuildTrigger)) throw new Error(`App PID ${previousPid} did not consume the rebuild trigger at ${rebuildTrigger}`);
+    const replacementPid = leasePid();
+    if (replacementPid === previousPid) {
+      const exit = app?.pid === previousPid && app.exitCode !== null ? ` (old app exit code ${app.exitCode})` : '';
+      throw new Error(`Rebuild trigger was consumed, but no replacement PID was written to ${leasePidFile}${exit}`);
+    }
+    const reported = reports.length > before && reports.at(-1);
+    if (reported) return reported;
+    try {
+      process.kill(replacementPid, 0);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ESRCH') {
+        throw new Error(`Replacement app PID ${replacementPid} reached setup and exited before its webview reported to ${resultUrl}`);
+      }
+      if ((error as NodeJS.ErrnoException).code !== 'EPERM') throw error;
+    }
+    throw new Error(`Replacement app PID ${replacementPid} reached setup, but its webview did not report a mounted canvas to ${resultUrl}`);
+  });
   expectEqual('relaunched page window.seismicApp.handedOver', page.handedOver, true);
   return page;
 }
@@ -214,9 +245,8 @@ try {
   app = desktop.child;
   const first = await desktop.ready(report(0, 'the initial webview'));
   expect(first.page, `initial canvas report has no page identifier: ${JSON.stringify(first)}`);
-  const leasePidFile = join(dir, 'app-lease.pid');
   expect(existsSync(leasePidFile), `Debug app build did not write ${leasePidFile}. Build the debug app from this checkout to enable scratch-run cleanup.`);
-  expectEqual(`debug app cleanup lease PID from ${leasePidFile}`, readFileSync(leasePidFile, 'utf8'), String(app.pid));
+  expectEqual(`debug app cleanup lease PID from ${leasePidFile}`, leasePid(), app.pid);
 
   await check('a relaunch beside a terminal server restores the draft and view state, and frees the server copy', async () => {
     const page = await relaunch('Unsent note before the first restart');

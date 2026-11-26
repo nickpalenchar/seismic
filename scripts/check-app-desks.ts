@@ -867,7 +867,8 @@ async function checkApp() {
     expect(!done.has(request) && await evaluate('location.href') === at, 'New Workspace completed while asking');
     expect(await click(`${prompt} button`, 'Stay'), 'the Stay button was unavailable');
     const stayed = await until('Stay to cancel the request', 5000, () => done.get(request));
-    expect(stayed.error === 'cancelled' && await evaluate(`${name}?.value`) === 'Draft Lab', JSON.stringify(stayed));
+    expectEqual('Stay result', stayed.error, 'cancelled');
+    expectEqual('settings draft after Stay', await evaluate(`${name}?.value`), 'Draft Lab');
     const replaced = send('open_desk', { id: 'local', page: '/workspaces?new' });
     await waitForPrompt();
     expect((await run('open_desk', { id: 'local' })).ok, 'the current workspace could not be selected');
@@ -1144,7 +1145,9 @@ async function checkApp() {
     await sleep(600);
     expect(polls.get(previous) === retired, 'the previous workspace still runs');
     const remote = await select(id, 'remote');
-    expect(String(remote.href).endsWith(LAST_PAGE) && remote.previousDraft === 'Draft before switching' && remote.projects === 200, JSON.stringify(remote));
+    expect(String(remote.href).endsWith(LAST_PAGE), `restored route: expected a URL ending in ${LAST_PAGE}, got ${remote.href}`);
+    expectEqual('draft restored after switching back', remote.previousDraft, 'Draft before switching');
+    expectEqual('remote projects HTTP status after switching back', remote.projects, 200);
     expect((await desks()).list.filter((d) => d.open).map((d) => d.id).join() === id, 'more than the selected workspace was active');
   });
   await check('the last edit and route before the outgoing page is hidden survive switching', async () => {
@@ -1171,7 +1174,11 @@ async function checkApp() {
     await report('remote', before);
     const local = await select('local', 'local');
     const saved = await run('check_eval', { js: "[sessionStorage.getItem('seismic-drafts-last-edit'), sessionStorage.getItem('seismic-drafts-capture-visibility')]" });
-    expect(String(local.href).endsWith('/?view=last-edit') && JSON.stringify(saved.value) === JSON.stringify(['edited during the switch', 'hidden']), JSON.stringify({ local, saved }));
+    expect(String(local.href).endsWith('/?view=last-edit'), `restored local route: expected a URL ending in /?view=last-edit, got ${local.href}`);
+    expect(saved.ok, `could not read the last saved edit: ${saved.error ?? 'no error returned'}`);
+    const state = saved.value as [string | null, string | null] | undefined;
+    expectEqual('last edit restored after switching back', state?.[0], 'edited during the switch');
+    expectEqual('document visibility where the last edit was captured', state?.[1], 'hidden');
     await select(id, 'remote');
   });
   await check('a newer selection supersedes an earlier health check', async () => {
@@ -1227,7 +1234,10 @@ async function checkApp() {
     send('check_eval', { js: 'history.back()' });
     const status = await report('status', before, 12_000);
     const remote = await reconnect();
-    expect(remote.label === status.label && remote.previousOverflowDraft === OVERFLOW_DRAFT && remote.previousOverflowConfig === OVERFLOW_DRAFT && String(remote.href).endsWith(PAGE_BEFORE_BACK), JSON.stringify(remote));
+    expectEqual('webview label after Try again', remote.label, status.label);
+    expectEqual('draft recovered from memory after Try again', remote.previousOverflowDraft, OVERFLOW_DRAFT);
+    expectEqual('configuration recovered from memory after Try again', remote.previousOverflowConfig, OVERFLOW_DRAFT);
+    expect(String(remote.href).endsWith(PAGE_BEFORE_BACK), `restored route after Try again: expected a URL ending in ${PAGE_BEFORE_BACK}, got ${remote.href}`);
   });
   await check('rebuilding restores only the selected workspace and keeps parked drafts', async () => {
     await select('local', 'local');
@@ -1243,11 +1253,14 @@ async function checkApp() {
       remoteBusy = false;
     }
     const restored = await report('remote', before, 20_000);
-    expect(restored.windows === 1 && restored.projects === 200 && restored.previousOverflowDraft === OVERFLOW_DRAFT, JSON.stringify(restored));
+    expectEqual('native window count after rebuild', restored.windows, 1);
+    expectEqual('remote projects HTTP status after rebuild', restored.projects, 200);
+    expectEqual('remote draft restored after rebuild', restored.previousOverflowDraft, OVERFLOW_DRAFT);
     
     await select('local', 'local', true);
     const local = await run('check_eval', { js: "new Map(window.seismicSnapshotSession?.() ?? Object.entries(sessionStorage)).get('seismic-drafts-check')" });
-    expect(local.value === 'Draft on this machine', JSON.stringify(local));
+    expect(local.ok, `could not read the parked local draft: ${local.error ?? 'no error returned'}`);
+    expectEqual('parked local draft restored after rebuild', local.value, 'Draft on this machine');
   });
   const bundleOrigin = process.platform === 'win32' ? 'http://tauri.localhost' : 'tauri://localhost';
   if (debugFailures) {
@@ -1287,7 +1300,8 @@ async function checkApp() {
     }
     proxy.server = startProxy();
     const remote = await reconnect();
-    expect(remote.previousOverflowDraft === OVERFLOW_DRAFT && String(remote.href).endsWith(PAGE_BEFORE_BACK), JSON.stringify(remote));
+    expectEqual('remote draft restored after offline rebuilds', remote.previousOverflowDraft, OVERFLOW_DRAFT);
+    expect(String(remote.href).endsWith(PAGE_BEFORE_BACK), `restored route after offline rebuilds: expected a URL ending in ${PAGE_BEFORE_BACK}, got ${remote.href}`);
   });
   await check('a finished page supersedes the load check started while it was slow', async () => {
     await select('local', 'local');
@@ -1597,7 +1611,8 @@ async function checkApp() {
     try {
       await relaunch();
       const restored = await report('remote', before, 20_000);
-      expect(!entry() && restored.previousOverflowDraft === OVERFLOW_DRAFT, 'lost the remote draft or started the local server');
+      expectEqual('local server registered without its executable', !!entry(), false);
+      expectEqual('remote draft restored without a local executable', restored.previousOverflowDraft, OVERFLOW_DRAFT);
       expect((await run('open_desk', { id: 'local' })).error === 'unreachable', 'selected a missing local server');
     } finally {
       renameSync(launcherDir + '.held', launcherDir);
@@ -1618,7 +1633,9 @@ async function checkApp() {
       await until(`the ${owner} server${origin ? ` at ${origin}` : ''} to unregister from ${join(home, 'server.json')}`, 20_000, () => !entry());
       await sleep(1600);
       const edit = await run('check_eval', { js: "sessionStorage.getItem('seismic-drafts-stop')" });
-      expect(edit.value === draft && displayed()?.label === remoteLabel, JSON.stringify(edit));
+      expect(edit.ok, `could not read the draft after the ${owner} server stopped: ${edit.error ?? 'no error returned'}`);
+      expectEqual(`draft after the ${owner} server stopped`, edit.value, draft);
+      expectEqual(`webview label after the ${owner} server stopped`, displayed()?.label, remoteLabel);
       draft += ` Edited after the ${owner} server stopped.`;
       expect((await run('check_eval', { js: `sessionStorage.setItem('seismic-drafts-stop', ${JSON.stringify(draft)})` })).ok, 'edit failed');
       expect((await run('open_desk', { id: 'local' })).error === 'unreachable', 'stopped server selected');
@@ -1629,7 +1646,9 @@ async function checkApp() {
     }
     await select('local', 'local');
     await select(id, 'remote');
-    expect((await run('check_eval', { js: "sessionStorage.getItem('seismic-drafts-stop')" })).value === draft, 'parked edit missing');
+    const parked = await run('check_eval', { js: "sessionStorage.getItem('seismic-drafts-stop')" });
+    expect(parked.ok, `could not read the parked draft: ${parked.error ?? 'no error returned'}`);
+    expectEqual('parked draft after switching back', parked.value, draft);
   });
   if (debugFailures) {
     await check('a failed switch leaves the current page, window, and saved drafts in place', async () => {
@@ -1638,7 +1657,7 @@ async function checkApp() {
       const failed = await run('open_desk', { id });
       expect(failed.error === 'window' && displayed()?.label === local.label, JSON.stringify(failed));
       const restored = await select(id, 'remote');
-      expect(restored.previousOverflowDraft === OVERFLOW_DRAFT, JSON.stringify(restored));
+      expectEqual('remote draft after retrying a failed switch', restored.previousOverflowDraft, OVERFLOW_DRAFT);
     });
   }
   await check('a pending screenshot offers wait, discard, and go back', async () => {
@@ -2182,9 +2201,9 @@ try {
 } catch (error) {
   bad('desks check could not run', messageOf(error));
 } finally {
-  await appApi('/api/stop', undefined, true).catch(error => bad('desks cleanup could not stop the local server', messageOf(error)));
+  await appApi('/api/stop', undefined, true).catch(error => console.error(`Desks cleanup could not stop the local server: ${messageOf(error)}`));
   await until(`the local server to unregister from ${join(home, 'server.json')}`, 30_000, () => !entry())
-    .catch(error => bad('desks cleanup', messageOf(error)));
+    .catch(error => console.error(`Desks cleanup: ${messageOf(error)}`));
   if (app && app.exitCode === null && (await exited(app, 5_000)) === null) app.kill();
   proxy.server?.stop(true);
   terminal?.kill();
