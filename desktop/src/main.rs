@@ -70,6 +70,7 @@ const DEFAULT_PORT: u16 = 4417;
 /// How long the server may take to answer after it was started.
 const START_PATIENCE: Duration = Duration::from_secs(120);
 const KEY_HEADER: &str = "X-Seismic-Key";
+const STOP_ONCE_HEADER: &str = "X-Seismic-Stop-Once: 1\r\n";
 
 /// Seismic's home, once known.
 static HOME: OnceLock<PathBuf> = OnceLock::new();
@@ -149,13 +150,17 @@ pub(crate) fn bun() -> std::ffi::OsString {
 
 /// A request to the server; its status code, or none when it does not answer.
 fn http(port: u16, method: &str, path: &str) -> Option<u16> {
+  http_with_header(port, method, path, "")
+}
+
+fn http_with_header(port: u16, method: &str, path: &str, header: &str) -> Option<u16> {
   let addr = SocketAddr::from(([127, 0, 0, 1], port));
   let mut s = TcpStream::connect_timeout(&addr, Duration::from_millis(500)).ok()?;
   s.set_read_timeout(Some(Duration::from_secs(5))).ok()?;
   let key = key().map(|k| format!("{KEY_HEADER}: {k}\r\n")).unwrap_or_default();
   write!(
     s,
-    "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{key}Content-Length: 0\r\nConnection: close\r\n\r\n"
+    "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{key}{header}Content-Length: 0\r\nConnection: close\r\n\r\n"
   )
   .ok()?;
   let mut head = [0u8; 12];
@@ -405,7 +410,7 @@ fn serve(app: AppHandle, seismic: Arc<Seismic>, updates: Arc<update::Updates>, h
     seismic.child.store(child, Ordering::SeqCst);
     seismic.port.store(port, Ordering::SeqCst);
     if seismic.stopping.load(Ordering::SeqCst) {
-      http(port, "POST", "/api/stop");
+      http_with_header(port, "POST", "/api/stop", STOP_ONCE_HEADER);
       return;
     }
     let result = navigate(&app, &seismic, port, handed_over);
@@ -563,7 +568,11 @@ fn quit(app: &AppHandle, seismic: &Seismic) -> bool {
         // the project shows what the stop waits for
         show(app);
       }
-      http(port, "POST", "/api/stop").is_some()
+      (if first {
+        http_with_header(port, "POST", "/api/stop", STOP_ONCE_HEADER)
+      } else {
+        http(port, "POST", "/api/stop")
+      }).is_some()
     }
   }
 }
@@ -747,7 +756,7 @@ fn main() {
       }
       // Ended without asking (Dock Quit or logout). The server stops once its workers pause.
       if !seismic.stopping.load(Ordering::SeqCst) && !seismic.relaunching.load(Ordering::SeqCst) {
-        http(seismic.port.load(Ordering::SeqCst), "POST", "/api/stop");
+        http_with_header(seismic.port.load(Ordering::SeqCst), "POST", "/api/stop", STOP_ONCE_HEADER);
       }
     }
     _ => {}

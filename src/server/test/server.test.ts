@@ -170,6 +170,16 @@ describe('who may', () => {
     expect(stops).toBe(2);
   });
 
+  test('a launcher stop cannot force a native Quit already draining workers', async () => {
+    server.stop(true);
+    let stops = 0;
+    server = serve([project], { transcriber: { transcribe: async () => ({ text: '', doubtful: false }) } }, 0, false, undefined, undefined, undefined, undefined, () => { stops++; });
+    expect(await (await post('/api/stop', '')).json()).toEqual({ stopping: true });
+    await sleep(1_100);
+    expect(await (await fetch(new URL('/api/stop', server.url), { method: 'POST', headers: { 'X-Seismic-Stop-Once': '1' } })).json()).toEqual({ stopping: true });
+    expect(stops).toBe(1);
+  });
+
   test('the page and its WebSocket only for Seismic itself', async () => {
     const page = await at('/', { 'sec-fetch-site': 'none' });
     expect(page.status).toBe(200);
