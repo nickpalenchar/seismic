@@ -1,13 +1,14 @@
 import { type Subprocess } from 'bun';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
-import { release, tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { release } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { messageOf } from '../src/core/text';
 import { ownerHeaders } from '../src/server/owner';
 import { t } from '../src/ui/strings';
-import { bad, check, exited, expect, expectEqual, failed, request, requireAppProgram, serverReady, sleep, startChecked, until, within } from './check-harness';
+import { bad, check, createScratch, exited, expect, expectEqual, failed, initScratchRepo, request, requireAppProgram, serverReady, sleep, startChecked, until, within } from './check-harness';
 
 const args = process.argv.slice(2);
+const keep = args.includes('--keep');
 const programArg = args.find((a) => !a.startsWith('--'));
 if (!programArg) {
   console.error("usage: bun scripts/check-app-desks.ts <the app's program> [--ipv6] [--legacy-mic] [--debug-failures] [--minimized-takeover] [--same-port-takeover] [--quit-during-takeover] [--keep]");
@@ -29,23 +30,18 @@ if (quitDuringTakeover && (process.platform !== 'darwin' || samePortTakeover)) {
 const forceLegacyMic = args.includes('--legacy-mic');
 const legacyMic = process.platform === 'darwin' && (forceLegacyMic || Number(release().split('.')[0]) <= 20);
 
-const dir = mkdtempSync(join(tmpdir(), 'seismic-desks-check-'));
+const { dir, prepare } = createScratch('desks', 'seismic-desks-check-', keep);
 const [home, remoteHome] = [join(dir, 'home'), join(dir, 'remote-home')];
-mkdirSync(home);
-mkdirSync(remoteHome);
-
-
-const repo = join(dir, 'lab');
-mkdirSync(repo);
-const git = Bun.spawnSync(['git', 'init', '-q', repo]);
-expect(git.exitCode === 0, `git init failed for ${repo} (exit ${git.exitCode}): ${git.stderr.toString().trim()}`);
-for (const workspaceHome of [home, remoteHome]) {
-  writeFileSync(join(workspaceHome, 'projects.json'), JSON.stringify([{ name: 'Lab', repos: [{ path: repo }] }]));
-}
-
 const launcherDir = join(dir, 'launcher');
-symlinkSync(dirname(process.execPath), launcherDir, 'junction');
-
+prepare(() => {
+  const repo = join(dir, 'lab');
+  initScratchRepo(repo);
+  for (const workspaceHome of [home, remoteHome]) {
+    mkdirSync(workspaceHome);
+    writeFileSync(join(workspaceHome, 'projects.json'), JSON.stringify([{ name: 'Lab', repos: [{ path: repo }] }]));
+  }
+  symlinkSync(dirname(process.execPath), launcherDir, 'junction');
+});
 
 const free = () => {
   const s = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => new Response() });
@@ -53,7 +49,7 @@ const free = () => {
   s.stop(true);
   return port;
 };
-const remotePort = free();
+const remotePort = prepare(free);
 const remoteUrl = `http://127.0.0.1:${remotePort}`;
 const asOwner = (path: string, init: RequestInit = {}) => request(`${remoteUrl}${path}`, { ...init, headers: { ...ownerHeaders(remoteHome), 'content-type': 'application/json', ...init.headers } });
 
@@ -62,15 +58,15 @@ const asOwner = (path: string, init: RequestInit = {}) => request(`${remoteUrl}$
 const proxy: { server?: ReturnType<typeof Bun.serve> } = {};
 const useIPv6 = args.includes('--ipv6');
 const HOST = useIPv6 ? '[::1]' : 'localhost';
-const proxyPort = free();
-const oldPort = free();
+const proxyPort = prepare(free);
+const oldPort = prepare(free);
 const REMOTE = `http://${HOST}:${proxyPort}`;
 const LAST_PAGE = '/p/lab?view=table#draft';
 const PAGE_BEFORE_BACK = '/p/lab?view=canvas#new-anchor';
 const OVERFLOW_DRAFT = 'The latest edit lives only in memory. '.repeat(40);
 const STALE_CONFIG = '{"name":"Older stored settings"}';
 const quotaFixture = join(dir, 'quota.ts');
-writeFileSync(quotaFixture, `
+prepare(() => writeFileSync(quotaFixture, `
   import { snapshotSession } from ${JSON.stringify(join(ROOT, 'src/ui/api'))};
   import { draftSession } from ${JSON.stringify(join(ROOT, 'src/ui/draftSession'))};
   import { keepDrafts, updateDraft } from ${JSON.stringify(join(ROOT, 'src/ui/draft'))};
@@ -83,10 +79,13 @@ writeFileSync(quotaFixture, `
     draftSession.setItem('seismic-wish-check', 'New issue just before Back');
     draftSession.setItem('seismic-config-draft-check', 'New settings just before Back');
     window.seismicSnapshotSession = snapshotSession;
-    return sessionStorage.getItem('seismic-drafts-quota-check') === null && draftSession.getItem('seismic-drafts-quota-check') !== null &&
-      sessionStorage.getItem('seismic-config-draft-project:quota-check') === ${JSON.stringify(STALE_CONFIG)};
+    return {
+      sessionDraft: sessionStorage.getItem('seismic-drafts-quota-check'),
+      draftStoreHasDraft: draftSession.getItem('seismic-drafts-quota-check') !== null,
+      storedConfig: sessionStorage.getItem('seismic-config-draft-project:quota-check'),
+    };
   }
-`);
+`));
 let quotaBundle: Promise<string> | undefined;
 const FRAME = `<!doctype html>
 <script>
@@ -452,7 +451,7 @@ if (location.origin === ${JSON.stringify(REMOTE)}) {
   startCommands('local');
 }
 `;
-const harness = Bun.serve({
+const harness = prepare(() => Bun.serve({
   port: 0,
   hostname: '127.0.0.1',
   async fetch(req) {
@@ -478,7 +477,7 @@ const harness = Bun.serve({
     }
     return new Response(null, { status: 204, headers: cors });
   },
-});
+}));
 
 const buildQuotaBundle = () => quotaBundle ??= Bun.build({ entrypoints: [quotaFixture], target: 'browser' })
   .then(built => {
@@ -664,11 +663,26 @@ const appApi = async (path: string, body?: object, allowStopped = false) => {
     body: body === undefined ? undefined : JSON.stringify(body),
     signal: AbortSignal.timeout(5_000),
   }).catch(error => {
-    if (error.cause?.code === 'ECONNRESET') return null;
-    if (allowStopped && error.cause?.code === 'ECONNREFUSED' && !entry()) return null;
+    if (!allowStopped && error.cause?.code === 'ECONNRESET') return null;
     throw error;
   });
   return response && { response, url };
+};
+const stopLocalServer = async (owner: string, timeout: number) => {
+  let origin: string | undefined;
+  let stopError: string | undefined;
+  try {
+    origin = entry()?.url;
+    await appApi('/api/stop', undefined, true);
+  } catch (error) {
+    stopError = messageOf(error);
+  }
+  await until(`the ${owner} server${origin ? ` at ${origin}` : ''} to unregister from ${join(home, 'server.json')}`, timeout, () => !entry())
+    .catch(error => {
+      if (!stopError) throw error;
+      throw new Error(`${messageOf(error)}. Stop request: ${stopError}`, { cause: error });
+    });
+  return stopError;
 };
 const expectAppAction = async (path: string, flag: 'updating' | 'taking', body?: object) => {
   const result = await appApi(path, body);
@@ -711,7 +725,7 @@ async function checkApp() {
     }] }));
   }
   const desktop = startChecked(`desktop app ${program} (local server ${server.projects})`, [program], env,
-    args.includes('--keep') ? undefined : join(dir, 'app.stderr'));
+    keep ? undefined : join(dir, 'app.stderr'));
   app = desktop.child;
   const initial = await desktop.ready(report('local'));
   const description = quitDuringTakeover
@@ -1229,7 +1243,15 @@ async function checkApp() {
       return (await import(${JSON.stringify(new URL('quota.js', harness.url).href)})).edit(${JSON.stringify(OVERFLOW_DRAFT)});
     })()` });
     expect(edit.ok, `quota fixture in the remote webview failed: ${edit.error ?? 'no error returned'}`);
-    expectEqual('quota fixture kept the newest changes in memory only', edit.value, true);
+    const state = edit.value as { sessionDraft: string | null; draftStoreHasDraft: boolean; storedConfig: string | null } | undefined;
+    const comparisons = [
+      ['draft in session storage', state?.sessionDraft, null],
+      ['draft available through the draft store (memory fallback)', state?.draftStoreHasDraft, true],
+      ['configuration in session storage', state?.storedConfig, STALE_CONFIG],
+    ];
+    const differences = comparisons.filter(([, actual, expected]) => actual !== expected)
+      .map(([field, actual, expected]) => `${field}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
+    expect(differences.length === 0, `quota fixture storage mismatch:\n${differences.join('\n')}`);
     const before = reports.length;
     send('check_eval', { js: 'history.back()' });
     const status = await report('status', before, 12_000);
@@ -1628,9 +1650,7 @@ async function checkApp() {
     let draft = 'Draft before the stop.';
     await run('check_eval', { js: `sessionStorage.setItem('seismic-drafts-stop', ${JSON.stringify(draft)})` });
     for (const owner of ['shell', 'terminal']) {
-      const origin = entry()?.url;
-      await appApi('/api/stop', undefined, true);
-      await until(`the ${owner} server${origin ? ` at ${origin}` : ''} to unregister from ${join(home, 'server.json')}`, 20_000, () => !entry());
+      await stopLocalServer(owner, 20_000);
       await sleep(1600);
       const edit = await run('check_eval', { js: "sessionStorage.getItem('seismic-drafts-stop')" });
       expect(edit.ok, `could not read the draft after the ${owner} server stopped: ${edit.error ?? 'no error returned'}`);
@@ -2201,15 +2221,18 @@ try {
 } catch (error) {
   bad('desks check could not run', messageOf(error));
 } finally {
-  await appApi('/api/stop', undefined, true).catch(error => console.error(`Desks cleanup could not stop the local server: ${messageOf(error)}`));
-  await until(`the local server to unregister from ${join(home, 'server.json')}`, 30_000, () => !entry())
-    .catch(error => console.error(`Desks cleanup: ${messageOf(error)}`));
+  try {
+    const stopError = await stopLocalServer('local', 30_000);
+    if (stopError) console.error(`Desks cleanup stop request: ${stopError}`);
+  } catch (error) {
+    console.error(`Desks cleanup: ${messageOf(error)}`);
+  }
   if (app && app.exitCode === null && (await exited(app, 5_000)) === null) app.kill();
   proxy.server?.stop(true);
   terminal?.kill();
   remote?.kill();
   harness.stop(true);
-  if (!args.includes('--keep')) rmSync(dir, { recursive: true, force: true });
+  if (!keep) rmSync(dir, { recursive: true, force: true });
   else console.log(`kept: ${dir}`);
 }
 process.exit(failed ? 1 : 0);

@@ -16,12 +16,11 @@
 
 
 
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { messageOf } from '../src/core/text';
 import { ownerHeaders } from '../src/server/owner';
-import { bad, check, exited, expect, expectEqual, failed, request, requireAppProgram, serverReady, startChecked, until } from './check-harness';
+import { bad, check, createScratch, exited, expect, expectEqual, failed, initScratchRepo, request, requireAppProgram, serverReady, startChecked, until } from './check-harness';
 
 const args = process.argv.slice(2);
 const keep = args.includes('--keep');
@@ -34,14 +33,14 @@ const program = resolve(programArg);
 requireAppProgram(program);
 const ROOT = resolve(import.meta.dir, '..');
 
-const dir = mkdtempSync(join(tmpdir(), 'seismic-restart-drafts-check-'));
+const { dir, prepare } = createScratch('restart-drafts', 'seismic-restart-drafts-check-', keep);
 const home = join(dir, 'home');
-const repo = join(dir, 'lab');
-mkdirSync(home);
-mkdirSync(repo);
-const git = Bun.spawnSync(['git', 'init', '-q', repo]);
-expect(git.exitCode === 0, `git init failed for ${repo} (exit ${git.exitCode}): ${git.stderr.toString().trim()}`);
-writeFileSync(join(home, 'projects.json'), JSON.stringify([{ name: 'Lab', repos: [{ path: repo }] }]));
+prepare(() => {
+  const repo = join(dir, 'lab');
+  initScratchRepo(repo);
+  mkdirSync(home);
+  writeFileSync(join(home, 'projects.json'), JSON.stringify([{ name: 'Lab', repos: [{ path: repo }] }]));
+});
 
 const free = () => {
   const s = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => new Response() });
@@ -81,7 +80,7 @@ if (location.protocol === 'http:' && location.hostname === '127.0.0.1') {
   }
 }
 `;
-const harness = Bun.serve({
+const harness = prepare(() => Bun.serve({
   port: 0,
   hostname: '127.0.0.1',
   async fetch(req) {
@@ -109,7 +108,7 @@ const harness = Bun.serve({
     }
     return new Response(null, { status: 204, headers: cors });
   },
-});
+}));
 let n = 0;
 const run = async (js: string, action = js) => {
   const id = ++n;
@@ -138,16 +137,16 @@ const writeDraft = (draft: string) => run(`(() => {
 })()`, 'write the editor draft');
 
 
-const port = free();
+const port = prepare(free);
 const local = `http://127.0.0.1:${port}`;
 const lease = join(dir, 'app-lease');
 const leasePidFile = `${lease}.pid`;
 const rebuildTrigger = join(home, 'check-queue-rebuild');
-writeFileSync(lease, '');
+prepare(() => writeFileSync(lease, ''));
 
 
 const preload = join(dir, 'gate.js');
-writeFileSync(preload, `
+prepare(() => writeFileSync(preload, `
 const serve = Bun.serve;
 Bun.serve = (options) => {
   const route = options.routes?.['/api/app-rebuilt/handover'];
@@ -165,13 +164,13 @@ Bun.serve = (options) => {
   }
   return serve(options);
 };
-`);
+`));
 const env: Record<string, string> = {
   ...(Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(SEISMIC|OBEYA)_SUPERVISED$/.test(k))) as Record<string, string>),
   SEISMIC_HOME: home,
   SEISMIC_APP_CHECK: `${harness.url.href}check.js`,
   SEISMIC_APP_CHECK_LEASE: lease,
-  SEISMIC_PORT: String(free()),
+  SEISMIC_PORT: String(prepare(free)),
   
   SEISMIC_CHECKOUT: ROOT,
 };

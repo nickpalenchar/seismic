@@ -2,7 +2,9 @@
 
 
 import { type Subprocess } from 'bun';
-import { accessSync, constants, statSync } from 'node:fs';
+import { accessSync, constants, mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { messageOf } from '../src/core/text';
 
 
@@ -34,6 +36,40 @@ export const expect = (cond: unknown, why: string) => {
 
 export const expectEqual = (what: string, actual: unknown, expected: unknown) =>
   expect(actual === expected, `${what}: expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual) ?? String(actual)}`);
+
+export function createScratch(check: string, prefix: string, keep: boolean) {
+  let dir: string | undefined;
+  const prepare = <T>(setup: () => T): T => {
+    try {
+      return setup();
+    } catch (error) {
+      bad(`${check} scratch setup failed`, messageOf(error));
+      if (dir && keep) console.log(`kept: ${dir}`);
+      else if (dir) {
+        try {
+          rmSync(dir, { recursive: true, force: true });
+        } catch (cleanupError) {
+          console.error(`Could not remove scratch directory ${dir}: ${messageOf(cleanupError)}`);
+        }
+      }
+      process.exit(1);
+    }
+  };
+  dir = prepare(() => mkdtempSync(join(tmpdir(), prefix)));
+  return { dir, prepare };
+}
+
+export function initScratchRepo(repo: string) {
+  mkdirSync(repo);
+  const git = (() => {
+    try {
+      return Bun.spawnSync(['git', 'init', '-q', repo]);
+    } catch (error) {
+      throw new Error(`Could not run git init for ${repo}: ${messageOf(error)}`, { cause: error });
+    }
+  })();
+  expect(git.exitCode === 0, `git init failed for ${repo} (exit ${git.exitCode}): ${git.stderr.toString().trim()}`);
+}
 
 export const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
