@@ -84,13 +84,14 @@ let sawServer = existsSync(entryPath);
 const observeServer = setInterval(() => { sawServer ||= existsSync(entryPath); }, 100);
 observeServer.unref();
 let closing: Promise<void> | undefined;
+let shutdownError: unknown;
 async function stopServer(): Promise<boolean> {
   try {
     const entry = JSON.parse(readFileSync(join(home, 'server.json'), 'utf8')) as { url?: string; app?: boolean };
     if (!entry.app || !entry.url?.startsWith('http://127.0.0.1:')) return false;
     const key = readFileSync(join(home, 'owner.key'), 'utf8').trim();
     const answer = await fetch(`${entry.url}/api/stop`, {
-      method: 'POST', headers: { 'X-Seismic-Key': key }, signal: AbortSignal.timeout(2_000),
+      method: 'POST', headers: { 'X-Seismic-Key': key, 'X-Seismic-Stop-Once': '1' }, signal: AbortSignal.timeout(2_000),
     });
     return answer.ok;
   } catch { return false; }
@@ -122,17 +123,23 @@ async function close(signal: boolean) {
   while (existsSync(entryPath) && Date.now() < fallbackDeadline) await Bun.sleep(250);
   if (existsSync(entryPath)) throw new Error(`demo server is still running; its home is ${home}`);
 }
-for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => {
-  if (closing) return;
-  closing = close(true);
+const startClose = (signal: boolean) => closing ??= close(signal).catch((error: unknown) => {
+  shutdownError = error;
+  try { if (app.exitCode === null) app.kill(); } catch {}
+  const force = setTimeout(() => {
+    try { if (app.exitCode === null) app.kill('SIGKILL'); } catch {}
+  }, 5_000);
+  force.unref();
 });
+for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => { void startClose(true); });
 let code = 0;
 try {
   code = await app.exited;
-  await (closing ??= close(false));
+  await startClose(false);
 } finally {
   clearInterval(observeServer);
   rmSync(portLock, { recursive: true, force: true });
   if (!existsSync(entryPath)) rmSync(bundle, { recursive: true, force: true });
 }
+if (shutdownError) throw shutdownError;
 process.exit(code);

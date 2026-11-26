@@ -634,10 +634,10 @@ export function serve(
       },
       
       '/api/stop': {
-        POST: () =>
+        POST: (req) =>
           handle(() => {
             if (!stop) return { stopping: false };
-            if (!stopRequested) {
+            if (!stopRequested || req.headers.get('X-Seismic-Stop-Once') !== '1') {
               stopRequested = true;
               setTimeout(stop, 100);
             }

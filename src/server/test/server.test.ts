@@ -156,14 +156,18 @@ describe('who may', () => {
     expect(board.snapshot().items.length).toBe(4);
   });
 
-  test('repeated stop requests ask for one graceful shutdown', async () => {
+  test('the launcher stops once while a second native Quit still forces shutdown', async () => {
     server.stop(true);
     let stops = 0;
     server = serve([project], { transcriber: { transcribe: async () => ({ text: '', doubtful: false }) } }, 0, false, undefined, undefined, undefined, undefined, () => { stops++; });
-    expect(await (await post('/api/stop', '')).json()).toEqual({ stopping: true });
+    const once = () => fetch(new URL('/api/stop', server.url), { method: 'POST', headers: { 'X-Seismic-Stop-Once': '1' } });
+    expect(await (await once()).json()).toEqual({ stopping: true });
     await sleep(1_100);
-    expect(await (await post('/api/stop', '')).json()).toEqual({ stopping: true });
+    expect(await (await once()).json()).toEqual({ stopping: true });
     expect(stops).toBe(1);
+    expect(await (await post('/api/stop', '')).json()).toEqual({ stopping: true });
+    await sleep(150);
+    expect(stops).toBe(2);
   });
 
   test('the page and its WebSocket only for Seismic itself', async () => {
