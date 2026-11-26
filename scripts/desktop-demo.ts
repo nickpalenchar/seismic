@@ -1,23 +1,15 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmdirSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { basename, dirname, join, resolve } from 'node:path';
+import { join, resolve } from 'node:path';
 
 if (process.platform !== 'darwin') throw new Error('desktop-demo currently builds a macOS app bundle');
 const root = resolve(import.meta.dir, '..');
 const args = process.argv.slice(2);
-if (args.length && (args.length !== 2 || args[0] !== '--home')) throw new Error('usage: bun scripts/desktop-demo.ts [--home <new temp directory>]');
-const requestedHome = args.length ? resolve(args[1]!) : undefined;
+if (args.length) throw new Error('usage: bun scripts/desktop-demo.ts');
 const temp = realpathSync(tmpdir());
-let canonicalHome: string | undefined;
-if (requestedHome) {
-  const parent = realpathSync(dirname(requestedHome));
-  if (parent !== temp) throw new Error('--home must be a new directory directly under the system temp directory');
-  canonicalHome = join(parent, basename(requestedHome));
-  if (existsSync(canonicalHome)) throw new Error(`demo home already exists: ${canonicalHome}`);
-}
 const take = mkdtempSync(join(temp, 'seismic-desktop-take-'));
-const home = canonicalHome ?? join(take, 'home');
+const home = join(take, 'home');
 mkdirSync(home);
 const takeId = createHash('sha256').update(take).digest('hex').slice(0, 12);
 const identity = `im.seismic.demo.${takeId}`;
@@ -45,9 +37,6 @@ try {
   await buildStep([process.execPath, join(root, 'scripts/build-app.ts'), '--bundles', 'app', '--debug', '--isolated', takeId, '--config', JSON.stringify({ identifier: identity })]);
   await buildStep(['ditto', join(isolatedBuild, 'cargo/debug/bundle/macos/Seismic.app'), bundle]);
 } catch (error) {
-  if (canonicalHome) {
-    try { rmdirSync(home); } catch {}
-  }
   rmSync(take, { recursive: true, force: true });
   throw error;
 } finally {
