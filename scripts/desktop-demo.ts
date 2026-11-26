@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve, sep } from 'node:path';
+import { basename, dirname, join, resolve } from 'node:path';
 
 if (process.platform !== 'darwin') throw new Error('desktop-demo currently builds a macOS app bundle');
 const root = resolve(import.meta.dir, '..');
@@ -9,41 +9,87 @@ const args = process.argv.slice(2);
 if (args.length && (args.length !== 2 || args[0] !== '--home')) throw new Error('usage: bun scripts/desktop-demo.ts [--home <new temp directory>]');
 const requestedHome = args.length ? resolve(args[1]!) : undefined;
 const temp = realpathSync(tmpdir());
+let canonicalHome: string | undefined;
 if (requestedHome) {
   const parent = realpathSync(dirname(requestedHome));
-  if (parent !== temp && !parent.startsWith(temp + sep)) throw new Error('--home must be a new directory under the system temp directory');
-  if (existsSync(requestedHome)) throw new Error(`demo home already exists: ${requestedHome}`);
+  if (parent !== temp) throw new Error('--home must be a new directory directly under the system temp directory');
+  canonicalHome = join(parent, basename(requestedHome));
+  if (existsSync(canonicalHome)) throw new Error(`demo home already exists: ${canonicalHome}`);
 }
 const take = mkdtempSync(join(temp, 'seismic-desktop-take-'));
-const home = requestedHome ?? join(take, 'home');
+const home = canonicalHome ?? join(take, 'home');
 mkdirSync(home);
 const takeId = createHash('sha256').update(take).digest('hex').slice(0, 12);
 const identity = `im.seismic.demo.${takeId}`;
+console.log(`Desktop demo build: ${takeId}\nLauncher PID: ${process.pid}`);
 const bundle = join(take, 'Seismic Demo.app');
 const isolatedBuild = join(root, 'desktop/target/demo', takeId);
+let buildChild: ReturnType<typeof Bun.spawn> | undefined;
+let buildCancelled = false;
+const cancelBuild = () => {
+  buildCancelled = true;
+  if (buildChild) {
+    try { process.kill(-buildChild.pid, 'SIGTERM'); } catch {}
+  }
+};
+for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, cancelBuild);
+const buildStep = async (command: string[]) => {
+  if (buildCancelled) throw new Error('desktop demo build cancelled');
+  buildChild = Bun.spawn(command, { cwd: root, detached: true, stdout: 'inherit', stderr: 'inherit' });
+  const code = await buildChild.exited;
+  buildChild = undefined;
+  if (buildCancelled) throw new Error('desktop demo build cancelled');
+  if (code !== 0) throw new Error(`desktop demo build step failed (${code})`);
+};
 try {
-  const built = Bun.spawnSync([process.execPath, join(root, 'scripts/build-app.ts'), '--bundles', 'app', '--debug', '--isolated', takeId, '--config', JSON.stringify({ identifier: identity })], {
-    cwd: root, stdout: 'inherit', stderr: 'inherit',
-  });
-  if (built.exitCode !== 0) throw new Error(`desktop demo build failed (${built.exitCode})`);
-  const copy = Bun.spawnSync(['ditto', join(isolatedBuild, 'cargo/debug/bundle/macos/Seismic.app'), bundle], { stdout: 'inherit', stderr: 'inherit' });
-  if (copy.exitCode !== 0) throw new Error(`desktop demo bundle copy failed (${copy.exitCode})`);
+  await buildStep([process.execPath, join(root, 'scripts/build-app.ts'), '--bundles', 'app', '--debug', '--isolated', takeId, '--config', JSON.stringify({ identifier: identity })]);
+  await buildStep(['ditto', join(isolatedBuild, 'cargo/debug/bundle/macos/Seismic.app'), bundle]);
 } catch (error) {
-  rmSync(home, { recursive: true, force: true });
+  if (canonicalHome) {
+    try { rmdirSync(home); } catch {}
+  }
   rmSync(take, { recursive: true, force: true });
   throw error;
 } finally {
+  for (const signal of ['SIGINT', 'SIGTERM'] as const) process.off(signal, cancelBuild);
   rmSync(isolatedBuild, { recursive: true, force: true });
 }
 const program = join(bundle, 'Contents/MacOS/seismic');
-console.log(`Desktop demo: ${program}\nIdentity: ${identity}\nHome: ${home}\nLauncher PID: ${process.pid}`);
+let port = 0;
+let portLock = '';
+for (let attempt = 0; attempt < 100 && !port; attempt++) {
+  const probe = Bun.serve({ hostname: '127.0.0.1', port: 0, fetch: () => new Response() });
+  const candidate = probe.port!;
+  probe.stop(true);
+  const lock = join(temp, `seismic-desktop-demo-port-${candidate}`);
+  try {
+    mkdirSync(lock);
+    port = candidate;
+    portLock = lock;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+  }
+}
+if (!port) {
+  rmSync(bundle, { recursive: true, force: true });
+  throw new Error('no free port for the desktop demo');
+}
+console.log(`Desktop demo: ${program}\nIdentity: ${identity}\nHome: ${home}\nPort: ${port}`);
 const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(SEISMIC|OBEYA)_/.test(key)));
-const app = Bun.spawn([program], {
-  cwd: root,
-  detached: true,
-  env: { ...env, SEISMIC_HOME: home, OBEYA_HOME: home, SEISMIC_DISABLE_UPDATES: '1' },
-  stdout: 'inherit', stderr: 'inherit',
-});
+const app = (() => {
+  try {
+    return Bun.spawn([program], {
+      cwd: root,
+      detached: true,
+      env: { ...env, SEISMIC_HOME: home, OBEYA_HOME: home, SEISMIC_PORT: String(port), SEISMIC_DISABLE_UPDATES: '1' },
+      stdout: 'inherit', stderr: 'inherit',
+    });
+  } catch (error) {
+    rmSync(portLock, { recursive: true, force: true });
+    rmSync(bundle, { recursive: true, force: true });
+    throw error;
+  }
+})();
 const entryPath = join(home, 'server.json');
 let sawServer = existsSync(entryPath);
 const observeServer = setInterval(() => { sawServer ||= existsSync(entryPath); }, 100);
@@ -91,8 +137,13 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, () => {
   if (closing) return;
   closing = close(true);
 });
-const code = await app.exited;
-await (closing ??= close(false));
-clearInterval(observeServer);
-if (!existsSync(join(home, 'server.json'))) rmSync(bundle, { recursive: true, force: true });
+let code = 0;
+try {
+  code = await app.exited;
+  await (closing ??= close(false));
+} finally {
+  clearInterval(observeServer);
+  rmSync(portLock, { recursive: true, force: true });
+  if (!existsSync(entryPath)) rmSync(bundle, { recursive: true, force: true });
+}
 process.exit(code);

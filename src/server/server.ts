@@ -165,6 +165,7 @@ export function serve(
   developer: DeveloperView = { restart: false, rebuild: false, why: 'dev' },
 ) {
   const projects = Array.isArray(served) ? { all: () => served } : served;
+  let stopRequested = false;
   const sites = config
     ? new SiteSetup({
         home: config.home,
@@ -636,8 +637,10 @@ export function serve(
         POST: () =>
           handle(() => {
             if (!stop) return { stopping: false };
-            
-            setTimeout(stop, 100);
+            if (!stopRequested) {
+              stopRequested = true;
+              setTimeout(stop, 100);
+            }
             return { stopping: true };
           }),
       },

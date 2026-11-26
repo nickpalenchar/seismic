@@ -89,7 +89,7 @@ not how it is built; a change users notice updates them in the same change.
 - For a macOS demo of the desktop app itself, run `bun scripts/desktop-demo.ts` and record its
   window. The script builds and stages the compiled server and resources, gives this checkout a
   per-take app identity, and starts it with a scratch `SEISMIC_HOME`; `--home <directory>` accepts
-  only a new directory under the system temp directory. Each build and running bundle are private, and
+  only a new direct child of the system temp directory. Each build and running bundle are private, and
   the launcher disables release updates. Stop the script after recording: it asks the scratch
   server to finish its workers before the app exits. A direct `tauri build` with
   `externalBin: null` makes a shell without a server; opening it outside the build terminal loses
