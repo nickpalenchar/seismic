@@ -96,18 +96,31 @@ fn accessibility() -> &'static str {
 /// subnet of a broadcast link as the local network whatever its addresses.
 fn neighbour(address: Ipv4Addr, mask: Ipv4Addr, own: &[Ipv4Addr]) -> Option<Ipv4Addr> {
   let host = !mask.to_bits();
-  if address.is_unspecified() || address.is_loopback() || address.is_multicast() || host == 0 {
+  if !unicast(address) || host == 0 {
     return None;
   }
+  // a mask's host bits may reach into the first octet: every candidate is checked as the
+  // address is, so none is the loopback, multicast or 0/8 the subnet happens to span
+  let fits = |a: &Ipv4Addr| unicast(*a) && *a != address && !own.contains(a);
   if host.count_ones() == 1 {
     // a point-to-point link has no network or broadcast address: both are hosts
-    return Some(Ipv4Addr::from_bits(address.to_bits() ^ host)).filter(|peer| !own.contains(peer));
+    return Some(Ipv4Addr::from_bits(address.to_bits() ^ host)).filter(fits);
   }
   let network = address.to_bits() & mask.to_bits();
   // host numbers 1 up to the last but one: neither the network address nor the broadcast;
-  // each own address skips one, so one more try than there are finds one where the subnet has room
+  // each own address skips one, so one more try than there are finds one where the subnet has
+  // room, and a bounded scan past addresses that are no hosts keeps a strange mask cheap
   let hosts = (1u64 << host.count_ones()) - 1;
-  (1..hosts).take(own.len() + 1).map(|n| Ipv4Addr::from_bits(network | spread(n as u32, host))).find(|a| *a != address && !own.contains(a))
+  (1..hosts).take(TRIES).map(|n| Ipv4Addr::from_bits(network | spread(n as u32, host))).find(fits)
+}
+
+/// How many addresses of a subnet `neighbour` looks at, at most.
+const TRIES: usize = 4096;
+
+/// An address a datagram can go to as one host: not 0/8 (this network), the loopback, multicast
+/// or the limited broadcast.
+fn unicast(address: Ipv4Addr) -> bool {
+  !(address.octets()[0] == 0 || address.is_loopback() || address.is_multicast() || address.is_broadcast())
 }
 
 /// `n` with its bits laid, lowest first, into the set bits of `host`: the `n`th address of a
@@ -385,6 +398,14 @@ mod tests {
     assert_eq!(at([192, 168, 0, 22], [255, 255, 0, 255]), Some(Ipv4Addr::new(192, 168, 1, 22)));
     assert_eq!(at([192, 168, 0, 22], [255, 255, 254, 252]), Some(Ipv4Addr::new(192, 168, 0, 21)));
     assert_eq!(at([192, 168, 0, 21], [255, 255, 254, 252]), Some(Ipv4Addr::new(192, 168, 0, 22)));
+    // a mask whose host bit is in the first octet never reaches the loopback, multicast or 0/8
+    assert_eq!(at([126, 10, 0, 1], [254, 255, 255, 255]), None);
+    assert_eq!(at([192, 10, 0, 1], [223, 255, 255, 255]), None);
+    assert_eq!(at([128, 10, 0, 1], [127, 255, 255, 255]), None);
+    // with more host bits it takes the hosts and skips the loopback its first-octet bit spans
+    assert_eq!(at([126, 0, 0, 2], [254, 255, 255, 252]), Some(Ipv4Addr::new(126, 0, 0, 1)));
+    let lower: Vec<Ipv4Addr> = [1, 2, 3].map(|h| Ipv4Addr::new(126, 0, 0, h)).into();
+    assert_eq!(neighbour(lower[0], Ipv4Addr::new(254, 255, 255, 252), &lower), None);
     // past .0.21 to .0.23 the next host is .1.20, not .0.24 outside the subnet
     let mine: Vec<Ipv4Addr> = [21, 22, 23].map(|h| Ipv4Addr::new(192, 168, 0, h)).into();
     assert_eq!(neighbour(mine[0], Ipv4Addr::new(255, 255, 254, 252), &mine), Some(Ipv4Addr::new(192, 168, 1, 20)));
@@ -458,7 +479,7 @@ mod tests {
     for (to, link) in targets(&entries().unwrap()) {
       assert_ne!(link, 0, "{to}");
       match to {
-        SocketAddr::V4(v4) => assert!(!v4.ip().is_loopback() && !v4.ip().is_unspecified() && !v4.ip().is_broadcast(), "{to}"),
+        SocketAddr::V4(v4) => assert!(unicast(*v4.ip()), "{to}"),
         SocketAddr::V6(v6) => assert!(v6.ip().is_multicast() && v6.scope_id() != 0, "{to}"),
       }
     }
