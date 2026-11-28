@@ -90,14 +90,17 @@ fn accessibility() -> &'static str {
 
 /// An address beside `address` in its subnet that is none of this Mac's own (`own`, every
 /// interface's), where the subnet has room for one: on a /31 (RFC 3021) the other address is the
-/// peer, a /32 has none. Any range counts,
+/// peer, a /32 or a noncontiguous mask has none. Any range counts,
 /// shared (100.64/10) and public ones too: macOS takes the subnet of a broadcast link as the local
 /// network whatever its addresses.
 fn neighbour(address: Ipv4Addr, mask: Ipv4Addr, own: &[Ipv4Addr]) -> Option<Ipv4Addr> {
-  if address.is_unspecified() || address.is_loopback() || address.is_multicast() || mask.to_bits().count_zeros() == 0 {
+  let host = !mask.to_bits();
+  // the host bits of a real prefix are the low ones in a row: a noncontiguous mask has none of
+  // the subnet arithmetic below, and a /32 has no host beside this one
+  if address.is_unspecified() || address.is_loopback() || address.is_multicast() || host & host.wrapping_add(1) != 0 || host == 0 {
     return None;
   }
-  if mask.to_bits().count_zeros() == 1 {
+  if host == 1 {
     // a point-to-point /31 has no network or broadcast address: both are hosts
     return Some(Ipv4Addr::from_bits(address.to_bits() ^ 1)).filter(|peer| !own.contains(peer));
   }
@@ -356,6 +359,9 @@ mod tests {
     // unless this Mac holds the peer's address too
     let both = [Ipv4Addr::new(10, 0, 0, 0), Ipv4Addr::new(10, 0, 0, 1)];
     assert_eq!(neighbour(both[0], Ipv4Addr::new(255, 255, 255, 254), &both), None);
+    // a noncontiguous mask is no subnet to pick from, with one host bit or more
+    assert_eq!(at([192, 168, 1, 22], [255, 255, 254, 255]), None);
+    assert_eq!(at([192, 168, 1, 22], [255, 255, 0, 255]), None);
     // the loopback is no link, a /32 has no neighbour to try
     assert_eq!(at([127, 0, 0, 1], [255, 0, 0, 0]), None);
     assert_eq!(at([192, 168, 1, 23], [255, 255, 255, 255]), None);
