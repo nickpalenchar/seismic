@@ -15,9 +15,10 @@ coming soon.
 | | Requirement |
 | --- | --- |
 | macOS | macOS 15 (Sequoia) or later. Older versions may work, but are not tested or supported. |
-| Windows, Linux | A current 64-bit release. |
-| Memory | 8 GB of RAM at least; 16 GB or more recommended. Every working card runs its own agent, its own checkout and often its own app, so memory use grows with the number of cards in progress. |
-| Disk | A few GB free, plus room for a checkout per active card. |
+| Linux | 64-bit x86 or ARM, with glibc 2.35 or newer (the baseline of Ubuntu 22.04, which the AppImage is built on). |
+| Windows | Coming soon, not yet supported. |
+| Memory | Recommended: 16 GB of RAM or more; 8 GB works for a few cards at a time. Every working card runs its own agent, its own checkout and often its own app, so memory use grows with the number of cards in progress. These are planning figures, not tested minimums. |
+| Disk | Plan for a few GB plus room for a checkout per active card; the need depends on your repositories. |
 | Tools | Git, and the agent CLI you want to use (such as Claude Code) signed in. |
 
 Once Seismic runs, set up each repository it works on with its
