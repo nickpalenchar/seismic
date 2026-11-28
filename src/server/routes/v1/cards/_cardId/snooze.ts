@@ -12,11 +12,8 @@ export class Snooze extends HttpRoute {
   }
 
   override POST = async (request: RouteRequest): Promise<{ card: Item }> => {
-    const project = await this.cardService.getProjectRuntimeForCard(request.params.cardId!);
     const { until } = await this.bodyOf(request);
     if (typeof until !== 'string') throw new BadRequest('invalid', 'until must be a time');
-    const cardId = request.params.cardId!;
-    await project.press(cardId, { action: 'snooze', until });
-    return { card: project.board.card(cardId)! };
+    return { card: await this.cardService.performAction(request.params.cardId!, { action: 'snooze', until }) };
   };
 }

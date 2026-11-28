@@ -12,11 +12,8 @@ export class StartAt extends HttpRoute {
   }
 
   override POST = async (request: RouteRequest): Promise<{ card: Item }> => {
-    const project = await this.cardService.getProjectRuntimeForCard(request.params.cardId!);
     const { at } = await this.bodyOf(request);
     if (at !== null && typeof at !== 'string') throw new BadRequest('invalid', 'at must be a time, or null');
-    const cardId = request.params.cardId!;
-    await project.press(cardId, { action: 'startAt', at });
-    return { card: project.board.card(cardId)! };
+    return { card: await this.cardService.performAction(request.params.cardId!, { action: 'startAt', at }) };
   };
 }

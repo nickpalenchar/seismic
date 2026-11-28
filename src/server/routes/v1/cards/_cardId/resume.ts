@@ -11,9 +11,6 @@ export class Resume extends HttpRoute {
   }
 
   override POST = async (request: RouteRequest): Promise<{ card: Item }> => {
-    const project = await this.cardService.getProjectRuntimeForCard(request.params.cardId!);
-    const cardId = request.params.cardId!;
-    await project.press(cardId, { action: 'resume' });
-    return { card: project.board.card(cardId)! };
+    return { card: await this.cardService.performAction(request.params.cardId!, { action: 'resume' }) };
   };
 }

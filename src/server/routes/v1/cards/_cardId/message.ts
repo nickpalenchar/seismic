@@ -17,11 +17,8 @@ export class Message extends HttpRoute {
   }
 
   override POST = async (request: RouteRequest): Promise<{ card: Item }> => {
-    const cardId = request.params.cardId!;
-    const project = await this.cardService.getProjectRuntimeForCard(cardId);
     const body = await this.bodyOf(request);
     if (typeof body.text !== 'string') throw new BadRequest('invalid', 'text must be a string');
-    await project.press(cardId, { ...body, action: 'message' } as CardAction);
-    return { card: project.board.card(cardId)! };
+    return { card: await this.cardService.performAction(request.params.cardId!, { ...body, action: 'message' } as CardAction) };
   };
 }

@@ -14,9 +14,6 @@ export class Dequeue extends HttpRoute {
   }
 
   override POST = async (request: RouteRequest): Promise<{ card: Item }> => {
-    const cardId = request.params.cardId!;
-    const project = await this.cardService.getProjectRuntimeForCard(cardId);
-    await project.press(cardId, { action: 'dequeue' });
-    return { card: project.board.card(cardId)! };
+    return { card: await this.cardService.performAction(request.params.cardId!, { action: 'dequeue' }) };
   };
 }

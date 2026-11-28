@@ -17,11 +17,8 @@ export class Approve extends HttpRoute {
   }
 
   override POST = async (request: RouteRequest): Promise<{ card: Item }> => {
-    const project = await this.cardService.getProjectRuntimeForCard(request.params.cardId!);
     const { direct } = await this.bodyOf(request);
     if (direct !== undefined && typeof direct !== 'boolean') throw new BadRequest('invalid', 'direct must be true or false');
-    const cardId = request.params.cardId!;
-    await project.press(cardId, { action: 'approve', ...(direct ? { direct } : {}) });
-    return { card: project.board.card(cardId)! };
+    return { card: await this.cardService.performAction(request.params.cardId!, { action: 'approve', ...(direct ? { direct } : {}) }) };
   };
 }

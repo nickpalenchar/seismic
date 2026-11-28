@@ -17,12 +17,9 @@ export class Start extends HttpRoute {
   }
 
   override POST = async (request: RouteRequest): Promise<{ card: Item }> => {
-    const project = await this.cardService.getProjectRuntimeForCard(request.params.cardId!);
     const { agent, skipWaitForCards } = await this.bodyOf(request);
     if (skipWaitForCards !== undefined && typeof skipWaitForCards !== 'boolean') throw new BadRequest('invalid', 'skipWaitForCards must be true or false');
-    const cardId = request.params.cardId!;
     const chosen = agent === undefined ? {} : { agent: agent as AgentSetting };
-    await project.press(cardId, skipWaitForCards ? { action: 'force', ...chosen } : { action: 'start', ...chosen });
-    return { card: project.board.card(cardId)! };
+    return { card: await this.cardService.performAction(request.params.cardId!, skipWaitForCards ? { action: 'force', ...chosen } : { action: 'start', ...chosen }) };
   };
 }
