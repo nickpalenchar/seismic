@@ -5,8 +5,8 @@
 
 
 
-import { type ClipboardEvent, forwardRef, useContext, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
-import { renderToStaticMarkup } from 'react-dom/server';
+import { type ClipboardEvent, forwardRef, useContext, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type { Item } from '../core/types';
 import { cardPath } from './address';
 import { projectOf } from './api';
@@ -28,35 +28,25 @@ export interface LinkFieldHandle {
 }
 
 
-/** A pill as the field holds it: its card's state, title and priority, the link it stands for in its data. */
-function pill(href: string, text: string, card: Item | undefined): HTMLSpanElement {
+/**
+ * A pill as the field holds it: the link it stands for in its data, kept by the caret as one piece.
+ * What it shows, its `CardPill`, the field renders into it.
+ */
+function pill(href: string, text: string): HTMLSpanElement {
   const el = document.createElement('span');
   el.contentEditable = 'false';
   el.dataset.href = href;
   el.dataset.text = text;
-  dress(el, card);
   return el;
 }
 
-/**
- * Brings a pill up to date with its card, as `CardPill` renders it: state, current title, priority;
- * muted once the card is gone. The pill element stays the same, so the caret around it stays put.
- */
-function dress(el: HTMLElement, card: Item | undefined) {
-  const made = document.createElement('template');
-  made.innerHTML = renderToStaticMarkup(<CardPill card={card} text={el.dataset.text!} />);
-  const face = made.content.firstElementChild!;
-  el.className = face.className;
-  el.replaceChildren(...face.childNodes);
-}
-
 /** The field's content for `md`: a block per line, its words and its pills. */
-function fill(root: HTMLElement, md: string, items: Item[]) {
+function fill(root: HTMLElement, md: string) {
   root.replaceChildren(
     ...lines(md).map((pieces) => {
       const line = document.createElement('div');
       if (!pieces.length) line.append(document.createElement('br'));
-      for (const p of pieces) line.append(typeof p === 'string' ? document.createTextNode(p) : pill(p.href, p.text, referenced(items, p.href)));
+      for (const p of pieces) line.append(typeof p === 'string' ? document.createTextNode(p) : pill(p.href, p.text));
       return line;
     }),
   );
@@ -122,12 +112,21 @@ export const LinkField = forwardRef<
   useLayoutEffect(() => {
     if (!root.current || value === held.current) return;
     held.current = value;
-    fill(root.current, value, items);
+    fill(root.current, value);
+    gather();
   }, [value]);
-  
-  useEffect(() => {
-    for (const el of root.current?.querySelectorAll<HTMLElement>('[data-href]') ?? []) dress(el, referenced(items, el.dataset.href!));
-  }, [items]);
+  const [pills, setPills] = useState<HTMLElement[]>([]);
+  /**
+   * Takes the pills in the field anew after it changed (a pill typed, deleted, or back by undo):
+   * each shows its `CardPill` through a portal, so it follows its card as rendered text does. A pill
+   * new to the field is emptied first, as a copy may bring the markup of another.
+   */
+  const gather = () => {
+    const now = [...(root.current?.querySelectorAll<HTMLElement>('[data-href]') ?? [])];
+    if (now.length === pills.length && now.every((p, k) => p === pills[k])) return;
+    for (const p of now) if (!pills.includes(p)) p.replaceChildren();
+    setPills(now);
+  };
   const lookAtCursor = () => {
     const el = root.current;
     const at = el && searchAt(el);
@@ -145,6 +144,7 @@ export const LinkField = forwardRef<
       held.current = md;
       onChange(md);
     }
+    gather();
     lookAtCursor();
   };
   useImperativeHandle(handle, () => ({
@@ -171,7 +171,7 @@ export const LinkField = forwardRef<
     r.deleteContents();
     const space = document.createTextNode('\u00a0');
     r.insertNode(space);
-    r.insertNode(pill(cardPath(projectOf(card.id), card), linkText(card.title), card));
+    r.insertNode(pill(cardPath(projectOf(card.id), card), linkText(card.title)));
     
     const sel = getSelection()!;
     sel.removeAllRanges();
@@ -221,6 +221,7 @@ export const LinkField = forwardRef<
         }}
         onKeyDown={list.onKeyDown}
       />
+      {pills.map((p) => createPortal(<CardPill card={referenced(items, p.dataset.href!)} text={p.dataset.text!} />, p))}
       {menu.length > 0 && <CardMenu cards={menu} box={list} at={found?.place} />}
       {focused && !menu.length && cardRefsHint.shown && <PromptInputHint className="card-refs-hint">{t.cardRefs.hint}</PromptInputHint>}
     </>

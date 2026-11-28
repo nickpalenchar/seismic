@@ -43,7 +43,7 @@
   ul, ol { padding-inline-start: 40px; }
   ul { list-style: disc; } ol { list-style: decimal; } :is(ul, ol) ul { list-style: circle; } :is(ul, ol) :is(ul, ol) ul { list-style: square; }
 }
-/* shared by several views and by raw DOM (cardMenu.tsx): text links and the card-link pill, the state colours as `--c`, the merge knot, the spinner */
+/* shared by several views: text links and the card-link pill, the state colours as `--c`, the merge knot, the spinner */
 @layer components {
 svg.lucide { flex: none; }
 /* a link in text, written by an agent or in a plan doc: in the text's ink with a faint pencil line under it,
