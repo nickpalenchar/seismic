@@ -2,7 +2,7 @@
 
 
 import { type Subprocess } from 'bun';
-import { accessSync, constants, mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs';
+import { accessSync, constants, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { messageOf } from '../src/core/text';
@@ -165,7 +165,8 @@ export const exited = (p: Subprocess, ms: number) => Promise.race([p.exited, sle
 /**
  * The pids of every running process of `program`: the one a check spawned, and those the app started
  * again by itself (a relaunch through `open -n` on macOS, a Tauri restart elsewhere), which are no
- * child of the check.
+ * child of the check. A process lists the path it was started by, which may or may not run through a
+ * symlink (`/var` on macOS), so both that path and the real one match.
  */
 export function programInstances(program: string): number[] {
   const own = (pid: number) => pid > 0 && pid !== process.pid;
@@ -176,11 +177,12 @@ export function programInstances(program: string): number[] {
     expect(listing.exitCode === 0, `Get-Process failed (exit ${listing.exitCode}): ${listing.stderr.toString().trim()}`);
     return listing.stdout.toString().split(/\s+/).map(Number).filter(own);
   }
+  const paths = [...new Set([program, realpathSync(program)])];
   const listing = Bun.spawnSync(['ps', '-A', '-o', 'pid=', '-o', 'command=']);
   expect(listing.exitCode === 0, `ps failed (exit ${listing.exitCode}): ${listing.stderr.toString().trim()}`);
   return listing.stdout.toString().split('\n').flatMap((line) => {
-    const [, pid, command] = line.trim().match(/^(\d+)\s+(.*)$/) ?? [];
-    return command === program || command?.startsWith(`${program} `) ? [Number(pid)].filter(own) : [];
+    const [, pid, command = ''] = line.trim().match(/^(\d+)\s+(.*)$/) ?? [];
+    return paths.some((path) => command === path || command.startsWith(`${path} `)) ? [Number(pid)].filter(own) : [];
   });
 }
 

@@ -1,5 +1,5 @@
 import { type Subprocess } from 'bun';
-import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { release } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { messageOf } from '../src/core/text';
@@ -14,8 +14,8 @@ if (!programArg) {
   console.error("usage: bun scripts/check-app-desks.ts <the app's program> [--ipv6] [--legacy-mic] [--debug-failures] [--minimized-takeover] [--same-port-takeover] [--quit-during-takeover] [--keep]");
   process.exit(2);
 }
-requireAppProgram(resolve(programArg));
-const program = realpathSync(resolve(programArg));
+const program = resolve(programArg);
+requireAppProgram(program);
 const leftover = programInstances(program);
 if (leftover.length) {
   console.error(`${program} is already running (pid ${leftover.join(', ')}), and its single-instance guard would take this run's start. Quit it before running the check.`);
