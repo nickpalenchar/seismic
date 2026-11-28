@@ -1,11 +1,11 @@
 import { type Subprocess } from 'bun';
-import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { release } from 'node:os';
 import { basename, dirname, join, resolve } from 'node:path';
 import { messageOf } from '../src/core/text';
 import { ownerHeaders } from '../src/server/owner';
 import { t } from '../src/ui/strings';
-import { bad, check, createScratch, exited, expect, expectEqual, failed, initScratchRepo, request, requireAppProgram, serverReady, sleep, startChecked, until, within } from './check-harness';
+import { bad, check, createScratch, endProgramInstances, exited, expect, expectEqual, failed, initScratchRepo, programInstances, request, requireAppProgram, serverReady, sleep, startChecked, until, within } from './check-harness';
 
 const args = process.argv.slice(2);
 const keep = args.includes('--keep');
@@ -14,8 +14,13 @@ if (!programArg) {
   console.error("usage: bun scripts/check-app-desks.ts <the app's program> [--ipv6] [--legacy-mic] [--debug-failures] [--minimized-takeover] [--same-port-takeover] [--quit-during-takeover] [--keep]");
   process.exit(2);
 }
-const program = resolve(programArg);
-requireAppProgram(program);
+requireAppProgram(resolve(programArg));
+const program = realpathSync(resolve(programArg));
+const leftover = programInstances(program);
+if (leftover.length) {
+  console.error(`${program} is already running (pid ${leftover.join(', ')}), and its single-instance guard would take this run's start. Quit it before running the check.`);
+  process.exit(1);
+}
 const ROOT = resolve(import.meta.dir, '..');
 const debugFailures = args.includes('--debug-failures');
 const minimizedTakeover = args.includes('--minimized-takeover');
@@ -602,7 +607,7 @@ const expectStatusCopy = (report: (typeof reports)[number]) => {
   expectEqual('recovery document title', report.documentTitle, title);
   expectEqual('recovery reason', report.why, reason(workspace.origin));
   expectEqual('recovery help text', report.help, strings.help);
-  expectEqual('recovery help URL', report.helpHref, 'https://seismic.im/docs/start/install/');
+  expectEqual('recovery help URL', report.helpHref, 'https://seismic.im/docs/install/');
 };
 const report = async (kind: string, after = 0, timeout = 60_000) => {
   const result = await until(`the ${kind} webview to report to ${new URL('result', harness.url)}`, timeout, () =>
@@ -2177,7 +2182,7 @@ async function checkApp() {
     });
   }
   await check('a cache refresh restores the saved fragment when only the fragment differs', async () => {
-    await asOwner('/api/c/lab/canvases', { method: 'POST', body: JSON.stringify({ name: 'Release' }) });
+    await asOwner('/api/v1/canvases', { method: 'POST', body: JSON.stringify({ project: 'lab', name: 'Release' }) });
     const saved = new URL('/p/lab?check-navigation=fragment#Release', REMOTE);
     const maintenance = new URL(saved);
     maintenance.hash = '#main';
@@ -2239,6 +2244,7 @@ try {
     console.error(`Desks cleanup: ${messageOf(error)}`);
   }
   if (app && app.exitCode === null && (await exited(app, 5_000)) === null) app.kill();
+  await endProgramInstances(program, 10_000).catch(error => console.error(`Desks cleanup: ${messageOf(error)}`));
   proxy.server?.stop(true);
   terminal?.kill();
   remote?.kill();

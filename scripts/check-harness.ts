@@ -161,3 +161,45 @@ export function startChecked(what: string, command: string[], env: Record<string
 
 /** The process's exit code once it ended, null when it did not within `ms`. */
 export const exited = (p: Subprocess, ms: number) => Promise.race([p.exited, sleep(ms).then(() => null)]);
+
+/**
+ * The pids of every running process of `program`: the one a check spawned, and those the app started
+ * again by itself (a relaunch through `open -n` on macOS, a Tauri restart elsewhere), which are no
+ * child of the check.
+ */
+export function programInstances(program: string): number[] {
+  const own = (pid: number) => pid > 0 && pid !== process.pid;
+  if (process.platform === 'win32') {
+    const quoted = program.replaceAll("'", "''");
+    const listing = Bun.spawnSync(['powershell', '-NoProfile', '-Command',
+      `Get-Process | Where-Object { $_.Path -eq '${quoted}' } | ForEach-Object { $_.Id }`]);
+    expect(listing.exitCode === 0, `Get-Process failed (exit ${listing.exitCode}): ${listing.stderr.toString().trim()}`);
+    return listing.stdout.toString().split(/\s+/).map(Number).filter(own);
+  }
+  const listing = Bun.spawnSync(['ps', '-A', '-o', 'pid=', '-o', 'command=']);
+  expect(listing.exitCode === 0, `ps failed (exit ${listing.exitCode}): ${listing.stderr.toString().trim()}`);
+  return listing.stdout.toString().split('\n').flatMap((line) => {
+    const [, pid, command] = line.trim().match(/^(\d+)\s+(.*)$/) ?? [];
+    return command === program || command?.startsWith(`${program} `) ? [Number(pid)].filter(own) : [];
+  });
+}
+
+/** Ends every running process of `program`: SIGTERM, then SIGKILL for those still running after `ms`. */
+export async function endProgramInstances(program: string, ms: number) {
+  const signal = (pids: number[], how: NodeJS.Signals) => {
+    for (const pid of pids) {
+      try {
+        process.kill(pid, how);
+      } catch {}
+    }
+  };
+  signal(programInstances(program), 'SIGTERM');
+  const deadline = Date.now() + ms;
+  while (programInstances(program).length && Date.now() < deadline) await sleep(200);
+  const left = programInstances(program);
+  if (!left.length) return;
+  signal(left, 'SIGKILL');
+  await sleep(500);
+  const stuck = programInstances(program);
+  expect(!stuck.length, `${program} processes ${stuck.join(', ')} did not stop`);
+}

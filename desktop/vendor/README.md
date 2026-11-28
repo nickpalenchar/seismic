@@ -34,11 +34,13 @@ the licenses, Cargo.toml without its `[[example]]` tables), then reapply these c
 On macOS, build the actual desktop bundle from the repository root and run its workspace check:
 
 ```sh
-(cd desktop && bun x tauri build --debug --bundles app --config '{"identifier":"im.seismic.desks-check","bundle":{"externalBin":null,"resources":null}}')
+bun scripts/build-desks-check.ts
 bun scripts/check-app-desks.ts desktop/target/debug/bundle/macos/Seismic.app/Contents/MacOS/seismic
 ```
 
-This shell-only bundle is for the check, which supplies `SEISMIC_CHECKOUT` and a Bun override when
+The bundle's identifier is the checkout's own, so checks in two checkouts at once keep apart (the
+single-instance guard is keyed by it). The check refuses to start while the program already runs,
+and on its end stops every instance of it, also those a relaunch started. This shell-only bundle is for the check, which supplies `SEISMIC_CHECKOUT` and a Bun override when
 it launches the program. For a desktop demo, use `bun scripts/desktop-demo.ts` so the server and
 resources are staged and the app identity and home are isolated from the installed release.
 
