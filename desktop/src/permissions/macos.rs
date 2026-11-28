@@ -154,14 +154,13 @@ fn entries() -> std::io::Result<Vec<Entry>> {
 /// the index of the interface it is to leave by: a neighbour in the IPv4 subnet of each broadcast
 /// link, never an address of this Mac's own (sent there, it would not leave the Mac), then the
 /// all-nodes group of each IPv6 link, so a network without IPv4 or with a VPN as default route is
-/// found too.
+/// found too. An index of 0 is an interface whose index could not be read: it is kept, so the check
+/// tells a link it could not try from no link at all (`probe`).
 fn targets(entries: &[Entry]) -> Vec<(SocketAddr, u32)> {
   let own: Vec<Ipv4Addr> = entries.iter().filter_map(|e| match e.address { IpAddr::V4(a) => Some(a), IpAddr::V6(_) => None }).collect();
   let mut v4 = Vec::new();
   let mut v6 = Vec::new();
-  // an interface without an index could not be bound to, and an unbound datagram may leave through
-  // a VPN's tunnel
-  for entry in entries.iter().filter(|e| e.usable() && e.link != 0) {
+  for entry in entries.iter().filter(|e| e.usable()) {
     match (entry.address, entry.mask) {
       (IpAddr::V4(address), Some(mask)) if entry.flags & libc::IFF_BROADCAST != 0 => v4.extend(neighbour(address, mask, &own).map(|to| (SocketAddr::from((to, DISCARD)), entry.link))),
       (IpAddr::V6(address), _) if address.is_unicast_link_local() => {
@@ -232,18 +231,41 @@ fn bound_if(to: &SocketAddr) -> (libc::c_int, libc::c_int) {
   }
 }
 
-/// A datagram to `to` that can leave only by interface `link`.
-fn send_on(to: SocketAddr, link: u32) -> std::io::Result<usize> {
+/// A socket whose datagrams to `to` can leave only by interface `link`. An interface without an
+/// index cannot be bound to, and an unbound datagram may leave through a VPN's tunnel.
+fn socket_on(to: &SocketAddr, link: u32) -> std::io::Result<UdpSocket> {
+  if link == 0 {
+    return Err(std::io::Error::new(std::io::ErrorKind::NotFound, "the interface has no index"));
+  }
   let any: SocketAddr = if to.is_ipv4() { (Ipv4Addr::UNSPECIFIED, 0).into() } else { (Ipv6Addr::UNSPECIFIED, 0).into() };
   let socket = UdpSocket::bind(any)?;
-  let (level, name) = bound_if(&to);
+  let (level, name) = bound_if(to);
   let index = link as libc::c_int;
   // SAFETY: the option takes the interface index as an int, read from the pointer during the call
   let set = unsafe { libc::setsockopt(socket.as_raw_fd(), level, name, (&index as *const libc::c_int).cast(), std::mem::size_of::<libc::c_int>() as libc::socklen_t) };
   if set != 0 {
     return Err(std::io::Error::last_os_error());
   }
-  socket.send_to(&[0], to)
+  Ok(socket)
+}
+
+/// What a datagram to `to`, kept on interface `link`, came to. Only the send itself is read with
+/// `Sent::of`: a socket that could not be made or bound is `Failed`, whatever its error.
+fn probe(to: SocketAddr, link: u32) -> Sent {
+  let socket = match socket_on(&to, link) {
+    Ok(socket) => socket,
+    Err(e) => {
+      eprintln!("seismic: no socket for the local network check to {to} on interface {link}: {e}");
+      return Sent::Failed;
+    }
+  };
+  let result = socket.send_to(&[0], to);
+  if let Err(e) = &result {
+    if e.raw_os_error() != Some(NO_ROUTE) {
+      eprintln!("seismic: the local network check to {to} on interface {link} failed: {e}");
+    }
+  }
+  Sent::of(result)
 }
 
 /// Whether the local network is reachable, by a datagram to each place `targets` finds, bound to
@@ -255,13 +277,7 @@ fn local_network() -> Result<&'static str, String> {
   })?;
   let mut sent = Vec::new();
   for (to, link) in targets(&entries) {
-    let result = send_on(to, link);
-    if let Err(e) = &result {
-      if e.raw_os_error() != Some(NO_ROUTE) {
-        eprintln!("seismic: the local network check to {to} on interface {link} failed: {e}");
-      }
-    }
-    let outcome = Sent::of(result);
+    let outcome = probe(to, link);
     if outcome == Sent::Out {
       return Ok("granted");
     }
@@ -356,13 +372,18 @@ mod tests {
     let wifi = entry(Ipv4Addr::new(192, 168, 1, 7).into(), Some([255, 255, 255, 0]), 11);
     let wifi6 = entry(Ipv6Addr::new(0xfe80, 0, 0, 0, 0, 0, 0, 7).into(), None, 11);
     let ethernet = entry(Ipv4Addr::new(10, 0, 0, 5).into(), Some([255, 255, 255, 0]), 6);
-    // an interface without an index cannot be bound to: it is not tried
+    // an interface without an index stays a target, one that cannot be bound to
     let unknown = entry(Ipv4Addr::new(172, 16, 0, 5).into(), Some([255, 255, 255, 0]), 0);
     let all_nodes = SocketAddr::V6(SocketAddrV6::new(Ipv6Addr::new(0xff02, 0, 0, 0, 0, 0, 0, 1), DISCARD, 0, 11));
+    let unknown_neighbour = SocketAddr::from(([172, 16, 0, 1], DISCARD));
     assert_eq!(
       targets(&[wifi, wifi6, ethernet, unknown]),
-      vec![(SocketAddr::from(([192, 168, 1, 1], DISCARD)), 11), (SocketAddr::from(([10, 0, 0, 1], DISCARD)), 6), (all_nodes, 11)]
+      vec![(SocketAddr::from(([192, 168, 1, 1], DISCARD)), 11), (SocketAddr::from(([10, 0, 0, 1], DISCARD)), 6), (unknown_neighbour, 0), (all_nodes, 11)]
     );
+    // it is a link Seismic could not try, not a missing network, and nothing is sent unbound
+    assert_eq!(socket_on(&unknown_neighbour, 0).unwrap_err().kind(), std::io::ErrorKind::NotFound);
+    assert_eq!(probe(unknown_neighbour, 0), Sent::Failed);
+    assert_eq!(verdict(&[probe(unknown_neighbour, 0)]), Err("probeFailed".into()));
     assert_eq!(bound_if(&SocketAddr::from(([192, 168, 1, 1], DISCARD))), (libc::IPPROTO_IP, libc::IP_BOUND_IF));
     assert_eq!(bound_if(&all_nodes), (libc::IPPROTO_IPV6, libc::IPV6_BOUND_IF));
   }
