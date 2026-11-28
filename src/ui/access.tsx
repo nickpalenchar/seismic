@@ -3,7 +3,7 @@
 
 
 
-import { Cloud } from 'lucide-react';
+import { Cloud, Monitor, Smartphone, Tablet } from 'lucide-react';
 import { Fragment, type ReactNode, useEffect, useState } from 'react';
 import { encode } from 'uqr';
 import type { AccessView, RemoteSetting } from '../core/types';
@@ -61,6 +61,12 @@ function useAccess(on: boolean): [AccessView | null, (v: AccessView) => void, st
     };
   }, [on]);
   return [view, setView, away];
+}
+
+/** The icon of a device from its name ("iPhone · Safari"): phones, tablets, otherwise a computer. */
+function DeviceIcon({ name }: { name: string }) {
+  const Icon = /^(iPhone|Android)/.test(name) ? Smartphone : /^iPad/.test(name) ? Tablet : Monitor;
+  return <Icon aria-hidden className="inline-block size-4 mr-2 align-text-bottom text-muted-foreground" />;
 }
 
 /** A moment as the device list says it: the time today, else the day. */
@@ -243,6 +249,7 @@ export function AccessSection({ on, onConnect }: { on: boolean; onConnect: () =>
           {view.devices.map((d) => (
             <li key={d.id} className="grid grid-cols-[minmax(0,1fr)_auto_auto_auto] gap-4 items-center py-2 px-0 border-b border-b-border text-sm">
               <span>
+                <DeviceIcon name={d.name} />
                 <span className="acc-name font-semibold">{d.name}</span>
                 {d.push && <span className="hint"> · {a.pushOn}</span>}
               </span>
