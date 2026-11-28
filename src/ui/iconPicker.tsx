@@ -42,7 +42,7 @@ export const iconsMatching = (search: string) => {
 /**
  * The picker: `icon` is the one chosen (null: none), `view` what it shows; `onChange` gets each change.
  * `panelClassName` sizes the tabs' panels: their lists scroll inside them, the one scrollbar there
- * is. A container that scrolls as a whole instead (the canvas dialog in a short window) lets the
+ * is. A container that scrolls as a whole instead (the canvas dialog without the room) lets the
  * lists grow to their full height itself (`data-slot` `icon-grid`, `emoji-picker-viewport`).
  */
 export function IconPicker({ icon, view, onChange, className, panelClassName }: { icon: string | null; view: IconPickerView; onChange: (c: IconPickerChange) => void; className?: string; panelClassName: string }) {

@@ -3,7 +3,7 @@
 
 
 
-import { createContext, type PointerEvent as ReactPointerEvent, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, type PointerEvent as ReactPointerEvent, type RefObject, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { cn } from 'cn';
 import { Car, Clock, GripVertical, MoreHorizontal, Pencil, Plus, Trash2, X } from 'lucide-react';
 import type { Bounds } from '../core/layout';
@@ -385,7 +385,45 @@ const tool = 'grid size-[26px] cursor-pointer place-items-center rounded-sm bg-t
 
 /** The canvas dialog's parts. */
 const cdProblem = (on: boolean) => cn('mx-0 mt-1 mb-3 min-h-[18px] text-xs', on ? 'text-destructive' : 'text-muted-foreground');
-const cdPanel = 'h-[clamp(240px,calc(100dvh-400px),520px)] short:h-auto';
+const cdPanel = 'h-[clamp(240px,calc(100dvh-400px),520px)] in-data-cramped:h-auto';
+const CD_PANEL_LEAST = 208;
+
+/**
+ * Whether the canvas dialog lacks the room to give its picker's panel `CD_PANEL_LEAST` (its search,
+ * its colours and three rows of icons), measured on the
+ * panel itself rather than the window, whatever limits the dialog's height: then the dialog
+ * scrolls as a whole and the picker's lists grow to their full height, else only those lists scroll.
+ * One scroller at a time, whatever takes the room: a short window, a wrapped save error.
+ */
+function useCramped(form: RefObject<HTMLFormElement | null>) {
+  const [cramped, setCramped] = useState(false);
+  useLayoutEffect(() => {
+    const f = form.current;
+    const layer = f?.parentElement;
+    if (!f || !layer) return;
+    const check = () => {
+      const panel = f.querySelector<HTMLElement>('.cd-icons > [role=tabpanel]:not([hidden])');
+      if (!panel) return;
+      setCramped(f.hasAttribute('data-cramped') ? f.scrollHeight - panel.offsetHeight + CD_PANEL_LEAST > f.clientHeight : panel.offsetHeight < CD_PANEL_LEAST);
+    };
+    const observer = new ResizeObserver(check);
+    const observe = () => {
+      for (const el of [layer, f, ...f.children]) observer.observe(el);
+    };
+    observe();
+    const mutations = new MutationObserver(() => {
+      observer.disconnect();
+      observe();
+      check();
+    });
+    mutations.observe(f, { childList: true });
+    return () => {
+      observer.disconnect();
+      mutations.disconnect();
+    };
+  }, [form]);
+  return cramped;
+}
 
 /** Why the name can't be taken; none when it can. */
 export function nameProblem(name: string, canvases: Canvas[], self?: string): string | undefined {
@@ -422,6 +460,8 @@ export function CanvasDialog({ project, canvases, canvas, onClose, onDone }: { p
   const [failed, setFailed] = useState<string>();
   const [busy, setBusy] = useState(false);
   const field = useRef<HTMLInputElement>(null);
+  const form = useRef<HTMLFormElement>(null);
+  const cramped = useCramped(form);
   const isMain = canvas?.name === MAIN_CANVAS;
   const problem = isMain ? undefined : nameProblem(name, canvases, canvas?.id);
   const save = async () => {
@@ -453,9 +493,8 @@ export function CanvasDialog({ project, canvases, canvas, onClose, onDone }: { p
         id="canvas-dialog"
         glass
         className={cn(
-          'box-border flex w-[600px] flex-col overflow-y-auto px-6 pt-6 pb-5 [&>:not(.cd-icons)]:shrink-0',
-          
-          'short:[&_[data-slot=icon-grid]]:flex-none short:[&_[data-slot=icon-grid]]:overflow-visible short:[&_[data-slot=icon-grid]>*]:scroll-mt-2 short:[&_[data-slot=icon-grid]>*]:scroll-mb-20 short:[&_[data-slot=emoji-picker-viewport]]:flex-none short:[&_[data-slot=emoji-picker-viewport]]:!overflow-visible short:[&_[data-slot=emoji-picker-viewport]]:![contain:none] short:[&_[data-slot=emoji-picker-emoji]]:scroll-mt-2 short:[&_[data-slot=emoji-picker-emoji]]:scroll-mb-20',
+          'box-border flex w-[600px] flex-col overflow-hidden px-6 pt-6 pb-5 data-cramped:overflow-y-auto [&>:not(.cd-icons)]:shrink-0',
+          'data-cramped:[&>.cd-icons]:shrink-0 data-cramped:[&_[data-slot=icon-grid]]:flex-none data-cramped:[&_[data-slot=icon-grid]]:overflow-visible data-cramped:[&_[data-slot=icon-grid]>*]:scroll-mt-2 data-cramped:[&_[data-slot=icon-grid]>*]:scroll-mb-20 data-cramped:[&_[data-slot=emoji-picker-viewport]]:flex-none data-cramped:[&_[data-slot=emoji-picker-viewport]]:!overflow-visible data-cramped:[&_[data-slot=emoji-picker-viewport]]:![contain:none] data-cramped:[&_[data-slot=emoji-picker-emoji]]:scroll-mt-2 data-cramped:[&_[data-slot=emoji-picker-emoji]]:scroll-mb-20',
         )}
         layerClassName="items-start pt-[8vh]"
         onOpenAutoFocus={(e) => {
@@ -465,6 +504,8 @@ export function CanvasDialog({ project, canvases, canvas, onClose, onDone }: { p
         }}
       >
       <form
+        ref={form}
+        data-cramped={cramped || undefined}
         onSubmit={(e) => {
           e.preventDefault();
           void save();
@@ -497,9 +538,9 @@ export function CanvasDialog({ project, canvases, canvas, onClose, onDone }: { p
           }}
         />
         <p className={cdProblem(!!(touched && problem))}>{isMain ? t.canvases.mainKeeps : touched && problem ? problem : ' '}</p>
-        <IconPicker className="cd-icons min-h-[260px] short:shrink-0" icon={icon} view={draft ?? {}} panelClassName={cdPanel} onChange={(c) => set(c)} />
+        <IconPicker className="cd-icons" icon={icon} view={draft ?? {}} panelClassName={cdPanel} onChange={(c) => set(c)} />
         {failed && <p className={cdProblem(true)}>{failed}</p>}
-        <div className="mt-4 flex gap-2 short:sticky short:-bottom-5 short:z-1 short:-mb-5 short:bg-surface short:px-0 short:pt-3 short:pb-5">
+        <div className="mt-4 flex gap-2 in-data-cramped:sticky in-data-cramped:-bottom-5 in-data-cramped:z-1 in-data-cramped:-mb-5 in-data-cramped:bg-surface in-data-cramped:px-0 in-data-cramped:pt-3 in-data-cramped:pb-5">
           <Button type="submit" variant="primary" disabled={busy || !!problem}>
             {canvas ? t.canvases.save : t.canvases.create}
           </Button>
