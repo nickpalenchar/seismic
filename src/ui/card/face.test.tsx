@@ -47,11 +47,12 @@ test('S shows chips, where, kind and since on top, the pin or the unread dot, th
   expect(read).toContain('f-pin asking');
 });
 
-test('XS keeps to two lines: the priority flag, title and pin, then the short state, kind, tail and as much of the meta line as fits', () => {
+test('XS keeps to two lines: the priority shape, title and pin, then the short state, kind, tail and as much of the meta line as fits', () => {
   const html = face({ item: { ...asking, kind: 'plan' }, size: 'xs', tail: 'Waits for “Export”.' });
   expect(html).not.toContain('lchip');
   expect(html).toMatch(/^<span class="face face-xs"[^>]*><span class="f-ttl"><span class="prio prio-high bare[^"]*" title="High">/);
   expect(html).not.toContain('>High<');
+  expect(html).toContain('<path d="M8 1 15 8 8 15 1 8Z"></path>');
   expect(html).toContain('<span class="f-pin asking" title="Needs you">?</span></span>');
   expect(html).toContain('<span class="f-state">Question</span> · Plan · Waits for “Export”. · Serif or sans?</span>');
   

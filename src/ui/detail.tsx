@@ -1,4 +1,4 @@
-import { ReviewSeverityIcon } from './components/reviewSeverityIcon';
+import { ReviewSeverityIcon } from './components/levelIcon';
 import { noteClass } from './components/ai/message';
 import { Spinner } from './components/spinner';
 import { Car, Check, GitMerge, Lightbulb, ChevronDown, ChevronLeft, ChevronRight, Pencil, Maximize, MessageSquare, Minimize, PanelRightClose, PanelRightOpen, Play, Plus, Share, ZoomIn, ZoomOut } from 'lucide-react';

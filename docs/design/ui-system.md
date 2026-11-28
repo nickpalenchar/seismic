@@ -13,8 +13,9 @@ When a screen needs a control, take the first of these that does the job:
    `components.json`) into `src/ui/components/`. Once copied it is ours: edit it freely, with
    frost's needs written into it rather than patched over from outside.
 2. **A proven library already in use**: AI Elements for conversations (`components/ai/`), cmdk for
-   command lists, Lucide for every icon (devicons for brand logos), Shiki for code, sonner for toasts, TanStack Table under
-   data tables, Radix Primitives under the shadcn parts. A new dependency only where none of these covers the need.
+   command lists, Lucide for every icon (devicons for brand logos, `components/levelIcon.tsx` for
+   the level shapes; both exceptions under Type and icons), Shiki for code, sonner for toasts,
+   TanStack Table under data tables, Radix Primitives under the shadcn parts. A new dependency only where none of these covers the need.
 3. **Tailwind and cva next to the component**, on the tokens of `tailwind.css` (`bg-primary`,
    `text-muted-foreground`, `bg-waiting-subtle`): no one-off pixel values or colours, no inline
    `style={{}}` for looks. A tint over glass is Tailwind's opacity (`bg-waiting/10`), never a
@@ -60,9 +61,16 @@ scripts/desktop-strings.ts` writes and a test keeps current (2026-11-24).
 - **Contrast**: marks at least 3:1 against glass, state text at least 4.5:1, in both modes, measured
   by `frost.test.ts`.
 - **Type and icons**: Inter, self-hosted; the system monospace for code; Lucide icons only, never
-  typographic stand-ins (▾, ✕). The one exception is a brand: a harness (Claude Code, Codex,
+  typographic stand-ins (▾, ✕), with two exceptions. The first is a brand: a harness (Claude Code, Codex,
   Antigravity) is shown by its own logo from `@dev.icons/react` (devicons.io), never a drawn
-  stand-in, since Lucide has no brand marks (2026-11-19; first in the usage pills).
+  stand-in, since Lucide has no brand marks (2026-11-19; first in the usage pills). The second is
+  the scale that ranks a level: a card's priority and a review item's severity share one set of
+  filled shapes from `components/levelIcon.tsx`, circle, square, diamond, double diamond, and the
+  double diamond with "!", from least to most, so the same rank reads the same in both places
+  (2026-11-26, the owner's choice). Trivial priority (Lucide's `circle-dot-dashed`) and the info
+  severity (`lightbulb`) stay Lucide. A card's complexity is drawn as rising bars beside them
+  (`card/labels.tsx`). These shapes are drawn even where Lucide has a look-alike (`circle`,
+  `square`, `diamond`), so all levels share one filled style; any other icon is Lucide's.
 
 ## Rules every screen follows
 

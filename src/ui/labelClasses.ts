@@ -18,8 +18,8 @@ const level: Record<Priority, string> = {
 };
 
 /**
- * A card's priority: a flag and its name, in its colour. `suggested` (Seismic's, not the owner's yet)
- * frames it in the dashed purple of a proposal; `bare`, the flag alone, as the smallest face shows it.
+ * A card's priority: its shape and its name, in its colour. `suggested` (Seismic's, not the owner's yet)
+ * frames it in the dashed purple of a proposal; `bare`, the shape alone, as the smallest face shows it.
  */
 export const prioClass = (priority: Priority, { suggested, bare }: { suggested?: boolean; bare?: boolean } = {}) => {
   const framed = priority === 'critical' || suggested;

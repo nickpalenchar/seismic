@@ -193,7 +193,7 @@ function FaceS({ item, where, underway, since, unread, subtle, title, text, chil
 
 /**
  * XS, two lines with the least (search, the queue, the archive, a plan's sheet, the merge picker):
- * its priority's flag and its title (a workstream's after its label) with the pin; then the dot and
+ * its priority's shape and its title (a workstream's after its label) with the pin; then the dot and
  * short word of its state, its kind, the other canvas it is on, the list's `tail`, and as much of the
  * line under its title as fits.
  */

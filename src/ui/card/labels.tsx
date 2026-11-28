@@ -8,11 +8,12 @@ import { COMPLEXITIES, type Complexity, type Label, type Labels, LABEL_VALUES, P
 import type { Item } from '../../core/types';
 import { patchCard } from '../clients/seismic';
 import { Badge } from '../components/badge';
+import { PriorityIcon } from '../components/levelIcon';
 import { loptClass, prioBtnClass, prioClass, prioMenuClass, prioPickClass } from '../labelClasses';
 import { Menu, MenuContent, MenuRadioGroup, MenuRadioItem, MenuTrigger } from '../components/menu';
 import { t } from '../strings';
 
-/** A flag, in the colour of the priority it marks. */
+/** A flag, for a card without a priority yet. */
 const Flag = () => (
   <FlagIcon size={11} strokeWidth={2} fill="currentColor" aria-hidden />
 );
@@ -32,15 +33,15 @@ const Bars = ({ complexity }: { complexity: Complexity }) => {
 const suggestedOf = (item: Item, label: Label) => !!item.labels?.suggested?.includes(label);
 
 /**
- * A card's priority on its face: a flag and its name, in its colour; framed in purple while Seismic
- * suggested it. `bare`, the flag alone, its name on hover, as the smallest card face shows it.
+ * A card's priority on its face: its shape and its name, in its colour; framed in purple while Seismic
+ * suggested it. `bare`, the shape alone, its name on hover, as the smallest card face shows it.
  */
 export const PriorityMark = ({ priority, suggested, bare }: { priority: Priority; suggested?: boolean; bare?: boolean }) => (
   <span
     className={prioClass(priority, { suggested, bare })}
     title={bare ? [t.priority.names[priority], suggested && t.labels.suggested].filter(Boolean).join('\n') : suggested ? t.labels.suggested : undefined}
   >
-    <Flag />
+    <PriorityIcon priority={priority} />
     {!bare && t.priority.names[priority]}
   </span>
 );
@@ -77,7 +78,7 @@ export const hasLabels = (item: Item) => !!item.labels?.priority || CHIPPED.some
 /** Whether a card's labels on its face include a chip, or a priority Seismic suggested (both stand a little higher). */
 export const hasChips = (item: Item) => CHIPPED.some((l) => item.labels?.[l] !== undefined) || (!!item.labels?.priority && suggestedOf(item, 'priority'));
 
-/** A card's labels on its face: its priority's flag, then a chip for each label it has. */
+/** A card's labels on its face: its priority's shape, then a chip for each label it has. */
 export function LabelMarks({ item }: { item: Item }) {
   const shown = CHIPPED.filter((l) => item.labels?.[l] !== undefined).map((l) => <Chip key={l} label={l} value={item.labels![l]!} suggested={suggestedOf(item, l)} />);
   return (
