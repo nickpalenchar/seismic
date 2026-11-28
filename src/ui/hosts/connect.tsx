@@ -8,7 +8,7 @@ import { t } from '../strings';
 import { Button } from '../components/button';
 import { Input } from '../components/input';
 import { Spinner } from '../components/spinner';
-import { deskError, desks, fromPairingLink, originOf } from './shell';
+import { hostError, hosts, fromPairingLink, originOf } from './shell';
 
 
 export const fieldClass = 'grid gap-1 min-w-0 [&_[data-slot=input]]:w-full [&_[data-slot=input]]:min-w-0';
@@ -17,7 +17,7 @@ export const fieldLabelClass = 'text-xs text-muted-foreground';
 export const errorClass = 'm-0 text-sm text-destructive [overflow-wrap:anywhere]';
 
 export function ConnectForm({ onCancel, autoFocus }: { onCancel?: () => void; autoFocus?: boolean }) {
-  const c = t.desks.connect;
+  const c = t.hosts.connect;
   const id = useId();
   const [address, setAddress] = useState('');
   const [code, setCode] = useState('');
@@ -44,17 +44,17 @@ export function ConnectForm({ onCancel, autoFocus }: { onCancel?: () => void; au
     setBusy(true);
     setProblem('');
     try {
-      const { opened } = await desks.add(origin, code, name);
+      const { opened } = await hosts.add(origin, code, name);
       
       if (!opened) setProblem(c.saved(name.trim() || new URL(origin).host));
     } catch (e) {
-      setProblem(deskError(e, origin));
+      setProblem(hostError(e, origin));
     }
     setBusy(false);
   };
   return (
     <form
-      className="desk-connect grid gap-3"
+      className="host-connect grid gap-3"
       onSubmit={(e) => {
         e.preventDefault();
         if (!busy) void connect();

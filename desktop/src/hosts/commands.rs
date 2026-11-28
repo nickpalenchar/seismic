@@ -1,6 +1,6 @@
-// The active workspace can list or switch workspaces. Only this machine's page can change the list.
+// The active host can list or switch hosts. Only this machine's page can change the list.
 // An error is a code the pages turn into words: `address` (no address of a Seismic), `known` (a
-// workspace is at that origin already), `unknown`, `local` (this machine's workspace stays),
+// host is at that origin already), `unknown`, `local` (this machine's host stays),
 // `unsaved`, `page` (a page of this machine's that may not be asked for), and from a pairing `wrongCode`, `codeExpired`, `onThisMachine`, `unreachable`,
 // `notSeismic`, `elsewhere` (the link led to another origin), `invalid`.
 
@@ -13,7 +13,7 @@ use crate::window::Own;
 /// Whether this machine's window, at its own origin, called: the one that may change the list.
 fn from_this_machine(app: &AppHandle, webview: &Webview) -> Result<(), String> {
   let state = shell(app);
-  let here = state.desk_of(webview.label()).is_some_and(|(_, own)| {
+  let here = state.host_of(webview.label()).is_some_and(|(_, own)| {
     matches!(own, Own::Local(Some(port)) if state.local_port() == Some(port)) && webview.url().is_ok_and(|u| own.at(&u))
   });
   if here {
@@ -23,24 +23,28 @@ fn from_this_machine(app: &AppHandle, webview: &Webview) -> Result<(), String> {
   }
 }
 
-/// The workspaces: `{ current, problem, list: [{ id, name, origin, local, open }] }`, `current` the
+/// The hosts: `{ current, problem, list: [{ id, name, origin, local, open }] }`, `current` the
 /// one of the calling window, `problem` why its status page shows (mod.rs, `Shell::view`).
 #[tauri::command]
-pub fn desks(app: AppHandle, webview: Webview) -> Value {
+pub fn hosts(app: AppHandle, webview: Webview) -> Value {
   shell(&app).view(webview.label())
 }
 
-/// This machine's page `page` names: its workspaces page (`/workspaces`, with a query or none).
-pub fn workspaces_page(page: &str) -> bool {
-  page == "/workspaces" || page.starts_with("/workspaces?")
+/// This machine's page `page` names: its hosts page (`/hosts`, with a query or none), as the path it
+/// is at now. `/workspaces` is its former path, which the pages of an earlier version ask for.
+pub fn hosts_page(page: &str) -> Option<String> {
+  let query = ["/hosts", "/workspaces"].iter().find_map(|path| page.strip_prefix(path))?;
+  (query.is_empty() || query.starts_with('?')).then(|| format!("/hosts{query}"))
 }
 
-/// Selects the workspace in the same native window; this machine's at `page`, its workspaces page.
+/// Selects the host in the same native window; this machine's at `page`, its hosts page.
 #[tauri::command]
-pub async fn open_desk(app: AppHandle, webview: Webview, id: String, page: Option<String>) -> Result<(), String> {
-  if page.as_deref().is_some_and(|p| id != super::LOCAL || !workspaces_page(p)) {
-    return Err("page".into());
-  }
+pub async fn open_host(app: AppHandle, webview: Webview, id: String, page: Option<String>) -> Result<(), String> {
+  let page = match page {
+    Some(page) if id == super::LOCAL => Some(hosts_page(&page).ok_or("page")?),
+    Some(_) => return Err("page".into()),
+    None => None,
+  };
   let (send, mut receive) = tauri::async_runtime::channel(1);
   on_ui(app, move |app| {
     if !shell(app).is_current(webview.label()) {
@@ -49,6 +53,21 @@ pub async fn open_desk(app: AppHandle, webview: Webview, id: String, page: Optio
     open(app, &id, false, Some(send), page)
   }).await?;
   receive.recv().await.ok_or_else(|| "window".to_string())?
+}
+
+// A remote Seismic serves its own pages, so a page of an earlier version may call the commands by
+// their former names, and listens for `seismic-desks` (mod.rs, `changed`).
+
+/// `hosts` by its former name.
+#[tauri::command]
+pub fn desks(app: AppHandle, webview: Webview) -> Value {
+  hosts(app, webview)
+}
+
+/// `open_host` by its former name.
+#[tauri::command]
+pub async fn open_desk(app: AppHandle, webview: Webview, id: String, page: Option<String>) -> Result<(), String> {
+  open_host(app, webview, id, page).await
 }
 
 async fn prepare_pairing(
@@ -66,7 +85,7 @@ async fn prepare_pairing(
   tauri::async_runtime::spawn_blocking(move || {
     let mut verify = Some(verify);
     // Resolve the attachment decision before redeeming the code. Keep the
-    // workspace visible while pairing and verifying the remote address.
+    // host visible while pairing and verifying the remote address.
     let (outgoing, link) = capture_after(&app, turn, OnBack::Cancel, true, |_| {
       let verify = verify.take().ok_or("drafts")?;
       let caller = webview.clone();
@@ -105,16 +124,16 @@ fn pairing_still_current(app: &AppHandle, turn: u64, outgoing: &Capture) -> Resu
 /// Pairs with the Seismic at `address` by the code its "Connect a device" shows, and once that went
 /// through keeps it on the list (named `name`, blank for its host): `{ id, opened }`.
 #[tauri::command]
-pub async fn add_desk(app: AppHandle, webview: Webview, address: String, code: String, name: Option<String>) -> Result<Value, String> {
+pub async fn add_host(app: AppHandle, webview: Webview, address: String, code: String, name: Option<String>) -> Result<Value, String> {
   from_this_machine(&app, &webview)?;
   let origin = list::origin(&address).ok_or("address")?;
   let shell = shell(&app);
-  if shell.desks.lock().unwrap().at_origin(&origin).is_some() {
+  if shell.hosts.lock().unwrap().at_origin(&origin).is_some() {
     return Err("known".into());
   }
   let at = origin.clone();
   let (turn, outgoing, link) = prepare_pairing(&app, &webview, origin.clone(), code, move |app| {
-    if super::shell(app).desks.lock().unwrap().at_origin(&at).is_some() {
+    if super::shell(app).hosts.lock().unwrap().at_origin(&at).is_some() {
       return Err("known".into());
     }
     Ok(())
@@ -123,12 +142,12 @@ pub async fn add_desk(app: AppHandle, webview: Webview, address: String, code: S
     from_this_machine(app, &webview)?;
     pairing_still_current(app, turn, &outgoing)?;
     let id = {
-      let mut desks = shell.desks.lock().unwrap();
-      let mut added = desks.clone();
-      let desk = added.add(name.as_deref().unwrap_or_default(), &origin)?;
+      let mut hosts = shell.hosts.lock().unwrap();
+      let mut added = hosts.clone();
+      let host = added.add(name.as_deref().unwrap_or_default(), &origin)?;
       shell.save(&added)?;
-      *desks = added;
-      desk.id
+      *hosts = added;
+      host.id
     };
     let opened = finish_pairing(app, &id, &origin, link, outgoing);
     Ok(json!({ "id": id, "opened": opened }))
@@ -136,32 +155,32 @@ pub async fn add_desk(app: AppHandle, webview: Webview, address: String, code: S
   .await
 }
 
-/// Names workspace `id` `name`; blank gives it its default (the machine's or the host's name).
+/// Names host `id` `name`; blank gives it its default (the machine's or the host's name).
 #[tauri::command]
-pub fn rename_desk(app: AppHandle, webview: Webview, id: String, name: String) -> Result<(), String> {
+pub fn rename_host(app: AppHandle, webview: Webview, id: String, name: String) -> Result<(), String> {
   from_this_machine(&app, &webview)?;
   let shell = shell(&app);
   {
-    let mut desks = shell.desks.lock().unwrap();
-    let mut renamed = desks.clone();
+    let mut hosts = shell.hosts.lock().unwrap();
+    let mut renamed = hosts.clone();
     renamed.rename(&id, &name)?;
     shell.save(&renamed)?;
-    *desks = renamed;
+    *hosts = renamed;
   }
   changed(&app);
   Ok(())
 }
 
-/// Pairs remote workspace `id` again by `code`, at `address` where it is given (the workspace moves
+/// Pairs remote host `id` again by `code`, at `address` where it is given (the host moves
 /// there once the pairing went through). Seismic switches to its new login link where it can (`{ opened }`).
 #[tauri::command]
-pub async fn pair_desk(app: AppHandle, webview: Webview, id: String, code: String, address: Option<String>) -> Result<Value, String> {
+pub async fn pair_host(app: AppHandle, webview: Webview, id: String, code: String, address: Option<String>) -> Result<Value, String> {
   from_this_machine(&app, &webview)?;
   let (before, revision) = on_ui(app.clone(), {
     let id = id.clone();
     move |app| {
       let shell = shell(app);
-      let before = shell.desks.lock().unwrap().get(&id).ok_or("unknown")?.origin.clone().ok_or("local")?;
+      let before = shell.hosts.lock().unwrap().get(&id).ok_or("unknown")?.origin.clone().ok_or("local")?;
       let revision = shell.views.lock().unwrap().revision(&id);
       Ok((before, revision))
     }
@@ -172,15 +191,15 @@ pub async fn pair_desk(app: AppHandle, webview: Webview, id: String, code: Strin
     None => before.clone(),
   };
   let shell = shell(&app);
-  if shell.desks.lock().unwrap().at_origin(&origin).is_some_and(|d| d.id != id) {
+  if shell.hosts.lock().unwrap().at_origin(&origin).is_some_and(|d| d.id != id) {
     return Err("known".into());
   }
   let (turn, outgoing, link) = prepare_pairing(&app, &webview, origin.clone(), code, {
     let (id, before) = (id.clone(), before.clone());
     move |app| {
       let state = super::shell(app);
-      let desks = state.desks.lock().unwrap();
-      if desks.get(&id).and_then(|d| d.origin.as_deref()) != Some(before.as_str()) || state.views.lock().unwrap().revision(&id) != revision {
+      let hosts = state.hosts.lock().unwrap();
+      if hosts.get(&id).and_then(|d| d.origin.as_deref()) != Some(before.as_str()) || state.views.lock().unwrap().revision(&id) != revision {
         return Err("unknown".into());
       }
       Ok(())
@@ -190,15 +209,15 @@ pub async fn pair_desk(app: AppHandle, webview: Webview, id: String, code: Strin
     from_this_machine(app, &webview)?;
     pairing_still_current(app, turn, &outgoing)?;
     {
-      let mut desks = shell.desks.lock().unwrap();
-      if desks.get(&id).and_then(|d| d.origin.as_deref()) != Some(before.as_str()) || shell.views.lock().unwrap().revision(&id) != revision {
+      let mut hosts = shell.hosts.lock().unwrap();
+      if hosts.get(&id).and_then(|d| d.origin.as_deref()) != Some(before.as_str()) || shell.views.lock().unwrap().revision(&id) != revision {
         return Err("unknown".into());
       }
       if origin != before {
-        let mut moved = desks.clone();
+        let mut moved = hosts.clone();
         moved.move_to(&id, &origin)?;
         shell.save(&moved)?;
-        *desks = moved;
+        *hosts = moved;
       }
     }
     Ok(json!({ "opened": finish_pairing(app, &id, &origin, link, outgoing) }))
@@ -209,25 +228,25 @@ pub async fn pair_desk(app: AppHandle, webview: Webview, id: String, code: Strin
 /// The pairing was accepted and any list change saved. Opening its window is a separate outcome.
 fn finish_pairing(app: &AppHandle, id: &str, origin: &str, link: Url, outgoing: Capture) -> bool {
   let opened = open_paired(app, id, origin, link, outgoing).map_err(|error| {
-    eprintln!("seismic: the paired workspace at {origin} could not open: {error}");
+    eprintln!("seismic: the paired host at {origin} could not open: {error}");
   });
   changed(app);
   opened.is_ok()
 }
 
-/// Removes a remote workspace and its saved route and drafts.
+/// Removes a remote host and its saved route and drafts.
 #[tauri::command]
-pub async fn remove_desk(app: AppHandle, webview: Webview, id: String) -> Result<(), String> {
+pub async fn remove_host(app: AppHandle, webview: Webview, id: String) -> Result<(), String> {
   from_this_machine(&app, &webview)?;
   on_ui(app, move |app| {
     from_this_machine(app, &webview)?;
     let shell = shell(app);
     {
-      let mut desks = shell.desks.lock().unwrap();
-      let mut removed = desks.clone();
+      let mut hosts = shell.hosts.lock().unwrap();
+      let mut removed = hosts.clone();
       removed.remove(&id)?;
       shell.save(&removed)?;
-      *desks = removed;
+      *hosts = removed;
     }
     shell.views.lock().unwrap().invalidate(&id);
     changed(app);
@@ -245,10 +264,10 @@ fn status_window(app: &AppHandle, label: &str) -> Result<Webview, String> {
   }
 }
 
-/// The status page's "Try again": asks the calling window's workspace again whether it answers, and
+/// The status page's "Try again": asks the calling window's host again whether it answers, and
 /// where it does, the window opens the page that failed to load; else why not (`unreachable`, `notSeismic`).
 #[tauri::command]
-pub async fn retry_desk(app: AppHandle, webview: Webview) -> Result<(), String> {
+pub async fn retry_host(app: AppHandle, webview: Webview) -> Result<(), String> {
   let label = webview.label().to_string();
   let (origin, turn, load) = on_ui(app.clone(), {
     let label = label.clone();
@@ -296,4 +315,19 @@ pub async fn retry_desk(app: AppHandle, webview: Webview) -> Result<(), String> 
     watch_load(app, &label, token);
     Ok(())
   }).await
+}
+
+#[cfg(test)]
+mod tests {
+  use super::hosts_page;
+
+  #[test]
+  fn the_hosts_page_is_named_by_its_path_or_its_former_one() {
+    assert_eq!(hosts_page("/hosts").as_deref(), Some("/hosts"));
+    assert_eq!(hosts_page("/hosts?edit=studio").as_deref(), Some("/hosts?edit=studio"));
+    assert_eq!(hosts_page("/workspaces?new").as_deref(), Some("/hosts?new"));
+    assert_eq!(hosts_page("/hostsx"), None);
+    assert_eq!(hosts_page("/workspaces/x"), None);
+    assert_eq!(hosts_page("/p/lab"), None);
+  }
 }

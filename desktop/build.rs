@@ -1,9 +1,9 @@
 fn main() {
   // with an app manifest, each command of the shell needs a permission a capability grants
-  // (allow-desks, ...): capabilities/ and the ones src/desks/mod.rs grants each window as it is made
+  // (allow-hosts, ...): capabilities/ and the ones src/hosts/mod.rs grants each window as it is made
   let manifest = tauri_build::AppManifest::new().commands(&[
-    "desks", "open_desk", "add_desk", "rename_desk", "pair_desk", "remove_desk", "retry_desk", "workspace_start_dragging", "workspace_toggle_maximize",
-    "workspace_draft_checkpoint", "workspace_restore_drafts",
+    "hosts", "open_host", "add_host", "rename_host", "pair_host", "remove_host", "retry_host", "desks", "open_desk", "host_start_dragging", "host_toggle_maximize",
+    "host_draft_checkpoint", "host_restore_drafts",
   ]);
   tauri_build::try_build(tauri_build::Attributes::new().app_manifest(manifest)).expect("tauri build");
 }

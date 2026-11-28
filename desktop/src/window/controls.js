@@ -27,13 +27,13 @@
       doubleClick = [event.clientX, event.clientY];
       return;
     }
-    void invoke(event.detail === 2 ? 'workspace_toggle_maximize' : 'workspace_start_dragging').catch(() => {});
+    void invoke(event.detail === 2 ? 'host_toggle_maximize' : 'host_start_dragging').catch(() => {});
   }, true);
   if (os === 'macos') window.addEventListener('mouseup', (event) => {
     if (event.button !== 0 || event.detail !== 2 || !inTitleBar(event)) return;
     event.stopImmediatePropagation();
     if (doubleClick?.[0] === event.clientX && doubleClick?.[1] === event.clientY) {
-      void invoke('workspace_toggle_maximize').catch(() => {});
+      void invoke('host_toggle_maximize').catch(() => {});
     }
     doubleClick = undefined;
   }, true);

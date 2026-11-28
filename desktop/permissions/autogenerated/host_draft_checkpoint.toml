@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-host-draft-checkpoint"
+description = "Enables the host_draft_checkpoint command without any pre-configured scope."
+commands.allow = ["host_draft_checkpoint"]
+
+[[permission]]
+identifier = "deny-host-draft-checkpoint"
+description = "Denies the host_draft_checkpoint command without any pre-configured scope."
+commands.deny = ["host_draft_checkpoint"]

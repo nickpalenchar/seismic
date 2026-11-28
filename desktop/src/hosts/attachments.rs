@@ -1,4 +1,4 @@
-// Workspace capture runs off the UI thread. Ask the visible document before hiding it,
+// Host capture runs off the UI thread. Ask the visible document before hiding it,
 // then recheck with input hidden so an upload begun in between also gets a decision.
 use std::{sync::mpsc, thread, time::Duration};
 use tauri::{AppHandle, Webview};

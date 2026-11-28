@@ -38,8 +38,8 @@ import { OpenPerformance, PerformanceDialog } from './performance';
 import { FeedbackLog } from './feedbackLog';
 import { LOG_KEYS, readLogQuery } from '../core/feedback-log';
 import { Setup } from './views/setup';
-import { WorkspacesPage } from './desks/page';
-import { inApp, WORKSPACES_PATH } from './desks/shell';
+import { HostsPage } from './hosts/page';
+import { inApp, HOSTS_PATH } from './hosts/shell';
 import { phoneView } from './phoneEnvironment';
 import { PhoneNext } from './phoneNext';
 import { KoordinatorSheet } from './koordinator';
@@ -122,7 +122,7 @@ export function App() {
     return () => clearTimeout(h);
   }, []);
   
-  if (!phone && inApp() && location.pathname === WORKSPACES_PATH) return <WorkspacesPage key={location.search} />;
+  if (!phone && inApp() && location.pathname === HOSTS_PATH) return <HostsPage key={location.search} />;
   if (!projects) return <Splash offline={failed} />;
   
   const { project: wanted, page } = readAddress();

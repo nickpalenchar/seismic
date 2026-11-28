@@ -1,10 +1,10 @@
-// The desktop workspace spike (docs/design/desktop-workspaces.md). `run.ts` beside it starts the
-// servers (this machine's Seismic and two remote workspaces, plus a foreign origin), runs this
+// The desktop host spike (docs/design/desktop-hosts.md). `run.ts` beside it starts the
+// servers (this machine's Seismic and two remote hosts, plus a foreign origin), runs this
 // binary and judges what both report. Each run:
 //
 // - opens `main` at this machine's origin, with a capability that grants it `ping_local`;
-// - pairs each workspace over HTTP or HTTPS (`POST /api/pair` with its code), then grants a capability for
-//   that workspace's window and origin alone (`ping_a` or `ping_b`) and opens the window at the
+// - pairs each host over HTTP or HTTPS (`POST /api/pair` with its code), then grants a capability for
+//   that host's window and origin alone (`ping_a` or `ping_b`) and opens the window at the
 //   one-time login link the server answered (`SPIKE_RUN=first`), or at the start page
 //   (`SPIKE_RUN=again`, a relaunch that has to find the device cookie still there);
 // - keeps each window on its origin with the navigation hook, handing new windows off; with
@@ -23,7 +23,7 @@ use std::time::Duration;
 use tauri::{ipc::CapabilityBuilder, webview::NewWindowResponse, AppHandle, Manager, Url, Webview, WebviewUrl, WebviewWindowBuilder};
 
 const HARNESS: &str = "http://127.0.0.1:8900";
-const DESKS: [(&str, &str, &str); 2] = [("desk-a", "http://127.0.0.1:8901", "allow-ping-a"), ("desk-b", "http://127.0.0.1:8902", "allow-ping-b")];
+const HOSTS: [(&str, &str, &str); 2] = [("host-a", "http://127.0.0.1:8901", "allow-ping-a"), ("host-b", "http://127.0.0.1:8902", "allow-ping-b")];
 
 fn env(name: &str) -> String {
   std::env::var(name).unwrap_or_default()
@@ -102,7 +102,7 @@ fn open(app: &AppHandle, label: &str, own: &str, url: &str, guard: bool) -> taur
     })?;
   }
   // WKWebView attributes a postMessage call to the frame's document URL, so an opaque-origin
-  // sandboxed frame at the workspace's URL passes as the workspace. `off` removes that handler,
+  // sandboxed frame at the host's URL passes as the host. `off` removes that handler,
   // leaving the fetch IPC, which names its sender by the `Origin` header (`null` for such a frame)
   // but cannot be reached from an https page; `main-frame` keeps it for the window's main frame
   // at the window's own effective origin and drops every other message
@@ -215,7 +215,7 @@ fn main() {
         handle.add_capability(CapabilityBuilder::new("main").window("main").local(false).remote(HARNESS.into()).permission("allow-ping-local"))?;
         open(&handle, "main", HARNESS, &format!("{HARNESS}/local"), true)?;
       }
-      for (label, own, permission) in DESKS {
+      for (label, own, permission) in HOSTS {
         let https_origin;
         let own = if https_cookies {
           https_origin = own.replacen("http:", "https:", 1);
@@ -241,8 +241,8 @@ fn main() {
       }
       #[cfg(target_os = "macos")]
       if !guard && env("SPIKE_POSTMESSAGE") == "main-frame" {
-        // Keep the normal desk windows as positive controls. This window has desk-a's gate
-        // origin but starts at desk-b; its document really is a main frame at another origin.
+        // Keep the normal host windows as positive controls. This window has host-a's gate
+        // origin but starts at host-b; its document really is a main frame at another origin.
         let scheme = if https_cookies { "https" } else { "http" };
         let own = format!("{scheme}://127.0.0.1:8901");
         let url = format!("{scheme}://127.0.0.1:8902/gate-probe");

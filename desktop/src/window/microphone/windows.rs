@@ -1,5 +1,5 @@
 // WebView2 names the origin of the requesting frame. Wry's permission callback drops it and saves
-// Allow in the profile, where it could outlive the workspace.
+// Allow in the profile, where it could outlive the host.
 use std::{
   cell::RefCell,
   sync::atomic::{AtomicBool, Ordering},

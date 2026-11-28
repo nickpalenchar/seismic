@@ -3,8 +3,8 @@
 `wry/` is wry 0.57.3 from crates.io (the version Tauri 2.12.7 uses here), without its examples.
 On macOS, `src/wkwebview/class/wry_web_view_delegate.rs` drops a postMessage IPC call unless it
 comes from the main frame at its document's own effective origin (`main_frame_at_its_origin`).
-WKWebView names such a call by the frame's document URL, so a sandboxed frame at a workspace's URL
-would pass as that workspace. See [Webview engine constraints](../../docs/design/desktop-workspaces.md#webview-engine-constraints) for the platform rationale.
+WKWebView names such a call by the frame's document URL, so a sandboxed frame at a host's URL
+would pass as that host. See [Webview engine constraints](../../docs/design/desktop-hosts.md#webview-engine-constraints) for the platform rationale.
 `Cargo.toml` takes it in place of the crates.io wry (`[patch.crates-io]`).
 
 On Linux, `src/webkitgtk/mod.rs` subscribes to the `ipc` message name only. The shell disables
@@ -17,7 +17,7 @@ On desktop, the page-load handler reports `Started` at the start of a main-docum
 WKWebView's provisional navigation, WebKitGTK's `LoadEvent::Started`, or an allowed WebView2
 `NavigationStarting`. A same-document move (a fragment, `pushState`) starts none: WebView2 raises
 no `NavigationStarting` for it and keeps the navigation ID, while a reload, also of a URL with a
-fragment, is a new navigation (`scripts/check-app-desks.ts` checks both on every platform).
+fragment, is a new navigation (`scripts/check-app-hosts.ts` checks both on every platform).
 The navigation policy still checks subframes where the engine reports them.
 WKWebView and WebView2 match completions to their latest start by navigation identity, so a late
 completion cannot supersede a newer load. The synchronous desktop event context distinguishes
@@ -31,11 +31,11 @@ the licenses, Cargo.toml without its `[[example]]` tables), then reapply these c
 
 ## Verify the desktop bundle
 
-On macOS, build the actual desktop bundle from the repository root and run its workspace check:
+On macOS, build the actual desktop bundle from the repository root and run its host check:
 
 ```sh
-bun scripts/build-desks-check.ts
-bun scripts/check-app-desks.ts desktop/target/debug/bundle/macos/Seismic.app/Contents/MacOS/seismic
+bun scripts/build-hosts-check.ts
+bun scripts/check-app-hosts.ts desktop/target/debug/bundle/macos/Seismic.app/Contents/MacOS/seismic
 ```
 
 The bundle's identifier and Cargo target are the checkout's own, so checks in two checkouts at once
@@ -46,7 +46,7 @@ also one a relaunch starts late, and signals only those, never another launch of
 it launches the program. For a desktop demo, use `bun scripts/desktop-demo.ts` so the server and
 resources are staged and the app identity and home are isolated from the installed release.
 
-The check exercises workspace navigation in the shipping shell. Its IPC probe sends inert
+The check exercises host navigation in the shipping shell. Its IPC probe sends inert
 malformed messages from the main page, a same-origin frame and an opaque
 sandboxed frame. Both frames must report that they sent a message, while Tauri's decoder must see
 only the main page's message. The separate Webview spike compares engines using its own build.

@@ -12,9 +12,9 @@ import { RadioGroup, RadioOption } from '../../components/radio';
 import { ConfirmDialog } from '../../components/dialog';
 import { Spinner } from '../../components/spinner';
 import { cn } from 'cn';
-import { ConnectForm, errorClass } from '../../desks/connect';
-import { DeskIcon, Unread } from '../../desks/page';
-import { currentDesk, deskError, desks, GUIDE, LOCAL, onThisMachine, useDesks, useDesksFailed, usePairing } from '../../desks/shell';
+import { ConnectForm, errorClass } from '../../hosts/connect';
+import { HostIcon, Unread } from '../../hosts/page';
+import { currentHost, hostError, hosts, GUIDE, LOCAL, onThisMachine, useHosts, useHostsFailed, usePairing } from '../../hosts/shell';
 
 const CHOSEN = 'seismic-setup-here';
 /** Whether "On this machine" (or "Set up …") was chosen in this tab: a reload goes on with the setup. */
@@ -35,9 +35,9 @@ const choose = (here: boolean) => {
 export const askAgain = () => choose(false);
 
 export function HowStep({ onHere }: { onHere: () => void }) {
-  const h = t.desks.how;
-  const all = useDesks();
-  const failed = useDesksFailed();
+  const h = t.hosts.how;
+  const all = useHosts();
+  const failed = useHostsFailed();
   const pairing = usePairing();
   const [choice, setChoice] = useState<'here' | 'remote'>('here');
   const [problem, setProblem] = useState('');
@@ -56,7 +56,7 @@ export function HowStep({ onHere }: { onHere: () => void }) {
   };
   const known = all?.list.filter((d) => d.id !== LOCAL) ?? [];
   return (
-    <div className="desk-how grid gap-4">
+    <div className="host-how grid gap-4">
       <header className="flex items-center gap-3.5">
         <Sign size={34} />
         <div>
@@ -89,13 +89,13 @@ export function HowStep({ onHere }: { onHere: () => void }) {
                   <ul className="m-0 grid list-none gap-1.5 p-0">
                     {known.map((d) => (
                       <li key={d.id} className="flex items-center gap-3 rounded-lg border border-border px-3.5 py-2">
-                        <DeskIcon desk={d} />
+                        <HostIcon host={d} />
                         <span className="min-w-0 flex-1">
                           <b className="block [overflow-wrap:anywhere]">{d.name}</b>
                           <span className="block text-xs text-muted-foreground [overflow-wrap:anywhere]">{d.origin}</span>
                         </span>
-                        <Button size="small" disabled={pairing} onClick={() => void desks.open(d.id).catch((e) => setProblem(deskError(e, d.origin ?? '')))}>
-                          {t.desks.page.open}
+                        <Button size="small" disabled={pairing} onClick={() => void hosts.open(d.id).catch((e) => setProblem(hostError(e, d.origin ?? '')))}>
+                          {t.hosts.page.open}
                         </Button>
                       </li>
                     ))}
@@ -103,7 +103,7 @@ export function HowStep({ onHere }: { onHere: () => void }) {
                 </section>
               )}
               <section className="grid gap-3 rounded-lg border border-border p-4">
-                <h3 className="m-0 text-base">{t.desks.connect.title}</h3>
+                <h3 className="m-0 text-base">{t.hosts.connect.title}</h3>
                 <ConnectForm />
               </section>
               <div className="flex">
@@ -130,34 +130,34 @@ export const FirstStart = createContext(false);
 
 /**
  * "Exit setup", on the left of each step's buttons on the first start in the app, while another
- * workspace is on the list: after a confirmation the window switches there, to this machine's from a
+ * host is on the list: after a confirmation the window switches there, to this machine's from a
  * remote one, else to the first remote one. The setup stays where it was and goes on when its
- * workspace is opened again; without it, a machine in setup has no way to another outside a Mac's
- * Workspace menu.
+ * host is opened again; without it, a machine in setup has no way to another outside a Mac's
+ * Host menu.
  */
 export function ExitSetup() {
-  const x = t.desks.exit;
+  const x = t.hosts.exit;
   const first = useContext(FirstStart);
-  const all = useDesks();
+  const all = useHosts();
   const pairing = usePairing();
   const [asking, setAsking] = useState(false);
   const [going, setGoing] = useState(false);
   const [problem, setProblem] = useState('');
-  const shown = currentDesk(all);
+  const shown = currentHost(all);
   const to = shown && (shown.local ? all?.list.find((d) => !d.local) : all?.list.find((d) => d.local));
   if (!first || !shown || !to) return null;
   const exit = () => {
     setGoing(true);
     setProblem('');
     
-    desks.open(to.id).then(
+    hosts.open(to.id).then(
       () => setGoing(false),
-      (e) => (setGoing(false), setProblem(deskError(e, to.origin ?? ''))),
+      (e) => (setGoing(false), setProblem(hostError(e, to.origin ?? ''))),
     );
   };
   return (
     <>
-      <Button size="small" className="desk-exit mr-auto" disabled={pairing} onClick={() => (setProblem(''), setAsking(true))}>
+      <Button size="small" className="host-exit mr-auto" disabled={pairing} onClick={() => (setProblem(''), setAsking(true))}>
         {x.button}
       </Button>
       <ConfirmDialog

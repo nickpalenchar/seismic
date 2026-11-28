@@ -519,7 +519,7 @@ export function beforeReload(fn: () => void): () => void {
 export function reload() {
   for (const fn of reloadListeners) fn();
   
-  delete window.seismicDeskPage;
+  delete window.seismicHostPage;
   location.reload();
 }
 

@@ -3,7 +3,7 @@ use tauri::{AppHandle, Webview};
 
 const MAX_DRAFT_BYTES: usize = 32 * 1024 * 1024;
 
-// Shared by restart sampling and the workspace's departure snapshot. Session storage also contains
+// Shared by restart sampling and the host's departure snapshot. Session storage also contains
 // temporary UI state and pairing setup; only unsent work belongs in a durable copy.
 pub const SESSION_DRAFTS: &str = r#"(entries) => {
   if (entries === undefined) {
@@ -26,18 +26,18 @@ pub const RESTART_HELD: &str = r#"() => window.seismicRestartHeld?.() ||
 pub struct Sample {
   pub next: String,
   pub entries: Vec<(String, String)>,
-  pub workspace: bool,
+  pub host: bool,
 }
 
 /// Sample route, drafts and document markers in one evaluation, even while verification is pending.
 pub fn sample_expression() -> String {
-  format!("[location.href, ({SESSION_DRAFTS})(), ({})()]", super::WORKSPACE_DOCUMENT)
+  format!("[location.href, ({SESSION_DRAFTS})(), ({})()]", super::HOST_DOCUMENT)
 }
 
 pub fn parse_sample(value: &str, origin: &str) -> Option<Sample> {
-  let (url, entries, workspace): (String, Vec<(String, String)>, bool) = serde_json::from_str(value).ok()?;
+  let (url, entries, host): (String, Vec<(String, String)>, bool) = serde_json::from_str(value).ok()?;
   let url = tauri::Url::parse(&url).ok()?;
-  (url.origin().ascii_serialization() == origin).then(|| Sample { next: crate::next_of(&url), entries, workspace })
+  (url.origin().ascii_serialization() == origin).then(|| Sample { next: crate::next_of(&url), entries, host })
 }
 
 pub fn sample(webview: &Webview, origin: &str, timeout: std::time::Duration) -> Option<Sample> {
@@ -62,21 +62,21 @@ fn sample_with_guard(webview: &Webview, origin: &str, timeout: std::time::Durati
 }
 
 #[tauri::command]
-pub fn workspace_draft_checkpoint(app: AppHandle, webview: Webview, activation: f64, url: String, entries: Option<Vec<(String, String)>>, received: bool, workspace: bool) {
-  receive(&crate::desks::shell(&app), webview.label(), activation, &url, entries, received, workspace);
+pub fn host_draft_checkpoint(app: AppHandle, webview: Webview, activation: f64, url: String, entries: Option<Vec<(String, String)>>, received: bool, host: bool) {
+  receive(&crate::hosts::shell(&app), webview.label(), activation, &url, entries, received, host);
 }
 
 #[tauri::command]
-pub fn workspace_restore_drafts(app: AppHandle, webview: Webview, activation: f64, settle: Option<bool>) -> Result<Option<crate::desks::DraftOffer>, &'static str> {
-  let shell = crate::desks::shell(&app);
+pub fn host_restore_drafts(app: AppHandle, webview: Webview, activation: f64, settle: Option<bool>) -> Result<Option<crate::hosts::DraftOffer>, &'static str> {
+  let shell = crate::hosts::shell(&app);
   if settle == Some(true) {
-    crate::desks::settle_departure(&shell, webview.label(), activation);
+    crate::hosts::settle_departure(&shell, webview.label(), activation);
     return Ok(None);
   }
-  crate::desks::restore_departure(&shell, webview.label(), activation)
+  crate::hosts::restore_departure(&shell, webview.label(), activation)
 }
 
-fn receive(shell: &crate::desks::Shell, label: &str, activation: f64, url: &str, entries: Option<Vec<(String, String)>>, received: bool, workspace: bool) {
+fn receive(shell: &crate::hosts::Shell, label: &str, activation: f64, url: &str, entries: Option<Vec<(String, String)>>, received: bool, host: bool) {
   if !activation.is_finite() || activation <= 0.0 {
     return;
   }
@@ -85,7 +85,7 @@ fn receive(shell: &crate::desks::Shell, label: &str, activation: f64, url: &str,
     entries.retain(|(key, _)| prefixes.iter().any(|prefix| key.starts_with(prefix)));
     (entries.iter().map(|(k, v)| k.len() + v.len()).sum::<usize>() <= MAX_DRAFT_BYTES).then_some(entries)
   });
-  crate::desks::departure(shell, label, activation, url, entries, received, workspace);
+  crate::hosts::departure(shell, label, activation, url, entries, received, host);
 }
 
 #[cfg(target_os = "linux")]
@@ -97,7 +97,7 @@ pub fn install(window: &tauri::Webview, token: String) -> tauri::Result<()> {
   // window's own top document a secret for this one-way channel. Generic IPC stays disabled.
   let label = window.label().to_string();
   let expected = format!("[\"{token}\",");
-  let shell = std::sync::Arc::downgrade(&crate::desks::shell(window.app_handle()));
+  let shell = std::sync::Arc::downgrade(&crate::hosts::shell(window.app_handle()));
   window.with_webview(move |webview| {
     let Some(manager) = webview.inner().user_content_manager() else { return };
     manager.connect_script_message_received(Some("seismicDrafts"), move |_, message| {
@@ -106,9 +106,9 @@ pub fn install(window: &tauri::Webview, token: String) -> tauri::Result<()> {
       if !message.starts_with(&expected) || message.len() > MAX_DRAFT_BYTES * 2 {
         return;
       }
-      let Ok((_, activation, url, entries, received, workspace)) = serde_json::from_str::<(String, f64, String, Option<Vec<(String, String)>>, bool, bool)>(&message) else { return };
+      let Ok((_, activation, url, entries, received, host)) = serde_json::from_str::<(String, f64, String, Option<Vec<(String, String)>>, bool, bool)>(&message) else { return };
       if let Some(shell) = shell.upgrade() {
-        receive(&shell, &label, activation, &url, entries, received, workspace);
+        receive(&shell, &label, activation, &url, entries, received, host);
       }
     });
     manager.register_script_message_handler("seismicDrafts");
@@ -130,21 +130,21 @@ pub fn script(origin: &str, restore: Option<&Placed>, message_key: &str) -> Stri
       const bridge = usesTauri ? window.ipc : window.webkit?.messageHandlers?.seismicDrafts;
       const post = bridge?.postMessage?.bind(bridge);
       const stringify = JSON.stringify.bind(JSON);
-      const command = 'workspace_draft_checkpoint';
+      const command = 'host_draft_checkpoint';
       const received = 'seismic-desktop-restored';
       let activation;
       let reloading = false;
       function send(entries, received = false) {{
         const url = location.href;
-        let workspace = false;
-        if (entries !== null) try {{ workspace = ({workspace_document})(); }} catch {{}}
-        const payload = {{ activation, url, entries, received, workspace }};
+        let host = false;
+        if (entries !== null) try {{ host = ({host_document})(); }} catch {{}}
+        const payload = {{ activation, url, entries, received, host }};
         // Hand the data to the native message queue before the document goes away.
         if (usesTauri) {{
           const callback = api.transformCallback(() => {{}}, true);
           post?.(stringify({{ cmd: command, callback, error: callback, payload, __TAURI_INVOKE_KEY__: messageKey }}));
         }} else {{
-          post?.(stringify([messageKey, activation, url, entries, received, workspace]));
+          post?.(stringify([messageKey, activation, url, entries, received, host]));
         }}
       }}
       function begin() {{
@@ -171,7 +171,7 @@ pub fn script(origin: &str, restore: Option<&Placed>, message_key: &str) -> Stri
           let timeout;
           try {{
             const offer = await Promise.race([
-              api.invoke('workspace_restore_drafts', {{ activation: active }}),
+              api.invoke('host_restore_drafts', {{ activation: active }}),
               new Promise((resolve) => {{ timeout = setTimeout(resolve, deadline - performance.now()); }}),
             ]);
             if (!offer || active !== activation) return;
@@ -201,7 +201,7 @@ pub fn script(origin: &str, restore: Option<&Placed>, message_key: &str) -> Stri
           }} finally {{ clearTimeout(timeout); }}
         }}
         // The editors start without the copy. One that comes later fills only what this document lacks.
-        if (active === activation) api.invoke('workspace_restore_drafts', {{ activation: active, settle: true }}).catch(() => {{}});
+        if (active === activation) api.invoke('host_restore_drafts', {{ activation: active, settle: true }}).catch(() => {{}});
       }}
       let entries = {};
       if (oldCheckpoint) try {{
@@ -246,6 +246,6 @@ pub fn script(origin: &str, restore: Option<&Placed>, message_key: &str) -> Stri
     serde_json::json!(message_key),
     !cfg!(target_os = "linux"),
     serde_json::json!(drafts),
-    workspace_document = super::WORKSPACE_DOCUMENT,
+    host_document = super::HOST_DOCUMENT,
   )
 }

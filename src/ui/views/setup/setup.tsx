@@ -26,7 +26,7 @@ import { Badge } from '../../components/badge';
 import { Spinner } from '../../components/spinner';
 import { SeismicAgentStep } from './seismicAgent';
 import { askAgain, ExitSetup, FirstStart, HowStep, setUpHereChosen } from './how';
-import { inApp, onThisMachine, useDesks } from '../../desks/shell';
+import { inApp, onThisMachine, useHosts } from '../../hosts/shell';
 import { Callout, CalloutDescription, type CalloutKind, CalloutTitle } from '../../components/callout';
 import { Check, CircleCheck, Info, TriangleAlert } from 'lucide-react';
 import { Input } from '../../components/input';
@@ -338,7 +338,7 @@ export function Setup({ first, onClose, wizard, notice }: { first?: boolean; onC
   
   const [asking, setAsking] = useState(() => !!first && inApp() && !setUpHereChosen());
   
-  const here = onThisMachine(useDesks());
+  const here = onThisMachine(useHosts());
   useEffect(() => {
     if (!reopened) return;
     let revision = 0;

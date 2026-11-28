@@ -1,4 +1,4 @@
-// A remote workspace's device cookie belongs to the webview. Ask its server through that page,
+// A remote host's device cookie belongs to the webview. Ask its server through that page,
 // and also read the page's own holds, which can be newer than the server's WebSocket state.
 
 use std::{
@@ -11,13 +11,13 @@ use std::{
 use tauri::{AppHandle, Webview};
 
 use crate::{
-  desks,
+  hosts,
   window::{drafts::{self, RESTART_HELD}, Own},
 };
 
 fn page(app: &AppHandle) -> Option<(Webview, Own)> {
-  let webview = desks::active_view(app)?;
-  let (_, own) = desks::shell(app).desk_of(webview.label())?;
+  let webview = hosts::active_view(app)?;
+  let (_, own) = hosts::shell(app).host_of(webview.label())?;
   own.at(&webview.url().ok()?).then_some((webview, own))
 }
 
@@ -125,12 +125,12 @@ fn probe_page(app: &AppHandle, w: Webview, own: Own, snapshot: bool, hand_over: 
 
 /// Recheck remote activity after the local server has answered. Then close the
 /// gap between checking the page and exiting by holding input through the commit.
-pub fn hold_for_rebuild(app: &AppHandle) -> Option<(Drafts, Option<desks::CaptureHold>)> {
+pub fn hold_for_rebuild(app: &AppHandle) -> Option<(Drafts, Option<hosts::CaptureHold>)> {
   let Some((w, own)) = page(app) else { return Some((HashMap::new(), None)) };
   if !matches!(own, Own::Local(_)) {
     probe_page(app, w.clone(), own.clone(), false, false)?;
   }
-  let hold = desks::CaptureHold::acquire(app, w.label().to_string()).ok()?;
+  let hold = hosts::CaptureHold::acquire(app, w.label().to_string()).ok()?;
   let sample = drafts::sample_for_rebuild(&w, &own.origin()?)?;
   (page(app).as_ref() == Some(&(w.clone(), own))).then(|| {
     (HashMap::from([(w.label().to_string(), sample)]), Some(hold))

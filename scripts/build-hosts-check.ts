@@ -3,8 +3,8 @@ import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { cargoPath } from './common';
 
-if (process.platform !== 'darwin') throw new Error('build-desks-check builds a macOS app bundle');
-if (process.argv.length > 2) throw new Error('usage: bun scripts/build-desks-check.ts');
+if (process.platform !== 'darwin') throw new Error('build-hosts-check builds a macOS app bundle');
+if (process.argv.length > 2) throw new Error('usage: bun scripts/build-hosts-check.ts');
 const root = resolve(import.meta.dir, '..');
 
 /**
@@ -12,7 +12,7 @@ const root = resolve(import.meta.dir, '..');
  * by it, so checks in two checkouts at once would otherwise hand their starts to each other's app.
  */
 function identifier() {
-  return `im.seismic.desks-check.${createHash('sha256').update(root).digest('hex').slice(0, 12)}`;
+  return `im.seismic.hosts-check.${createHash('sha256').update(root).digest('hex').slice(0, 12)}`;
 }
 
 /**

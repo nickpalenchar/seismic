@@ -21,7 +21,7 @@
 //   is in app-build.log in the home) is tried again for the next change of app/.
 // - SEISMIC_UPDATE_EVERY=<seconds> asks that often instead (scripts/check-update.ts).
 
-mod workspaces;
+mod hosts;
 
 use std::{
   fs, io,
@@ -38,7 +38,7 @@ use tauri_plugin_dialog::{DialogExt, MessageDialogKind};
 use tauri_plugin_updater::{Update, UpdaterExt};
 
 use crate::window::placed::{self, Placed};
-use crate::{desks::{local_view, rebuild_revision, RebuildRevision}, no_window, post, Seismic};
+use crate::{hosts::{local_view, rebuild_revision, RebuildRevision}, no_window, post, Seismic};
 use uuid::Uuid;
 
 /// The exit code with which the server asks the shell to install the update (src/server/selfUpdate.ts).
@@ -213,7 +213,7 @@ fn report(app: &AppHandle, seismic: &Seismic, updates: &Updates) {
   };
   // The local server can defer for its own activity. Check the remote pages before asking it
   // to stop, and again once it has stopped, since workers may take time to finish.
-  if body["rebuilt"] != true || (retry_snapshot_ready(app, updates) && workspaces::ready(app, false).is_some()) {
+  if body["rebuilt"] != true || (retry_snapshot_ready(app, updates) && hosts::ready(app, false).is_some()) {
     post(port, "/api/app-update", &body);
   }
 }
@@ -225,7 +225,7 @@ fn report(app: &AppHandle, seismic: &Seismic, updates: &Updates) {
 fn start_again(app: &AppHandle, port: u16) -> io::Result<()> {
   let ask = |kept: &str| post(port, "/api/app-rebuilt", &json!({ "kept": kept }));
   let now = |a: &Option<serde_json::Value>| a.as_ref().is_some_and(|a| a["now"] == true);
-  if !now(&ask("")) || RebuildWindow::current(app).is_none() || workspaces::ready(app, false).is_none() {
+  if !now(&ask("")) || RebuildWindow::current(app).is_none() || hosts::ready(app, false).is_none() {
     return Ok(());
   }
   let token = format!("{}", crate::now_ms());
@@ -254,11 +254,11 @@ fn start_again(app: &AppHandle, port: u16) -> io::Result<()> {
       if rebuild_revision(app) != Some(revision) {
         return Ok(None);
       }
-      let Some((drafts, hold)) = workspaces::hold_for_rebuild(app) else { return Ok(None) };
-      let Some(latest) = crate::desks::placed(app, revision.draft_generation, drafts)? else { return Ok(None) };
+      let Some((drafts, hold)) = hosts::hold_for_rebuild(app) else { return Ok(None) };
+      let Some(latest) = crate::hosts::placed(app, revision.draft_generation, drafts)? else { return Ok(None) };
       Ok(Some((latest, hold)))
     },
-    |commit| tauri::async_runtime::block_on(crate::desks::on_ui(app.clone(), move |app| Ok(commit(app)))).map_err(io::Error::other),
+    |commit| tauri::async_runtime::block_on(crate::hosts::on_ui(app.clone(), move |app| Ok(commit(app)))).map_err(io::Error::other),
     move |app| {
       let seismic = app.state::<Arc<Seismic>>();
       if seismic.stopping.load(Ordering::SeqCst)
@@ -308,9 +308,9 @@ impl RebuildWindow {
 
 type RebuildCommit<T> = Box<dyn FnOnce(&T) -> bool + Send>;
 
-fn same_workspace_snapshot(before: &[Placed], after: &[Placed]) -> bool {
+fn same_host_snapshot(before: &[Placed], after: &[Placed]) -> bool {
   let (Some(before), Some(after)) = (placed::primary(before), placed::primary(after)) else { return false };
-  before.desk == after.desk && before.origin == after.origin && before.next == after.next
+  before.host == after.host && before.origin == after.origin && before.next == after.next
     && before.draft_checkpoint == after.draft_checkpoint
     && same_drafts(&before.drafts, &after.drafts)
 }
@@ -354,11 +354,11 @@ fn rebuild_after_handover<T, H: Send + 'static>(
     return Ok(());
   }
   let Some((latest, hold)) = verify(revision)? else { return Ok(()) };
-  if !same_workspace_snapshot(&windows, &latest) {
+  if !same_host_snapshot(&windows, &latest) {
     return Ok(());
   }
   // A close on macOS hides the window. Both states permit a rebuild, but each needs
-  // different startup activation. Check the workspace and presentation on the event
+  // different startup activation. Check the host and presentation on the event
   // thread after disk publication and the server request. Only relaunch uses the ticket.
   let ticket = snapshot.ticket();
   if on_ui(Box::new(move |ui| {
@@ -374,16 +374,16 @@ fn rebuild_after_handover<T, H: Send + 'static>(
 }
 
 fn capture_relaunch(app: &AppHandle, hand_over: bool) -> io::Result<Option<Vec<Placed>>> {
-  capture_at(app, hand_over, crate::desks::draft_generation(app))
+  capture_at(app, hand_over, crate::hosts::draft_generation(app))
 }
 
 fn capture_at(app: &AppHandle, hand_over: bool, generation: u64) -> io::Result<Option<Vec<Placed>>> {
-  let Some(drafts) = workspaces::probe(app, true, hand_over) else {
+  let Some(drafts) = hosts::probe(app, true, hand_over) else {
     return Ok(None);
   };
   #[cfg(debug_assertions)]
   if hand_over { pause_check_placement(); }
-  crate::desks::placed(app, generation, drafts)
+  crate::hosts::placed(app, generation, drafts)
 }
 
 fn retry_snapshot_ready(app: &AppHandle, updates: &Updates) -> bool {
@@ -422,7 +422,7 @@ fn pause_check_updating(home: &Path) {
 fn stage_placements(home: &Path, mut windows: Vec<Placed>, installer: bool, local_page: Option<&str>) -> io::Result<(placed::Staged, Vec<Placed>)> {
   // After an installer returns the local window shows the updater. Keep its previous route,
   // alongside the geometry, open windows and drafts captured after the dialog closes.
-  if let (Some(next), Some(local)) = (local_page, windows.iter_mut().find(|p| p.desk == crate::desks::LOCAL)) {
+  if let (Some(next), Some(local)) = (local_page, windows.iter_mut().find(|p| p.host == crate::hosts::LOCAL)) {
     local.next = next.to_string();
   }
   let snapshot = placed::stage(home, &windows, installer)?;
@@ -448,7 +448,7 @@ fn snapshot_notice(app: &AppHandle, error: &io::Error, outcome: &str) {
   eprintln!("seismic: cannot save the windows for restart: {error}");
   app
     .dialog()
-    .message(format!("Seismic could not save its workspace for the update: {error}\n\n{outcome}"))
+    .message(format!("Seismic could not save its host for the update: {error}\n\n{outcome}"))
     .title("Seismic")
     .kind(MessageDialogKind::Error)
     .show(|_| {});
@@ -463,7 +463,7 @@ fn defer_snapshot(app: &AppHandle, updates: &Updates, error: &io::Error, outcome
 }
 
 fn resume_server(app: &AppHandle, updates: &Updates, error: &io::Error) -> Installed {
-  defer_snapshot(app, updates, error, "Seismic will restart the local server and keep your workspace open.");
+  defer_snapshot(app, updates, error, "Seismic will restart the local server and keep your host open.");
   Installed::ResumeServer
 }
 
@@ -523,7 +523,7 @@ pub fn install(app: &AppHandle, seismic: &Seismic, updates: &Updates) -> Install
     } else {
       updates.installed(release);
     }
-    let local_page = windows.iter().find(|p| p.desk == crate::desks::LOCAL).map(|p| p.next.as_str());
+    let local_page = windows.iter().find(|p| p.host == crate::hosts::LOCAL).map(|p| p.next.as_str());
     match cleanup.and_then(|()| wait_for_placements(app, seismic, false, local_page)) {
       Ok(Some(prepared)) => prepared,
       Ok(None) => return Installed::Restarting,
@@ -539,7 +539,7 @@ pub fn install(app: &AppHandle, seismic: &Seismic, updates: &Updates) -> Install
     return Installed::Restarting;
   }
   if let Err(error) = snapshot.publish(&home) {
-    seismic.remember_page(windows.iter().find(|p| p.desk == crate::desks::LOCAL).map(|p| p.next.clone()));
+    seismic.remember_page(windows.iter().find(|p| p.host == crate::hosts::LOCAL).map(|p| p.next.clone()));
     return resume_server(app, updates, &error);
   }
   crate::relaunch(app, seismic, &windows, None);
@@ -549,7 +549,7 @@ pub fn install(app: &AppHandle, seismic: &Seismic, updates: &Updates) -> Install
 #[cfg(test)]
 mod tests {
   use super::*;
-  use crate::desks::LOCAL;
+  use crate::hosts::LOCAL;
   use std::cell::Cell;
 
   #[test]
@@ -557,12 +557,12 @@ mod tests {
     let home = std::env::temp_dir().join(format!("seismic-installer-error-{}", uuid::Uuid::new_v4()));
     fs::create_dir_all(&home).unwrap();
     let local = Placed {
-      desk: LOCAL.into(),
+      host: LOCAL.into(),
       next: "/p/local".into(),
       ..Default::default()
     };
     let remote = |id: &str, draft: &str| Placed {
-      desk: id.to_string(),
+      host: id.to_string(),
       origin: Some(format!("https://{id}")),
       next: "/p/remote".into(),
       drafts: vec![("seismic-drafts-note".into(), draft.into())],
@@ -617,7 +617,7 @@ mod tests {
     fs::create_dir_all(&home).unwrap();
     let (minimized, visible, focused) = before;
     let windows = vec![Placed {
-      desk: LOCAL.into(), next: "/p/local".into(), minimized, visible, focused,
+      host: LOCAL.into(), next: "/p/local".into(), minimized, visible, focused,
       drafts: vec![
         ("seismic-drafts-note".into(), "unsent".into()),
         ("seismic-kept-local".into(), r#"{"at":1,"drafts":[["composer","unsent"]]}"#.into()),
@@ -688,7 +688,7 @@ mod tests {
   }
 
   #[test]
-  fn rebuild_rechecks_the_workspace_and_server_before_relaunching() {
+  fn rebuild_rechecks_the_host_and_server_before_relaunching() {
     let switched = RebuildRevision { draft_generation: 4, selection_turn: 5 };
     let superseded = RebuildRevision { selection_turn: 5, ..CAPTURED };
     let drafts_changed = RebuildRevision { draft_generation: 4, ..CAPTURED };

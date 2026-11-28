@@ -11,7 +11,7 @@ const args = process.argv.slice(2);
 const keep = args.includes('--keep');
 const programArg = args.find((a) => !a.startsWith('--'));
 if (!programArg) {
-  console.error("usage: bun scripts/check-app-desks.ts <the app's program> [--ipv6] [--legacy-mic] [--debug-failures] [--minimized-takeover] [--same-port-takeover] [--quit-during-takeover] [--keep]");
+  console.error("usage: bun scripts/check-app-hosts.ts <the app's program> [--ipv6] [--legacy-mic] [--debug-failures] [--minimized-takeover] [--same-port-takeover] [--quit-during-takeover] [--keep]");
   process.exit(2);
 }
 const program = resolve(programArg);
@@ -31,15 +31,15 @@ if (quitDuringTakeover && (process.platform !== 'darwin' || samePortTakeover)) {
 const forceLegacyMic = args.includes('--legacy-mic');
 const legacyMic = process.platform === 'darwin' && (forceLegacyMic || Number(release().split('.')[0]) <= 20);
 
-const { dir, prepare } = createScratch('desks', 'seismic-desks-check-', keep);
+const { dir, prepare } = createScratch('hosts', 'seismic-hosts-check-', keep);
 const [home, remoteHome] = [join(dir, 'home'), join(dir, 'remote-home')];
 const launcherDir = join(dir, 'launcher');
 prepare(() => {
   const repo = join(dir, 'lab');
   initScratchRepo(repo);
-  for (const workspaceHome of [home, remoteHome]) {
-    mkdirSync(workspaceHome);
-    writeFileSync(join(workspaceHome, 'projects.json'), JSON.stringify([{ name: 'Lab', repos: [{ path: repo }] }]));
+  for (const hostHome of [home, remoteHome]) {
+    mkdirSync(hostHome);
+    writeFileSync(join(hostHome, 'projects.json'), JSON.stringify([{ name: 'Lab', repos: [{ path: repo }] }]));
   }
   symlinkSync(dirname(process.execPath), launcherDir, 'junction');
 });
@@ -201,7 +201,7 @@ const startProxy = (port = proxyPort) => {
       if (url.pathname === '/__seismic-check-ipc') return new Response(IPC_FRAME, { headers: { 'content-type': 'text/html' } });
       if (req.method === 'POST' && url.pathname.endsWith('/images') && imageUpload) return imageUpload();
       if (url.pathname === previewPath) {
-        return new Response(`<h1>Release notes</h1><p>Review the workspace update.</p>
+        return new Response(`<h1>Release notes</h1><p>Review the host update.</p>
           <script>parent.postMessage(document.querySelector('h1').textContent, '*')</script>`, {
           headers: { 'content-type': 'text/html' },
         });
@@ -214,8 +214,8 @@ const startProxy = (port = proxyPort) => {
         await held.wait();
       }
       if (url.pathname === '/__seismic-check-download') {
-        return new Response('Workspace export', {
-          headers: { 'content-type': 'text/plain', 'content-disposition': 'attachment; filename="workspace-export.txt"' },
+        return new Response('Host export', {
+          headers: { 'content-type': 'text/plain', 'content-disposition': 'attachment; filename="host-export.txt"' },
         });
       }
       if (url.pathname + url.search === dropDocumentAt && req.headers.get('accept')?.includes('text/html')) {
@@ -230,7 +230,7 @@ const startProxy = (port = proxyPort) => {
         await held();
       }
       if (url.pathname === '/__seismic-check-browser-redirect') {
-        return Response.redirect('https://example.invalid/workspace-export', 302);
+        return Response.redirect('https://example.invalid/host-export', 302);
       }
       const placeheld = placeholder && url.pathname !== '/pair' && (!placeholder.path || [placeholder.path, '/maintenance'].includes(url.pathname));
       if (placeholder && placeheld && req.headers.get('accept')?.includes('text/html')) {
@@ -380,22 +380,22 @@ if (location.origin === ${JSON.stringify(REMOTE)}) {
     ...(window.seismicSnapshotSession?.() ?? Object.entries(sessionStorage)),
     ...(window.seismicDraftOverflow ?? []),
   ]);
-  const out = { ...identity, kind: 'remote', href: location.href, mounted: !!document.getElementById('root')?.firstElementChild, responseStatus: performance.getEntriesByType('navigation')[0]?.responseStatus, handedOver: window.seismicApp?.handedOver, previousSession: entries.get('check-workspace-session') ?? null, previousDraft: entries.get('seismic-drafts-check') ?? null, previousWish: entries.get('seismic-wish-check') ?? null, previousConfig: entries.get('seismic-config-draft-check') ?? null };
+  const out = { ...identity, kind: 'remote', href: location.href, mounted: !!document.getElementById('root')?.firstElementChild, responseStatus: performance.getEntriesByType('navigation')[0]?.responseStatus, handedOver: window.seismicApp?.handedOver, previousSession: entries.get('check-host-session') ?? null, previousDraft: entries.get('seismic-drafts-check') ?? null, previousWish: entries.get('seismic-wish-check') ?? null, previousConfig: entries.get('seismic-config-draft-check') ?? null };
   out.previousOverflowDraft = JSON.parse(entries.get('seismic-drafts-quota-check') ?? '{}')['card:q']?.text;
   out.previousOverflowConfig = JSON.parse(entries.get('seismic-config-draft-project:quota-check') ?? '{}').name;
   out.restoredInMemory = sessionStorage.getItem('seismic-drafts-quota-check') === null && out.previousOverflowDraft !== undefined;
   // Inspect the recovered drafts while storage is still full. Remove the fixture
   // filler before attempting any writes for the next step.
   for (const key of Object.keys(sessionStorage)) if (key.startsWith('quota-')) sessionStorage.removeItem(key);
-  sessionStorage.setItem('check-workspace-session', 'kept');
+  sessionStorage.setItem('check-host-session', 'kept');
   sessionStorage.setItem('seismic-wish-check', 'Unsent issue for Lab');
   sessionStorage.setItem('seismic-config-draft-check', 'Unapplied settings for Lab');
   if ((await (await fetch(new URL('seed-draft', base))).json()).seed) sessionStorage.setItem('seismic-drafts-check', 'Unsent note for Lab');
   else sessionStorage.removeItem('seismic-drafts-check');
-  out.desks = await outcome(invoke('desks'));
-  out.add = await outcome(invoke('add_desk', { address: 'https://elsewhere.example', code: '123456' }));
-  out.rename = await outcome(invoke('rename_desk', { id: 'local', name: 'Taken over' }));
-  out.remove = await outcome(invoke('remove_desk', { id: 'local' }));
+  out.hosts = await outcome(invoke('hosts'));
+  out.add = await outcome(invoke('add_host', { address: 'https://elsewhere.example', code: '123456' }));
+  out.rename = await outcome(invoke('rename_host', { id: 'local', name: 'Taken over' }));
+  out.remove = await outcome(invoke('remove_host', { id: 'local' }));
   out.projects = (await fetch('/api/projects')).status;
   out.genericWindowControl = await outcome(invoke('plugin:window|internal_toggle_maximize'));
   out.genericDrag = await outcome(invoke('plugin:window|start_dragging'));
@@ -440,15 +440,15 @@ if (location.origin === ${JSON.stringify(REMOTE)}) {
       await post('result', {
         ...identity, kind: 'status', title: document.getElementById('title').textContent,
         documentTitle: document.title, why: document.getElementById('why').textContent,
-        help: help?.textContent, helpHref: help?.href, desks: await outcome(invoke('desks')),
+        help: help?.textContent, helpHref: help?.href, hosts: await outcome(invoke('hosts')),
       });
     }
     addEventListener('pageshow', (event) => { if (event.persisted) void checkStatus(); });
     await checkStatus();
   }
 } else if (location.protocol === 'http:' && location.hostname === '127.0.0.1') {
-  if (location.port === ${JSON.stringify(String(oldPort))} && location.pathname !== '/workspaces') history.replaceState(null, '', '/?takeover-check=kept');
-  addEventListener('seismic-desks', async () => post('result', { kind: 'desksChanged', ...(await outcome(invoke('desks'))) }));
+  if (location.port === ${JSON.stringify(String(oldPort))} && location.pathname !== '/hosts') history.replaceState(null, '', '/?takeover-check=kept');
+  addEventListener('seismic-hosts', async () => post('result', { kind: 'hostsChanged', ...(await outcome(invoke('hosts'))) }));
   await post('result', { ...identity, kind: 'local', href: location.href, minimized: window.seismicCheckMinimized });
   startCommands('local');
 }
@@ -540,17 +540,17 @@ const holdLocalScreenshot = async (image: string) => {
     (await run('check_eval', { js: "typeof window.releaseScreenshot === 'function'" })).value === true);
 };
 const releaseLocalScreenshot = () => run('check_eval', { js: 'window.releaseScreenshot(); delete window.releaseScreenshot' });
-const expectConnectionProgress = () => until(`connection progress on the visible workspace while connecting to ${REMOTE}`, 5000, async () => {
+const expectConnectionProgress = () => until(`connection progress on the visible host while connecting to ${REMOTE}`, 5000, async () => {
   const result = await run('check_eval', {
     js: "[document.visibilityState, document.querySelector('[role=dialog] [role=status]')?.textContent.trim()]",
   });
-  expect(result.ok, `could not read the workspace connection status: ${result.error ?? 'no error returned'}`);
+  expect(result.ok, `could not read the host connection status: ${result.error ?? 'no error returned'}`);
   const state = result.value as [string, string | null] | undefined;
-  expectEqual('workspace document visibility', state?.[0], 'visible');
-  expectEqual('workspace connection status text', state?.[1], 'Connecting to workspace…');
+  expectEqual('host document visibility', state?.[0], 'visible');
+  expectEqual('host connection status text', state?.[1], 'Connecting to host…');
   return true;
 });
-const pairAfterUpload = async (cmd: 'add_desk' | 'pair_desk', args: Record<string, string>) => {
+const pairAfterUpload = async (cmd: 'add_host' | 'pair_host', args: Record<string, string>) => {
   const attempts = pairRequests;
   await holdLocalScreenshot(cmd + '-shot');
   const probe = Promise.withResolvers<void>();
@@ -579,7 +579,7 @@ const pairAfterUpload = async (cmd: 'add_desk' | 'pair_desk', args: Record<strin
   }
 };
 
-const healthFailsOnce = async (cmd: 'add_desk' | 'pair_desk', args: Record<string, string>) => {
+const healthFailsOnce = async (cmd: 'add_host' | 'pair_host', args: Record<string, string>) => {
   const [attempts, previous] = [pairRequests, rejectedHealthChecks];
   rejectHealth = true;
   try {
@@ -590,19 +590,19 @@ const healthFailsOnce = async (cmd: 'add_desk' | 'pair_desk', args: Record<strin
     rejectHealth = false;
   }
 };
-type Desks = { current: string | null; problem: string | null; list: { id: string; name: string; origin: string | null; local: boolean; open: boolean }[] };
+type Hosts = { current: string | null; problem: string | null; list: { id: string; name: string; origin: string | null; local: boolean; open: boolean }[] };
 const expectStatusCopy = (report: (typeof reports)[number]) => {
-  const desks = (report.desks as { value?: Desks }).value;
-  const workspace = desks?.list.find((desk) => desk.id === desks.current);
-  if (!workspace?.origin) throw new Error(`Status has no remote workspace: ${JSON.stringify(report)}`);
+  const hosts = (report.hosts as { value?: Hosts }).value;
+  const host = hosts?.list.find((host) => host.id === hosts.current);
+  if (!host?.origin) throw new Error(`Status has no remote host: ${JSON.stringify(report)}`);
   const strings = t.desktopPages.status;
-  const title = strings.unresponsive(workspace.name);
-  const problem = desks?.problem;
+  const title = strings.unresponsive(host.name);
+  const problem = hosts?.problem;
   const reason = problem === 'unreachable' || problem === 'notSeismic' || problem === 'notLoaded'
     ? strings[problem] : strings.check;
   expectEqual('recovery heading', report.title, title);
   expectEqual('recovery document title', report.documentTitle, title);
-  expectEqual('recovery reason', report.why, reason(workspace.origin));
+  expectEqual('recovery reason', report.why, reason(host.origin));
   expectEqual('recovery help text', report.help, strings.help);
   expectEqual('recovery help URL', report.helpHref, 'https://seismic.im/docs/install/');
 };
@@ -615,14 +615,14 @@ const report = async (kind: string, after = 0, timeout = 60_000) => {
   if (kind === 'status') expectStatusCopy(result);
   return result;
 };
-const desks = async () => {
-  const result = await run('desks');
-  expect(result.ok && result.value, `desks command failed: ${result.error ?? 'missing workspace state'}`);
-  return result.value as Desks;
+const hosts = async () => {
+  const result = await run('hosts');
+  expect(result.ok && result.value, `hosts command failed: ${result.error ?? 'missing host state'}`);
+  return result.value as Hosts;
 };
-const changedDesk = (after: number, id: string, origin: string) => until('the workspace list to refresh', 5_000, () =>
-  reports.slice(after).some((r) => r.kind === 'desksChanged' && r.ok === true &&
-    (r.value as Desks).list.some((w) => w.id === id && w.origin === origin && !w.open)),
+const changedHost = (after: number, id: string, origin: string) => until('the host list to refresh', 5_000, () =>
+  reports.slice(after).some((r) => r.kind === 'hostsChanged' && r.ok === true &&
+    (r.value as Hosts).list.some((w) => w.id === id && w.origin === origin && !w.open)),
 );
 
 const env: Record<string, string> = {
@@ -739,7 +739,7 @@ async function checkApp() {
   await server.ready(serverReady(server.projects, ownerHeaders(home), 60_000));
   if (minimizedTakeover) {
     writeFileSync(join(home, 'app-windows.json'), JSON.stringify({ at: Date.now(), windows: [{
-      desk: 'local', x: 40, y: 40, width: 900, height: 700, minimized: true, visible: false, next: '/',
+      host: 'local', x: 40, y: 40, width: 900, height: 700, minimized: true, visible: false, next: '/',
     }] }));
   }
   const desktop = startChecked(`desktop app ${program} (local server ${server.projects})`, [program], env,
@@ -753,7 +753,7 @@ async function checkApp() {
   const transferred = await check(description, async () => {
     const oldLabel = String(initial.label);
     expectEqual('original window server origin', new URL(String(initial.href)).origin, `http://127.0.0.1:${oldPort}`);
-    expectEqual('original window workspace', (await desks()).current, 'local');
+    expectEqual('original window host', (await hosts()).current, 'local');
     const before = reports.length;
     await holdLocalScreenshot('takeover-shot');
     if (samePortTakeover) {
@@ -793,9 +793,9 @@ async function checkApp() {
     }
     const kept = await run('check_eval', { js: "!document.querySelector('[role=alertdialog]') && !!window.releaseScreenshot" });
     expect(displayed()?.label === oldLabel && kept.value === true, 'Go back switched, cancelled the upload, or prompted again');
-    const workspacesDuringReload = samePortTakeover && !failedSamePortNavigation;
-    if (workspacesDuringReload) {
-      send('open_desk', { id: 'local', page: '/workspaces?new' });
+    const hostsDuringReload = samePortTakeover && !failedSamePortNavigation;
+    if (hostsDuringReload) {
+      send('open_host', { id: 'local', page: '/hosts?new' });
       
       
       await decideAttachment('Go back');
@@ -811,18 +811,18 @@ async function checkApp() {
       `replacement window origin: expected ${samePortTakeover ? 'the same origin as' : 'a different origin from'} ${previousOrigin}, got ${replacementOrigin}`);
     expect(typeof next.label === 'string' && (next.label === oldLabel) === samePortTakeover,
       `replacement webview label: expected ${samePortTakeover ? 'the same label as' : 'a different label from'} ${oldLabel}, got ${JSON.stringify(next.label)}`);
-    if (workspacesDuringReload) {
-      await until('New Workspace on the reauthenticated document', 5000, async () =>
-        (await run('check_eval', { js: "location.search === '?new' && !!document.querySelector('.desk-connect')" })).value === true);
+    if (hostsDuringReload) {
+      await until('New Host on the reauthenticated document', 5000, async () =>
+        (await run('check_eval', { js: "location.search === '?new' && !!document.querySelector('.host-connect')" })).value === true);
     } else {
       expectEqual('restored takeover-check query parameter', new URL(String(next.href)).searchParams.get('takeover-check'), 'kept');
     }
     if (minimizedTakeover) {
       expect(initial.minimized === true && next.minimized === true, JSON.stringify({ initial, next }));
     }
-    expect((await desks()).current === 'local', 'the replacement window cannot use its local capability');
+    expect((await hosts()).current === 'local', 'the replacement window cannot use its local capability');
     if (process.platform === 'darwin') {
-      const drag = await run('workspace_start_dragging');
+      const drag = await run('host_start_dragging');
       expect(drag.ok, JSON.stringify(drag));
     }
     const polled = polls.get(oldLabel);
@@ -833,42 +833,42 @@ async function checkApp() {
   if (!transferred) return;
   if (samePortTakeover || quitDuringTakeover) return;
   let id = '';
-  await check('this machine has its own workspace and nothing else', async () => {
-    const d = await desks();
+  await check('this machine has its own host and nothing else', async () => {
+    const d = await hosts();
     expect(d.current === 'local' && d.list.length === 1 && d.list[0]!.local, JSON.stringify(d));
     return d.list[0]!.name;
   });
-  await check('an in-place Workspaces request waits for the local page to handle it', async () => {
+  await check('an in-place Hosts request waits for the local page to handle it', async () => {
     const label = displayed()?.label;
     await until('the local route handler to start', 5000, async () =>
-      (await run('check_eval', { js: "typeof window.seismicDeskPage === 'function'" })).value === true);
+      (await run('check_eval', { js: "typeof window.seismicHostPage === 'function'" })).value === true);
     const held = await run('check_eval', { js: `(() => {
-      if (typeof window.seismicDeskPage !== 'function') return false;
-      const ready = window.seismicDeskPage;
-      window.seismicDeskPage = () => { window.checkDeskWaiting = true; return false; };
-      window.checkDeskReady = () => { window.seismicDeskPage = ready; };
+      if (typeof window.seismicHostPage !== 'function') return false;
+      const ready = window.seismicHostPage;
+      window.seismicHostPage = () => { window.checkHostWaiting = true; return false; };
+      window.checkHostReady = () => { window.seismicHostPage = ready; };
       return true;
     })()` });
     expect(held.value === true, 'the local page did not start');
     try {
-      const first = send('open_desk', { id: 'local', page: '/workspaces' });
+      const first = send('open_host', { id: 'local', page: '/hosts' });
       await until('the shell to try the unready document', 5000, async () =>
-        (await run('check_eval', { js: 'window.checkDeskWaiting === true' })).value === true);
+        (await run('check_eval', { js: 'window.checkHostWaiting === true' })).value === true);
       expect(!done.has(first), 'the shell reported success before the page handled it');
-      const next = send('open_desk', { id: 'local', page: '/workspaces?new' });
+      const next = send('open_host', { id: 'local', page: '/hosts?new' });
       await until('the earlier destination to be superseded', 5000, () => done.get(first)?.error === 'superseded');
-      await run('check_eval', { js: 'window.checkDeskReady()' });
-      const answer = await until('the page to acknowledge New Workspace', 5000, () => done.get(next));
+      await run('check_eval', { js: 'window.checkHostReady()' });
+      const answer = await until('the page to acknowledge New Host', 5000, () => done.get(next));
       expect(answer.ok && displayed()?.label === label, JSON.stringify(answer));
       await until('the form to open in place', 5000, async () =>
-        (await run('check_eval', { js: "location.search === '?new' && !!document.querySelector('.desk-connect')" })).value === true);
-      const back = await run('check_eval', { js: `[...document.querySelectorAll('.desks-page button')].find(b => b.textContent.trim() === 'Back').click()` });
+        (await run('check_eval', { js: "location.search === '?new' && !!document.querySelector('.host-connect')" })).value === true);
+      const back = await run('check_eval', { js: `[...document.querySelectorAll('.hosts-page button')].find(b => b.textContent.trim() === 'Back').click()` });
       expect(back.ok, JSON.stringify(back));
     } finally {
-      await run('check_eval', { js: 'window.checkDeskReady()' });
+      await run('check_eval', { js: 'window.checkHostReady()' });
     }
   });
-  await check('Workspaces reports the draft decision and only succeeds after navigation', async () => {
+  await check('Hosts reports the draft decision and only succeeds after navigation', async () => {
     const evaluate = async (js: string) => (await run('check_eval', { js })).value;
     const click = (selector: string, label: string) => evaluate(`(() => {
       const button = [...document.querySelectorAll(${JSON.stringify(selector)})].find((b) =>
@@ -891,55 +891,55 @@ async function checkApp() {
     const prompt = '[data-slot=confirm-dialog].cs-unsaved';
     const waitForPrompt = () => until('the unsaved changes prompt', 5000, () =>
       evaluate(`!!document.querySelector(${JSON.stringify(prompt)})`));
-    const request = send('open_desk', { id: 'local', page: '/workspaces?new' });
+    const request = send('open_host', { id: 'local', page: '/hosts?new' });
     await waitForPrompt();
-    expect(!done.has(request) && await evaluate('location.href') === at, 'New Workspace completed while asking');
+    expect(!done.has(request) && await evaluate('location.href') === at, 'New Host completed while asking');
     expect(await click(`${prompt} button`, 'Stay'), 'the Stay button was unavailable');
     const stayed = await until('Stay to cancel the request', 5000, () => done.get(request));
     expectEqual('Stay result', stayed.error, 'cancelled');
     expectEqual('settings draft after Stay', await evaluate(`${name}?.value`), 'Draft Lab');
-    const replaced = send('open_desk', { id: 'local', page: '/workspaces?new' });
+    const replaced = send('open_host', { id: 'local', page: '/hosts?new' });
     await waitForPrompt();
-    expect((await run('open_desk', { id: 'local' })).ok, 'the current workspace could not be selected');
+    expect((await run('open_host', { id: 'local' })).ok, 'the current host could not be selected');
     await until('the first route to be superseded', 5000, () => done.get(replaced)?.error === 'superseded');
     await until('the superseded prompt to close', 5000, () =>
       evaluate(`!document.querySelector(${JSON.stringify(prompt)})`));
-    const cog = send('open_desk', { id: 'local', page: '/workspaces?edit=local' });
+    const cog = send('open_host', { id: 'local', page: '/hosts?edit=local' });
     await waitForPrompt();
     expect(!done.has(cog) && await evaluate('location.href') === at, 'the cog completed while asking');
     expect(await click(`${prompt} button`, 'Discard and close'), 'the discard button was unavailable');
     const opened = await until('the requested route to open', 5000, () => done.get(cog));
-    expect(opened.ok && await evaluate("location.pathname + location.search") === '/workspaces?edit=local', JSON.stringify(opened));
-    await until('the local workspace settings', 5000, () => click('.desk-edit button', 'Close'));
-    expect(await click('.desks-page button', 'Back'), 'the Back button was unavailable');
+    expect(opened.ok && await evaluate("location.pathname + location.search") === '/hosts?edit=local', JSON.stringify(opened));
+    await until('the local host settings', 5000, () => click('.host-edit button', 'Close'));
+    expect(await click('.hosts-page button', 'Back'), 'the Back button was unavailable');
     expect(await evaluate('location.href') === at, 'Back did not return to the project');
     if (new URL(String(at)).searchParams.has('settings')) {
       await until('the project settings to reopen', 5000, () => click('button[aria-expanded=true]', 'Settings of this project'));
     }
   });
   await check('an address of no Seismic is refused', async () => {
-    const r = await run('add_desk', { address: 'ftp://studio', code: '123456' });
+    const r = await run('add_host', { address: 'ftp://studio', code: '123456' });
     expect(!r.ok && r.error === 'address', JSON.stringify(r));
   });
   await check('a wrong code is refused, and no window opens', async () => {
     const right = await code();
-    const r = await run('add_desk', { address: REMOTE, code: right === '000000' ? '000001' : '000000' });
+    const r = await run('add_host', { address: REMOTE, code: right === '000000' ? '000001' : '000000' });
     expect(!r.ok && r.error === 'wrongCode', JSON.stringify(r));
-    expect((await desks()).list.length === 1, 'the list grew');
+    expect((await hosts()).list.length === 1, 'the list grew');
   });
   await check("Add names this machine's own address as such, and spends no code", async () => {
     const attempts = pairRequests;
     const here = new URL(String(displayed()?.href)).origin;
-    const result = await run('add_desk', { address: here, code: '123456' });
-    expect(result.error === 'onThisMachine' && (await desks()).list.length === 1, JSON.stringify(result));
+    const result = await run('add_host', { address: here, code: '123456' });
+    expect(result.error === 'onThisMachine' && (await hosts()).list.length === 1, JSON.stringify(result));
     expect(pairRequests === attempts, 'the remote was asked');
   });
   await check('Add refuses a pairing reply from an unrelated service', async () => {
     const label = displayed()?.label;
     unrelatedPairing = true;
     try {
-      const result = await run('add_desk', { address: REMOTE, code: '123456' });
-      expect(result.error === 'notSeismic' && (await desks()).list.length === 1, JSON.stringify(result));
+      const result = await run('add_host', { address: REMOTE, code: '123456' });
+      expect(result.error === 'notSeismic' && (await hosts()).list.length === 1, JSON.stringify(result));
       expect(displayed()?.label === label && unrelatedPageRequests === 0, 'the unrelated page was requested');
     } finally {
       unrelatedPairing = false;
@@ -948,22 +948,22 @@ async function checkApp() {
   
   const addition = { address: REMOTE, name: 'Studio', code: await code() };
   await check('Add keeps the code usable when the health check fails', async () => {
-    await healthFailsOnce('add_desk', addition);
-    expect((await desks()).list.length === 1, 'the list grew');
+    await healthFailsOnce('add_host', addition);
+    expect((await hosts()).list.length === 1, 'the list grew');
   });
   if (debugFailures) {
-    await check('a saved workspace is reported and listed even if its first window fails', async () => {
+    await check('a saved host is reported and listed even if its first window fails', async () => {
       const before = reports.length;
       const attempts = pairRequests;
       writeFileSync(join(home, 'check-window-open-error'), '');
-      const request = await pairAfterUpload('add_desk', addition);
+      const request = await pairAfterUpload('add_host', addition);
       const result = await until('the accepted add to report its failed open', 5000, () => done.get(request));
       const value = result.value as { id: string; opened: boolean } | undefined;
       expect(result.ok && value?.opened === false && pairRequests === attempts + 1, JSON.stringify(result));
       id = value!.id;
-      await changedDesk(before, id, REMOTE);
-      const saved = JSON.parse(readFileSync(join(home, 'app-desks.json'), 'utf8')) as { list: { id: string; url: string }[] };
-      expect(saved.list.some((w) => w.id === id && w.url === REMOTE), 'the new workspace was not saved');
+      await changedHost(before, id, REMOTE);
+      const saved = JSON.parse(readFileSync(join(home, 'app-hosts.json'), 'utf8')) as { list: { id: string; url: string }[] };
+      expect(saved.list.some((w) => w.id === id && w.url === REMOTE), 'the new host was not saved');
     });
   }
   
@@ -971,9 +971,9 @@ async function checkApp() {
   const pairBefore = reports.length;
   const attempts = pairRequests;
   
-  await pairAfterUpload(id ? 'pair_desk' : 'add_desk', pairing);
+  await pairAfterUpload(id ? 'pair_host' : 'add_host', pairing);
   const first = await report('remote', pairBefore) as Record<string, { ok: boolean; value?: unknown; error?: string }>;
-  id ||= (first.desks!.value as Desks).current!;
+  id ||= (first.hosts!.value as Hosts).current!;
   await check('pairing loads the remote address in the same native window', () => {
     expect(first.window === initial.window && Number(first.windows) === 1 && String(first.label) !== String(initial.label), JSON.stringify(first));
   });
@@ -983,15 +983,15 @@ async function checkApp() {
       expect((first.projects as unknown as number) === 200 && pairRequests === attempts + 1, `GET /api/projects: ${first.projects}`);
       return String(first.href);
     });
-    await check('the remote page lists the workspaces, its own as the current one', () => {
-      const d = first.desks!.value as Desks;
-      expect(first.desks!.ok && d.current === id && d.list.length === 2, JSON.stringify(first.desks));
+    await check('the remote page lists the hosts, its own as the current one', () => {
+      const d = first.hosts!.value as Hosts;
+      expect(first.hosts!.ok && d.current === id && d.list.length === 2, JSON.stringify(first.hosts));
     });
     await check('the remote page cannot change the list', () => {
       for (const k of ['add', 'rename', 'remove']) expect(!first[k]!.ok && /not allowed/i.test(first[k]!.error ?? ''), `${k}: ${JSON.stringify(first[k])}`);
       return first.remove!.error;
     });
-    await check('generic window controls are unavailable to a workspace', () => {
+    await check('generic window controls are unavailable to a host', () => {
       for (const control of [first.genericWindowControl, first.genericDrag]) {
         expect(control?.ok === false && /not allowed/i.test(control.error ?? ''), JSON.stringify(control));
       }
@@ -1030,39 +1030,39 @@ async function checkApp() {
   const select = async (id: string, kind: string, waitForLocalServer = false) => {
     const before = reports.length;
     const previous = displayed();
-    let request = send('open_desk', { id });
+    let request = send('open_host', { id });
     const result = await until(`the ${kind} page to report after selection`, 15_000, () => {
       const answer = done.get(request);
       if (answer?.ok === false) {
         if (!waitForLocalServer || answer.error !== 'unreachable') return { error: answer.error };
-        request = send('open_desk', { id });
+        request = send('open_host', { id });
       }
       const next = reports.slice(before).find((r) => r.kind === kind);
       return next ? { next } : undefined;
     });
-    if (!result.next) throw new Error(`open_desk(${id}) failed while waiting for the ${kind} webview: ${result.error ?? 'no error returned'}`);
+    if (!result.next) throw new Error(`open_host(${id}) failed while waiting for the ${kind} webview: ${result.error ?? 'no error returned'}`);
     const next = result.next;
-    expectEqual('native window after switching workspace', next.window, previous?.window);
-    expectEqual('native window count after switching workspace', next.windows, 1);
-    expect(next.label !== previous?.label, `workspace switch reused the previous webview label ${next.label}`);
+    expectEqual('native window after switching host', next.window, previous?.window);
+    expectEqual('native window count after switching host', next.windows, 1);
+    expect(next.label !== previous?.label, `host switch reused the previous webview label ${next.label}`);
     if (kind === 'status') expectStatusCopy(next);
     return next;
   };
   const reconnect = async (mounted = false) => {
     const before = reports.length;
-    const request = send('retry_desk');
-    const outcome = await until(`the selected workspace at ${REMOTE} to reconnect`, 15_000, () => {
+    const request = send('retry_host');
+    const outcome = await until(`the selected host at ${REMOTE} to reconnect`, 15_000, () => {
       const result = done.get(request);
       if (result?.ok === false) return { error: result.error ?? 'no error returned' };
       const page = reports.slice(before).find((r) => r.kind === 'remote' && (!mounted || r.mounted === true));
       return page ? { page } : undefined;
     });
-    if (!outcome.page) throw new Error(`retry_desk at ${REMOTE} failed: ${outcome.error}`);
+    if (!outcome.page) throw new Error(`retry_host at ${REMOTE} failed: ${outcome.error}`);
     return outcome.page;
   };
   /**
    * Clicks the displayed status page's Try again once it is visible and enabled. The click has to
-   * reach retry_desk, whose health check is then held until the button shows the retry, however
+   * reach retry_host, whose health check is then held until the button shows the retry, however
    * late the page renders that.
    */
   const clickTryAgain = async () => {
@@ -1093,7 +1093,7 @@ async function checkApp() {
     onHealth = () => { hit.resolve(); return release.promise; };
     try {
       expect((await run('check_eval', { js: "document.getElementById('retry').click()" })).ok, 'Try again could not be clicked');
-      await Promise.race([hit.promise, sleep(6000).then(() => { throw new Error('Try again did not ask the workspace again'); })]);
+      await Promise.race([hit.promise, sleep(6000).then(() => { throw new Error('Try again did not ask the host again'); })]);
       const busy = `(() => {
         const button = document.getElementById('retry');
         return { found: !!button, text: button?.textContent, disabled: button?.disabled };
@@ -1117,10 +1117,10 @@ async function checkApp() {
     unrelatedPairing = true;
     try {
       for (const address of [REMOTE, `http://${HOST}:${other.port}`]) {
-        const result = await run('pair_desk', { id, address, code: '123456' });
+        const result = await run('pair_host', { id, address, code: '123456' });
         expect(result.error === 'notSeismic', JSON.stringify(result));
       }
-      expect((await desks()).list.find(d => d.id === id)?.origin === REMOTE, 'the saved workspace moved');
+      expect((await hosts()).list.find(d => d.id === id)?.origin === REMOTE, 'the saved host moved');
       expect(displayed()?.label === local.label && unrelatedPageRequests === 0, 'the unrelated page was requested');
     } finally {
       unrelatedPairing = false;
@@ -1131,10 +1131,10 @@ async function checkApp() {
   await check('Pair again keeps the code usable when the health check fails', async () => {
     await select('local', 'local');
     const again = { id, code: await code() };
-    await healthFailsOnce('pair_desk', again);
+    await healthFailsOnce('pair_host', again);
     const [before, attempts] = [reports.length, pairRequests];
     
-    send('pair_desk', again);
+    send('pair_host', again);
     const remote = await report('remote', before, 15_000);
     expect(String(remote.href).startsWith(`${REMOTE}/`) && remote.projects === 200, JSON.stringify(remote));
     expect(pairRequests === attempts + 1, `${pairRequests - attempts} pairing requests`);
@@ -1147,9 +1147,9 @@ async function checkApp() {
     const attempts = pairRequests;
     onHealth = () => { hit.resolve(); return release.promise; };
     try {
-      const stale = send('pair_desk', again);
+      const stale = send('pair_host', again);
       await within(`the held health request to reach ${REMOTE}`, 6000, hit.promise);
-      expect((await run('open_desk', { id: 'local' })).ok, 'selecting the current workspace failed');
+      expect((await run('open_host', { id: 'local' })).ok, 'selecting the current host failed');
       onHealth = undefined;
       release.resolve();
       const result = await until('the superseded pairing to settle', 5000, () => done.get(stale));
@@ -1160,7 +1160,7 @@ async function checkApp() {
     }
     
     const before = reports.length;
-    send('pair_desk', again);
+    send('pair_host', again);
     const remote = await report('remote', before, 15_000);
     expect(String(remote.href).startsWith(`${REMOTE}/`) && pairRequests === attempts + 1, JSON.stringify(remote));
   });
@@ -1169,15 +1169,15 @@ async function checkApp() {
     expect(edited.ok, JSON.stringify(edited));
     const previous = String(first.label);
     const local = await select('local', 'local');
-    expect((await desks()).current === 'local', JSON.stringify(local));
+    expect((await hosts()).current === 'local', JSON.stringify(local));
     const retired = polls.get(previous);
     await sleep(600);
-    expect(polls.get(previous) === retired, 'the previous workspace still runs');
+    expect(polls.get(previous) === retired, 'the previous host still runs');
     const remote = await select(id, 'remote');
     expect(String(remote.href).endsWith(LAST_PAGE), `restored route: expected a URL ending in ${LAST_PAGE}, got ${remote.href}`);
     expectEqual('draft restored after switching back', remote.previousDraft, 'Draft before switching');
     expectEqual('remote projects HTTP status after switching back', remote.projects, 200);
-    expect((await desks()).list.filter((d) => d.open).map((d) => d.id).join() === id, 'more than the selected workspace was active');
+    expect((await hosts()).list.filter((d) => d.open).map((d) => d.id).join() === id, 'more than the selected host was active');
   });
   await check('the last edit and route before the outgoing page is hidden survive switching', async () => {
     await select('local', 'local');
@@ -1185,7 +1185,7 @@ async function checkApp() {
     const release = Promise.withResolvers<void>();
     onHealth = () => { hit.resolve(); return release.promise; };
     const before = reports.length;
-    send('open_desk', { id });
+    send('open_host', { id });
     try {
       await within(`the held health request to reach ${REMOTE}`, 6000, hit.promise);
       const edit = await run('check_eval', { js: `
@@ -1217,9 +1217,9 @@ async function checkApp() {
     onHealth = () => { hit.resolve(); return release.promise; };
     const before = reports.length;
     try {
-      const stale = send('open_desk', { id });
+      const stale = send('open_host', { id });
       await within(`the held health request to reach ${REMOTE}`, 6000, hit.promise);
-      expect((await run('open_desk', { id: 'local' })).ok, 'selecting the current workspace failed');
+      expect((await run('open_host', { id: 'local' })).ok, 'selecting the current host failed');
       const result = await until('the older selection to settle', 5000, () => done.get(stale));
       expect(result.error === 'superseded', JSON.stringify(result));
     } finally {
@@ -1229,17 +1229,17 @@ async function checkApp() {
     await sleep(700);
     expect(reports.slice(before).every((r) => r.kind !== 'remote' && r.kind !== 'status'), 'an older request replaced the current page');
   });
-  await check('selecting an offline workspace shows status and lets you switch away', async () => {
+  await check('selecting an offline host shows status and lets you switch away', async () => {
     proxy.server!.stop(true);
     proxy.server = undefined;
     const status = await select(id, 'status');
     const before = reports.length;
-    const name = JSON.stringify((await desks()).list[0]!.name);
+    const name = JSON.stringify((await hosts()).list[0]!.name);
     send('check_eval', { js: `[...document.querySelectorAll('#others button')].find(button => button.textContent === ${name}).click()` });
     const local = await report('local', before, 15_000);
     expect(local.windows === 1 && local.window === status.window && local.label !== status.label, JSON.stringify(local));
   });
-  await check('Try again reconnects the current workspace in the same view', async () => {
+  await check('Try again reconnects the current host in the same view', async () => {
     const status = await select(id, 'status');
     proxy.server = startProxy();
     const remote = await reconnect();
@@ -1276,7 +1276,7 @@ async function checkApp() {
     expectEqual('configuration recovered from memory after Try again', remote.previousOverflowConfig, OVERFLOW_DRAFT);
     expect(String(remote.href).endsWith(PAGE_BEFORE_BACK), `restored route after Try again: expected a URL ending in ${PAGE_BEFORE_BACK}, got ${remote.href}`);
   });
-  await check('rebuilding restores only the selected workspace and keeps parked drafts', async () => {
+  await check('rebuilding restores only the selected host and keeps parked drafts', async () => {
     await select('local', 'local');
     await run('check_eval', { js: "sessionStorage.setItem('seismic-drafts-check', 'Draft on this machine')" });
     await select(id, 'remote');
@@ -1285,7 +1285,7 @@ async function checkApp() {
     try {
       await relaunch();
       await until('the shell to check remote activity', 10_000, () => busyChecks >= 2);
-      expect(!reports.slice(before).some((r) => ['local', 'remote', 'status'].includes(String(r.kind))), 'the app relaunched while the remote workspace was busy');
+      expect(!reports.slice(before).some((r) => ['local', 'remote', 'status'].includes(String(r.kind))), 'the app relaunched while the remote host was busy');
     } finally {
       remoteBusy = false;
     }
@@ -1324,7 +1324,7 @@ async function checkApp() {
       }
     });
   }
-  await check('two offline rebuilds keep the selected workspace and its drafts', async () => {
+  await check('two offline rebuilds keep the selected host and its drafts', async () => {
     proxy.server!.stop(true);
     proxy.server = undefined;
     const status = await select(id, 'status');
@@ -1348,14 +1348,14 @@ async function checkApp() {
     onHealth = async () => { if (++probes === 2) { checking.resolve(); await old.promise; } };
     const before = reports.length;
     try {
-      send('open_desk', { id });
-      await within(`verification after the workspace load deadline at ${REMOTE}`, 22_000, checking.promise);
+      send('open_host', { id });
+      await within(`verification after the host load deadline at ${REMOTE}`, 22_000, checking.promise);
       page.resolve();
       await report('remote', before);
       await until('a new verification for the finished page', 4000, () => probes >= 3);
       old.resolve();
       await sleep(700);
-      expect(displayed()?.kind === 'remote' && (await desks()).problem === null, 'stale check replaced the page');
+      expect(displayed()?.kind === 'remote' && (await hosts()).problem === null, 'stale check replaced the page');
     } finally {
       onHealth = undefined; page.resolve(); old.resolve(); nextPage = undefined;
     }
@@ -1365,18 +1365,18 @@ async function checkApp() {
     pageError = 'http';
     try {
       const status = await select(id, 'status');
-      expect((await desks()).problem === 'notLoaded', JSON.stringify(status));
+      expect((await hosts()).problem === 'notLoaded', JSON.stringify(status));
       pageError = 'legacy';
       const before = reports.length;
-      send('retry_desk');
+      send('retry_host');
       const again = await report('status', before, 40_000);
-      expect(again.label === status.label && (await desks()).problem === 'notLoaded', JSON.stringify(again));
+      expect(again.label === status.label && (await hosts()).problem === 'notLoaded', JSON.stringify(again));
     } finally {
       pageError = undefined;
     }
     await reconnect();
   });
-  await check('a same-origin placeholder page shows recovery until the workspace returns', async () => {
+  await check('a same-origin placeholder page shows recovery until the host returns', async () => {
     await select('local', 'local');
     const route = String((await select(id, 'remote')).href);
     await select('local', 'local');
@@ -1386,21 +1386,21 @@ async function checkApp() {
     onHealth = async () => { if (placeholdersServed > served && !held) { held = true; await seen.promise; } };
     try {
       const before = reports.length;
-      send('open_desk', { id });
+      send('open_host', { id });
       const page = await until('the placeholder to report', 20_000, () =>
         reports.slice(before).find((r) => r.kind === 'remote' && new URL(String(r.href)).pathname === '/maintenance'));
       seen.resolve();
       expect((page.responseStatus ?? 200) === 200 && page.mounted === false, JSON.stringify(page));
       const status = await report('status', before, 40_000);
-      expect((await desks()).problem === 'notLoaded', JSON.stringify(status));
+      expect((await hosts()).problem === 'notLoaded', JSON.stringify(status));
       onHealth = undefined;
       for (const shape of [{ redirect: false, hideTiming: true, cache: true }, { redirect: true, hideTiming: false, cache: true }]) {
         placeholder = shape;
         const [retried, shown] = [reports.length, placeholdersServed];
         await clickTryAgain();
         const again = await report('status', retried, 40_000);
-        expect(placeholdersServed > shown, `Try again did not load the workspace: ${JSON.stringify(shape)}`);
-        expect(again.label === status.label && (await desks()).problem === 'notLoaded', JSON.stringify({ shape, again }));
+        expect(placeholdersServed > shown, `Try again did not load the host: ${JSON.stringify(shape)}`);
+        expect(again.label === status.label && (await hosts()).problem === 'notLoaded', JSON.stringify({ shape, again }));
       }
     } finally {
       placeholder = undefined;
@@ -1409,9 +1409,9 @@ async function checkApp() {
     }
     const before = reports.length;
     await clickTryAgain();
-    const remote = await until('the restored workspace to display', 15_000, () =>
+    const remote = await until('the restored host to display', 15_000, () =>
       reports.slice(before).find((r) => r.kind === 'remote' && r.mounted === true));
-    expect(remote.href === route && (await desks()).problem === null, `${route} → ${JSON.stringify(remote)}`);
+    expect(remote.href === route && (await hosts()).problem === null, `${route} → ${JSON.stringify(remote)}`);
     return route;
   });
   await check('a failing Feedback Log keeps recovery, retries that page and opens it once it returns', async () => {
@@ -1424,7 +1424,7 @@ async function checkApp() {
       const before = reports.length;
       send('check_eval', { js: `location.assign(${JSON.stringify(log.href)})` });
       const status = await report('status', before, 40_000);
-      expect(!reports.slice(before).some(isOpen) && (await desks()).problem === 'notLoaded', JSON.stringify({ redirect, status }));
+      expect(!reports.slice(before).some(isOpen) && (await hosts()).problem === 'notLoaded', JSON.stringify({ redirect, status }));
       return status;
     };
     for (const redirect of [true, false]) {
@@ -1432,16 +1432,16 @@ async function checkApp() {
         const status = await fail(redirect);
         const retried = reports.length;
         const previousRequests = failedDestinationRequests;
-        send('retry_desk');
+        send('retry_host');
         const again = await report('status', retried, 40_000);
-        expect(again.label === status.label && !reports.slice(retried).some(isOpen) && (await desks()).problem === 'notLoaded',
+        expect(again.label === status.label && !reports.slice(retried).some(isOpen) && (await hosts()).problem === 'notLoaded',
           `Try again left recovery: ${JSON.stringify({ redirect, again })}`);
         expect(failedDestinationRequests > previousRequests, 'Try again did not request Feedback Log');
       } finally {
         placeholder = undefined;
       }
       const opened = await reconnect(true);
-      expect(new URL(String(opened.href)).pathname === log.pathname && (await desks()).problem === null, JSON.stringify({ redirect, opened }));
+      expect(new URL(String(opened.href)).pathname === log.pathname && (await hosts()).problem === null, JSON.stringify({ redirect, opened }));
       const back = reports.length;
       send('check_eval', { js: `location.assign(${JSON.stringify(project.href)})` });
       await until('the project to open again', 15_000, () => reports.slice(back).find(isOpen));
@@ -1476,7 +1476,7 @@ async function checkApp() {
         send('check_eval', { js: `location.assign(${JSON.stringify(log.href)})` });
         await until('the Feedback Log request to disconnect before headers', 5000, () => droppedDocuments > dropped);
         await report('status', before, 25_000);
-        expect((await desks()).problem === 'notLoaded', 'the health check should still pass');
+        expect((await hosts()).problem === 'notLoaded', 'the health check should still pass');
       } finally {
         dropDocumentAt = undefined;
       }
@@ -1504,7 +1504,7 @@ async function checkApp() {
     placeholder = { redirect: true, hideTiming: false };
     try {
       const before = reports.length;
-      send('pair_desk', again);
+      send('pair_host', again);
       await report('status', before, 40_000);
       expect(pairingLinkLoads === loads + 1, 'cache recovery opened the one-time link again');
     } finally {
@@ -1513,11 +1513,11 @@ async function checkApp() {
     const opened = await reconnect(true);
     expect(opened.href === saved && opened.projects === 200 && pairingLinkLoads === loads + 1, JSON.stringify(opened));
   });
-  await check('a pairing form at an expired link keeps the last workspace route', async () => {
+  await check('a pairing form at an expired link keeps the last host route', async () => {
     const saved = String(displayed()?.href);
     const before = reports.length;
     send('check_eval', { js: "location.assign('/pair?token=expired')" });
-    await until('expired-link recovery or its retry to open the workspace', 25_000, () =>
+    await until('expired-link recovery or its retry to open the host', 25_000, () =>
       reports.slice(before).find(r => r.kind === 'status' || r.href === saved));
     await select('local', 'local');
     const restored = await select(id, 'remote');
@@ -1549,7 +1549,7 @@ async function checkApp() {
       const remote = await until('the newer page to report', 20_000, () =>
         reports.slice(moved).find((r) => r.kind === 'remote' && r.mounted === true));
       await sleep(1000);
-      expect(remote.href === plain && displayed()?.kind === 'remote' && (await desks()).problem === null, JSON.stringify(remote));
+      expect(remote.href === plain && displayed()?.kind === 'remote' && (await hosts()).problem === null, JSON.stringify(remote));
     } finally {
       placeholder = undefined;
       onHealth = undefined;
@@ -1558,17 +1558,17 @@ async function checkApp() {
       page.resolve();
     }
   });
-  await check("a signed-out workspace keeps its pairing form in the window", async () => {
+  await check("a signed-out host keeps its pairing form in the window", async () => {
     await select('local', 'local');
-    let workspace: unknown;
+    let host: unknown;
     signedOut = true;
     try {
       const page = await select(id, 'remote');
-      workspace = page.href;
+      host = page.href;
       const form = await run('check_eval', { js: "!!document.querySelector('form[action=\"/pair\"] input[name=\"code\"]')" });
       expect(form.value === true && page.mounted === false && page.projects === 401, JSON.stringify({ form, page }));
       await sleep(3000);
-      expect(displayed()?.kind === 'remote' && displayed()?.label === page.label && (await desks()).problem === null, JSON.stringify(displayed()));
+      expect(displayed()?.kind === 'remote' && displayed()?.label === page.label && (await hosts()).problem === null, JSON.stringify(displayed()));
     } finally {
       signedOut = false;
     }
@@ -1593,25 +1593,25 @@ async function checkApp() {
       placeholder = undefined;
     }
     const opened = await reconnect(true);
-    expect(opened.href === workspace && barePairGets === gets, `Pairing recovery opened ${opened.href}`);
+    expect(opened.href === host && barePairGets === gets, `Pairing recovery opened ${opened.href}`);
     await select('local', 'local');
     await select(id, 'remote');
   });
-  await check('a workspace that goes away while its page loads shows status, also after Try again', async () => {
+  await check('a host that goes away while its page loads shows status, also after Try again', async () => {
     await select('local', 'local');
     dropPage = true;
     const before = reports.length;
-    send('open_desk', { id });
+    send('open_host', { id });
     const status = await report('status', before, 40_000);
     expect(status.windows === 1, JSON.stringify(status));
-    expect((await desks()).problem === 'unreachable', 'the status page has no problem to show');
+    expect((await hosts()).problem === 'unreachable', 'the status page has no problem to show');
     
     await select('local', 'local');
     const offline = await select(id, 'status');
     const again = reports.length;
     proxy.server = startProxy();
     dropPage = true;
-    send('retry_desk');
+    send('retry_host');
     const second = await report('status', again, 40_000);
     expect(second.label === offline.label, JSON.stringify(second));
     const beforeRestart = reports.length;
@@ -1622,8 +1622,8 @@ async function checkApp() {
     expect(remote.label === restored.label && remote.projects === 200, JSON.stringify(remote));
   });
   
-  if (process.platform === 'win32') console.log("- selecting this machine while its server does not answer keeps the current workspace: not on Windows, which cannot pause a process");
-  else await check("selecting this machine while its server does not answer keeps the current workspace", async () => {
+  if (process.platform === 'win32') console.log("- selecting this machine while its server does not answer keeps the current host: not on Windows, which cannot pause a process");
+  else await check("selecting this machine while its server does not answer keeps the current host", async () => {
     const remote = displayed()!;
     
     const port = new URL(entry()!.url).port;
@@ -1631,13 +1631,13 @@ async function checkApp() {
     expect(pid > 0, `nothing listens on ${port}`);
     process.kill(pid, 'SIGSTOP');
     try {
-      const result = await run('open_desk', { id: 'local' });
+      const result = await run('open_host', { id: 'local' });
       expect(!result.ok && result.error === 'unreachable', JSON.stringify(result));
     } finally {
       process.kill(pid, 'SIGCONT');
     }
     await sleep(700);
-    expect(displayed()?.label === remote.label && (await desks()).current === id, 'the remote workspace was replaced');
+    expect(displayed()?.label === remote.label && (await hosts()).current === id, 'the remote host was replaced');
     await select('local', 'local');
     await select(id, 'remote');
     return 'unreachable, then selected once it answered';
@@ -1650,7 +1650,7 @@ async function checkApp() {
       const restored = await report('remote', before, 20_000);
       expectEqual('local server registered without its executable', !!entry(), false);
       expectEqual('remote draft restored without a local executable', restored.previousOverflowDraft, OVERFLOW_DRAFT);
-      expect((await run('open_desk', { id: 'local' })).error === 'unreachable', 'selected a missing local server');
+      expect((await run('open_host', { id: 'local' })).error === 'unreachable', 'selected a missing local server');
     } finally {
       renameSync(launcherDir + '.held', launcherDir);
     }
@@ -1672,7 +1672,7 @@ async function checkApp() {
       expectEqual(`webview label after the ${owner} server stopped`, displayed()?.label, remoteLabel);
       draft += ` Edited after the ${owner} server stopped.`;
       expect((await run('check_eval', { js: `sessionStorage.setItem('seismic-drafts-stop', ${JSON.stringify(draft)})` })).ok, 'edit failed');
-      expect((await run('open_desk', { id: 'local' })).error === 'unreachable', 'stopped server selected');
+      expect((await run('open_host', { id: 'local' })).error === 'unreachable', 'stopped server selected');
       const port = free();
       const server = startTerminal(port);
       await server.ready(serverReady(server.projects, ownerHeaders(home), 15_000));
@@ -1688,7 +1688,7 @@ async function checkApp() {
     await check('a failed switch leaves the current page, window, and saved drafts in place', async () => {
       const local = await select('local', 'local');
       writeFileSync(join(home, 'check-window-open-error'), '');
-      const failed = await run('open_desk', { id });
+      const failed = await run('open_host', { id });
       expect(failed.error === 'window' && displayed()?.label === local.label, JSON.stringify(failed));
       const restored = await select(id, 'remote');
       expectEqual('remote draft after retrying a failed switch', restored.previousOverflowDraft, OVERFLOW_DRAFT);
@@ -1706,15 +1706,15 @@ async function checkApp() {
         const pasted = await run('check_eval', { js: pasteScreenshot });
         if (pasted.value !== true) throw new Error('the project did not accept the pasted screenshot: ' + JSON.stringify(await run('check_eval', { js: 'document.body.innerText.slice(0,300)' })));
         await within(`the screenshot upload request to reach ${REMOTE}`, 5000, hit.promise);
-        const cancelled = send('open_desk', { id: 'local' });
+        const cancelled = send('open_host', { id: 'local' });
         await decideAttachment('Go back');
         await until('Go back to cancel the selection', 5000, () => done.get(cancelled)?.error === 'cancelled');
-        expect((await desks()).current === id, 'Go back left the workspace');
+        expect((await hosts()).current === id, 'Go back left the host');
         const before = reports.length;
-        send('open_desk', { id: 'local' });
+        send('open_host', { id: 'local' });
         await decideAttachment(choice);
         if (choice === 'Switch after upload') {
-          expect((await desks()).current === id, 'switched with the upload pending');
+          expect((await hosts()).current === id, 'switched with the upload pending');
           await run('check_eval', { js: `window.WebSocket = class extends WebSocket {
             constructor(...args) {
               super(...args);
@@ -1742,7 +1742,7 @@ async function checkApp() {
       }
     }
   });
-  await check('the current workspace stays visible while checking a recovered destination', async () => {
+  await check('the current host stays visible while checking a recovered destination', async () => {
     const local = await select('local', 'local');
     await holdLocalScreenshot('fresh-health-shot');
     const before = reports.length;
@@ -1751,7 +1751,7 @@ async function checkApp() {
     const answer = Promise.withResolvers<void>();
     rejectHealth = true;
     try {
-      send('open_desk', { id });
+      send('open_host', { id });
       await decideAttachment('Switch after upload');
       expect(rejectedHealthChecks > previous, 'the initial probe did not see the destination unavailable');
       rejectHealth = false;
@@ -1759,7 +1759,7 @@ async function checkApp() {
       await releaseLocalScreenshot();
       await within(`the second health request to reach ${REMOTE}`, 5000, probe.promise);
       await expectConnectionProgress();
-      expect(displayed()?.label === local.label, 'the current workspace changed during the probe');
+      expect(displayed()?.label === local.label, 'the current host changed during the probe');
     } finally {
       rejectHealth = false;
       onHealth = undefined;
@@ -1777,7 +1777,7 @@ async function checkApp() {
     try {
       expect((await run('check_eval', { js: pasteScreenshot })).value === true, 'the project did not accept the screenshot');
       await within(`the screenshot upload request to reach ${REMOTE}`, 5000, hit.promise);
-      const selection = send('open_desk', { id: 'local' });
+      const selection = send('open_host', { id: 'local' });
       await decideAttachment('Switch after upload');
       
       renameSync(key, key + '.held');
@@ -1796,10 +1796,10 @@ async function checkApp() {
     await select('local', 'local');
     await select(id, 'remote');
   });
-  await check('a later Workspaces destination replaces the one waiting on an attachment', async () => {
+  await check('a later Hosts destination replaces the one waiting on an attachment', async () => {
     const cases = [
-      { first: undefined, next: '/workspaces?new', form: '.desk-connect' },
-      { first: '/workspaces?new', next: `/workspaces?edit=${encodeURIComponent(id)}`, form: '.desk-edit' },
+      { first: undefined, next: '/hosts?new', form: '.host-connect' },
+      { first: '/hosts?new', next: `/hosts?edit=${encodeURIComponent(id)}`, form: '.host-edit' },
     ];
     for (const { first, next, form } of cases) {
       const hit = Promise.withResolvers<void>(), release = Promise.withResolvers<void>();
@@ -1807,10 +1807,10 @@ async function checkApp() {
       try {
         expect((await run('check_eval', { js: pasteScreenshot })).value === true, 'the project did not accept the screenshot');
         await within(`the screenshot upload request to reach ${REMOTE}`, 5000, hit.promise);
-        const original = send('open_desk', { id: 'local', page: first });
+        const original = send('open_host', { id: 'local', page: first });
         await decideAttachment('Switch after upload');
         const before = reports.length;
-        send('open_desk', { id: 'local', page: next });
+        send('open_host', { id: 'local', page: next });
         await until('the previous destination to be superseded', 5000, () => done.get(original)?.error === 'superseded');
         
         await decideAttachment('Switch after upload');
@@ -1820,7 +1820,7 @@ async function checkApp() {
           const at = new URL(String(r.href));
           return `${at.pathname}${at.search}` === next;
         }));
-        await until('the requested Workspaces form', 5000, async () =>
+        await until('the requested Hosts form', 5000, async () =>
           (await run('check_eval', { js: `!!document.querySelector(${JSON.stringify(form)})` })).value === true);
       } finally {
         imageUpload = undefined;
@@ -1855,7 +1855,7 @@ async function checkApp() {
       `blocked navigation loaded a bundled screen: ${JSON.stringify(reports.slice(before))}`,
     );
   };
-  await check('native navigation keeps disallowed bundled screens out of each workspace', async () => {
+  await check('native navigation keeps disallowed bundled screens out of each host', async () => {
     const remoteBefore = displayed()!;
     expect(String(remoteBefore.href).startsWith(REMOTE), JSON.stringify(remoteBefore));
     await rejectBundledNavigations(['/', '/index.html', '/index.html?updating', '/status.html?x', '/status.html#y', '/other.html'], REMOTE);
@@ -1871,7 +1871,7 @@ async function checkApp() {
     }
     await reconnect();
   });
-  await check("a reload of the workspace that never finishes shows status after the patience", async () => {
+  await check("a reload of the host that never finishes shows status after the patience", async () => {
     await select('local', 'local');
     await select(id, 'remote');
     proxy.server!.stop(true);
@@ -1880,7 +1880,7 @@ async function checkApp() {
       const before = reports.length;
       send('check_eval', { js: 'location.reload()' });
       const status = await report('status', before, 40_000);
-      expect((await desks()).problem === 'unreachable', JSON.stringify(status));
+      expect((await hosts()).problem === 'unreachable', JSON.stringify(status));
     } finally {
       proxy.server ??= startProxy();
     }
@@ -1917,7 +1917,7 @@ async function checkApp() {
       expect(!reports.slice(moved).some((r) => ['remote', 'status'].includes(String(r.kind))), 'the delayed refresh interrupted the newer navigation');
       page.resolve();
       const remote = await report('remote', moved, 15_000);
-      expect(remote.href === newer.href && remote.mounted === true && (await desks()).problem === null, JSON.stringify(remote));
+      expect(remote.href === newer.href && remote.mounted === true && (await hosts()).problem === null, JSON.stringify(remote));
       await run('check_eval', { js: `history.replaceState(null, '', ${JSON.stringify(current.href)})` });
       return 'the newer page opened after the old refresh completed';
     } finally {
@@ -1928,7 +1928,7 @@ async function checkApp() {
       page.resolve();
     }
   });
-  await check('an embedded HTML preview leaves the top-level workspace open during a health failure', async () => {
+  await check('an embedded HTML preview leaves the top-level host open during a health failure', async () => {
     const before = reports.length;
     await sleep(800);
     const probed = healthProbes;
@@ -1949,11 +1949,11 @@ async function checkApp() {
       })` });
       expect(loaded.value === 'Release notes', JSON.stringify(loaded));
       await sleep(16_000);
-      expect(!reports.slice(before).some((r) => r.kind === 'status'), 'opening a preview sent the workspace to recovery');
-      expect(healthProbes === probed, 'the preview started a workspace health check');
+      expect(!reports.slice(before).some((r) => r.kind === 'status'), 'opening a preview sent the host to recovery');
+      expect(healthProbes === probed, 'the preview started a host health check');
       const live = await run('check_eval', { js: "!!document.querySelector('#check-html-preview')" });
-      expect(live.value === true && (await desks()).problem === null, JSON.stringify(live));
-      return 'preview contents and workspace stayed available';
+      expect(live.value === true && (await hosts()).problem === null, JSON.stringify(live));
+      return 'preview contents and host stayed available';
     } finally {
       rejectHealth = false;
       if (displayed()?.kind === 'remote') send('check_eval', { js: "document.querySelector('#check-html-preview')?.remove()" });
@@ -1976,7 +1976,7 @@ async function checkApp() {
       const before = reports.length;
       send('check_eval', { js: `location.replace(${JSON.stringify(route.href)})` });
       await report('remote', before);
-      await within(`the workspace verification request at ${REMOTE}`, 5000, checking.promise);
+      await within(`the host verification request at ${REMOTE}`, 5000, checking.promise);
       nextPage = () => { navigating.resolve(); return page.promise; };
       send('check_eval', { js: 'location.reload()' });
       await within(`the reload request for ${route.href}`, 5000, navigating.promise);
@@ -1985,7 +1985,7 @@ async function checkApp() {
       const stalled = reports.length;
       rejectHealth = true;
       await report('status', stalled, 25_000);
-      expect((await desks()).problem === 'notSeismic', 'recovery did not report the failed health check');
+      expect((await hosts()).problem === 'notSeismic', 'recovery did not report the failed health check');
       return 'recovery opened while the second reload was still waiting';
     } finally {
       onHealth = undefined;
@@ -2006,20 +2006,20 @@ async function checkApp() {
       expect(String(moved.value).endsWith('#check-fragment'), JSON.stringify(moved));
       await sleep(16_000);
       expect(!reports.slice(before).some((r) => ['remote', 'status'].includes(String(r.kind))), 'the fragment move loaded the document again');
-      expect(healthProbes === probed && (await desks()).problem === null, 'the fragment move started a workspace check');
+      expect(healthProbes === probed && (await hosts()).problem === null, 'the fragment move started a host check');
       const kept = await run('check_eval', { js: 'location.href' });
       expect(String(kept.value).endsWith('#check-fragment'), `the page left the fragment before its reload: ${JSON.stringify(kept)}`);
       const reloading = reports.length;
       send('check_eval', { js: 'location.reload()' });
       await report('status', reloading, 25_000);
-      expect(rejectedHealthChecks > rejected && (await desks()).problem === 'notSeismic', 'the reload was not checked');
-      return 'only the reload checked the workspace';
+      expect(rejectedHealthChecks > rejected && (await hosts()).problem === 'notSeismic', 'the reload was not checked');
+      return 'only the reload checked the host';
     } finally {
       rejectHealth = false;
     }
   });
   if (displayed()?.kind === 'status') await reconnect();
-  await check('switching during verification keeps the live workspace route', async () => {
+  await check('switching during verification keeps the live host route', async () => {
     const checking = Promise.withResolvers<void>(), checked = Promise.withResolvers<void>();
     const route = new URL(String(displayed()?.href));
     route.pathname = '/p/lab';
@@ -2031,7 +2031,7 @@ async function checkApp() {
       const before = reports.length;
       send('check_eval', { js: `location.replace(${JSON.stringify(route.href)})` });
       await report('remote', before);
-      await within(`the workspace verification request at ${REMOTE}`, 5000, checking.promise);
+      await within(`the host verification request at ${REMOTE}`, 5000, checking.promise);
       const live = await run('check_eval', { js: `history.replaceState(null, '', ${JSON.stringify(moved.href)}); location.href` });
       expect(live.value === moved.href, JSON.stringify(live));
       await select('local', 'local');
@@ -2054,7 +2054,7 @@ async function checkApp() {
         send('check_eval', { js: 'location.reload()' });
         await until('the reload to reach the proxy', 5000, () => droppedDocuments > dropped);
         await report('status', before, 25_000);
-        expect((await desks()).problem === 'notLoaded' && rejectedHealthChecks === rejected, 'the live old document hid the failed reload');
+        expect((await hosts()).problem === 'notLoaded' && rejectedHealthChecks === rejected, 'the live old document hid the failed reload');
       } finally {
         dropDocumentAt = undefined;
       }
@@ -2062,7 +2062,7 @@ async function checkApp() {
     });
   }
   if (process.platform === 'darwin' && existsSync(join(home, 'check-browser-handoffs-active'))) {
-    await check('a top-level attachment download leaves the workspace open during a health failure', async () => {
+    await check('a top-level attachment download leaves the host open during a health failure', async () => {
       await sleep(800);
       const before = reports.length;
       const probed = healthProbes;
@@ -2070,10 +2070,10 @@ async function checkApp() {
       try {
         rejectHealth = true;
         send('check_eval', { js: "location.assign('/__seismic-check-download')" });
-        await until('the attachment to download', 8000, () => existsSync(file) && readFileSync(file, 'utf8') === 'Workspace export');
+        await until('the attachment to download', 8000, () => existsSync(file) && readFileSync(file, 'utf8') === 'Host export');
         await sleep(16_000);
-        expect(!reports.slice(before).some((r) => r.kind === 'status'), 'the download sent the workspace to recovery');
-        expect(healthProbes === probed && (await desks()).problem === null, 'the download left a workspace check armed');
+        expect(!reports.slice(before).some((r) => r.kind === 'status'), 'the download sent the host to recovery');
+        expect(healthProbes === probed && (await hosts()).problem === null, 'the download left a host check armed');
       } finally {
         rejectHealth = false;
       }
@@ -2089,7 +2089,7 @@ async function checkApp() {
       const back = reports.length;
       send('check_eval', { js: 'history.back()' });
       const recovered = await report('status', back, 25_000);
-      expect(recovered.label === first.label && (await desks()).problem === 'notLoaded', JSON.stringify(recovered));
+      expect(recovered.label === first.label && (await hosts()).problem === 'notLoaded', JSON.stringify(recovered));
     } finally {
       placeholder = undefined;
     }
@@ -2110,10 +2110,10 @@ async function checkApp() {
         await until('the placeholder to display', 10_000, () => reports.slice(before).find(r => r.kind === 'remote' && r.mounted === false));
         await within(`the placeholder verification request at ${REMOTE}`, 5000, checking.promise);
         send('check_eval', { js: "location.assign('/__seismic-check-download')" });
-        await until('the attachment to download', 8000, () => existsSync(file) && readFileSync(file, 'utf8') === 'Workspace export');
+        await until('the attachment to download', 8000, () => existsSync(file) && readFileSync(file, 'utf8') === 'Host export');
         checked.resolve();
         await report('status', before, 25_000);
-        expect(probes >= 2 && (await desks()).problem === 'notLoaded', 'the visible page lost its pending verification');
+        expect(probes >= 2 && (await hosts()).problem === 'notLoaded', 'the visible page lost its pending verification');
       } finally {
         onHealth = undefined;
         placeholder = undefined;
@@ -2134,7 +2134,7 @@ async function checkApp() {
       const before = reports.length;
       send('check_eval', { js: `location.replace(${JSON.stringify(route.href)})` });
       await report('remote', before);
-      await within(`the workspace verification request at ${REMOTE}`, 5000, checking.promise);
+      await within(`the host verification request at ${REMOTE}`, 5000, checking.promise);
       const live = await run('check_eval', { js: `history.replaceState(null, '', ${JSON.stringify(moved.href)}); location.href` });
       expect(live.value === moved.href, JSON.stringify(live));
       placeholder = { redirect: true, hideTiming: false };
@@ -2152,7 +2152,7 @@ async function checkApp() {
     expect(restored.href === moved.href, JSON.stringify(restored));
   });
   if (process.platform === 'darwin' && existsSync(join(home, 'check-browser-handoffs-active'))) {
-    await check('a redirected browser handoff leaves the workspace open', async () => {
+    await check('a redirected browser handoff leaves the host open', async () => {
       await sleep(800);
       const handoffs = join(home, 'check-browser-handoffs');
       rmSync(handoffs, { force: true });
@@ -2167,10 +2167,10 @@ async function checkApp() {
         await within(`the browser handoff redirect request at ${REMOTE}`, 5000, reached.promise);
         redirect.resolve();
         await until('the redirect to be handed to the browser', 5000, () =>
-          existsSync(handoffs) && readFileSync(handoffs, 'utf8').includes('https://example.invalid/workspace-export'));
+          existsSync(handoffs) && readFileSync(handoffs, 'utf8').includes('https://example.invalid/host-export'));
         await sleep(16_000);
-        expect(displayed() === kept && !reports.slice(before).some(r => r.kind === 'status'), 'the handoff replaced the workspace');
-        expect(healthProbes === probed && (await desks()).problem === null, 'the handoff left a workspace check armed');
+        expect(displayed() === kept && !reports.slice(before).some(r => r.kind === 'status'), 'the handoff replaced the host');
+        expect(healthProbes === probed && (await hosts()).problem === null, 'the handoff left a host check armed');
       } finally {
         rejectHealth = false;
         nextPage = undefined;
@@ -2200,50 +2200,50 @@ async function checkApp() {
         reports.slice(reloading).find(r => r.href === maintenance.href && r.mounted === false));
       placeholder = undefined;
       checked.resolve();
-      const recovered = await until('the refreshed workspace to display', 15_000, () =>
+      const recovered = await until('the refreshed host to display', 15_000, () =>
         reports.slice(reloading).find(r => r.kind === 'remote' && r.mounted === true));
-      expect(recovered.href === saved.href && (await desks()).problem === null, JSON.stringify(recovered));
+      expect(recovered.href === saved.href && (await hosts()).problem === null, JSON.stringify(recovered));
     } finally {
       placeholder = undefined;
       onHealth = undefined;
       checked.resolve();
     }
   });
-  await check('removing a workspace cancels a pending switch without closing the window', async () => {
+  await check('removing a host cancels a pending switch without closing the window', async () => {
     const local = await select('local', 'local');
     const hit = Promise.withResolvers<void>();
     const release = Promise.withResolvers<void>();
     onHealth = () => { hit.resolve(); return release.promise; };
     try {
-      const pending = send('open_desk', { id });
+      const pending = send('open_host', { id });
       await within(`the held health request to reach ${REMOTE}`, 6000, hit.promise);
-      expect((await run('remove_desk', { id })).ok, 'removal failed');
+      expect((await run('remove_host', { id })).ok, 'removal failed');
       const result = await until('the pending selection to settle', 5000, () => done.get(pending));
-      expect(!result.ok && !(await desks()).list.some((d) => d.id === id), JSON.stringify(result));
+      expect(!result.ok && !(await hosts()).list.some((d) => d.id === id), JSON.stringify(result));
     } finally {
       onHealth = undefined;
       release.resolve();
     }
-    expect(displayed()?.label === local.label && (await desks()).current === 'local', 'removal replaced the local page');
-    const saved = JSON.parse(readFileSync(join(home, 'app-desks.json'), 'utf8')) as { list: { id: string }[] };
+    expect(displayed()?.label === local.label && (await hosts()).current === 'local', 'removal replaced the local page');
+    const saved = JSON.parse(readFileSync(join(home, 'app-hosts.json'), 'utf8')) as { list: { id: string }[] };
     expect(!saved.list.some((d) => d.id === id), 'removal was not saved');
   });
 }
 try {
   await checkApp();
 } catch (error) {
-  bad('desks check could not run', messageOf(error));
+  bad('hosts check could not run', messageOf(error));
 } finally {
   try {
     const stopError = await stopLocalServer('local', 30_000);
-    if (stopError) console.error(`Desks cleanup stop request: ${stopError}`);
+    if (stopError) console.error(`Hosts cleanup stop request: ${stopError}`);
   } catch (error) {
-    bad('desks cleanup stopped the local server', messageOf(error));
+    bad('hosts cleanup stopped the local server', messageOf(error));
   }
   try {
     await endCheckApps({ lease, program, home, child: app, ms: 20_000 });
   } catch (error) {
-    bad('desks cleanup ended the app instances of this run', messageOf(error));
+    bad('hosts cleanup ended the app instances of this run', messageOf(error));
   }
   proxy.server?.stop(true);
   terminal?.kill();

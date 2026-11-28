@@ -12,7 +12,7 @@ import { Field, Head } from './config';
 import { clock, failText, shortDay, t } from './strings';
 import { Button, CloseButton, ExternalLink } from './components/button';
 import { Callout, CalloutDescription, CalloutTitle } from './components/callout';
-import { GUIDE } from './desks/shell';
+import { GUIDE } from './hosts/shell';
 import { Dialog, DialogContent, DialogTitle } from './components/dialog';
 import { SegmentedControl } from './components/segmented';
 import { Select, SelectItem } from './components/select';

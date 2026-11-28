@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { deskError, fromPairingLink, originOf } from './shell';
+import { hostError, fromPairingLink, originOf } from './shell';
 
 test('a pairing link gives its origin and code; anything else gives nothing', () => {
   expect(fromPairingLink(' https://studio.tail1234.ts.net/pair?code=482913 ')).toEqual({ address: 'https://studio.tail1234.ts.net', code: '482913' });
@@ -20,10 +20,10 @@ test('an address without a scheme is taken as https, and only http and https are
 });
 
 test("the shell's codes become words, naming the address where it matters", () => {
-  expect(deskError('wrongCode')).toContain('code is wrong');
-  expect(deskError('unreachable', 'https://studio')).toContain('https://studio does not answer');
-  expect(deskError(new Error('notSeismic'), 'https://studio')).toContain('https://studio is not Seismic');
-  expect(deskError('somethingNew')).toContain('(somethingNew)');
+  expect(hostError('wrongCode')).toContain('code is wrong');
+  expect(hostError('unreachable', 'https://studio')).toContain('https://studio does not answer');
+  expect(hostError(new Error('notSeismic'), 'https://studio')).toContain('https://studio is not Seismic');
+  expect(hostError('somethingNew')).toContain('(somethingNew)');
   
-  expect(deskError('other')).toContain('(other)');
+  expect(hostError('other')).toContain('(other)');
 });

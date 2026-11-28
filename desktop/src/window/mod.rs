@@ -1,4 +1,4 @@
-// One native window hosts the current workspace. Each attached webview has a fixed origin.
+// One native window hosts the current host. Each attached webview has a fixed origin.
 //
 // - The navigation guard keeps the window on its origin. Rejected navigations and remote popups
 //   share one browser handoff per second: a page could otherwise open a tab per frame it embeds.
@@ -16,16 +16,16 @@ mod microphone;
 pub mod placed;
 
 #[tauri::command]
-pub async fn workspace_start_dragging(webview: Webview) -> tauri::Result<()> {
-  if !crate::desks::shell(webview.app_handle()).is_current(webview.label()) {
+pub async fn host_start_dragging(webview: Webview) -> tauri::Result<()> {
+  if !crate::hosts::shell(webview.app_handle()).is_current(webview.label()) {
     return Ok(());
   }
   webview.window().start_dragging()
 }
 
 #[tauri::command]
-pub async fn workspace_toggle_maximize(webview: Webview) -> tauri::Result<()> {
-  if !crate::desks::shell(webview.app_handle()).is_current(webview.label()) {
+pub async fn host_toggle_maximize(webview: Webview) -> tauri::Result<()> {
+  if !crate::hosts::shell(webview.app_handle()).is_current(webview.label()) {
     return Ok(());
   }
   let window = webview.window();
@@ -60,7 +60,7 @@ use placed::Placed;
 pub enum Own {
   /// This machine's server at a fixed port. The startup window has no server origin.
   Local(Option<u16>),
-  /// A remote workspace's origin (`https://studio.example.ts.net`).
+  /// A remote host's origin (`https://studio.example.ts.net`).
   Remote(String),
 }
 
@@ -108,7 +108,7 @@ fn bundled_url_at(bundle: &str, path: &str) -> Url {
   Url::parse(&format!("{bundle}{path}")).expect("bundled page URL")
 }
 
-/// Open a workspace page in the browser. The bundled status screen stands in for its origin.
+/// Open a host page in the browser. The bundled status screen stands in for its origin.
 pub fn browser_target(page: Url, own: &Own) -> Option<Url> {
   browser_target_at(BUNDLE, page, own)
 }
@@ -297,10 +297,10 @@ fn show_background(w: &Window) -> tauri::Result<()> {
   w.show()
 }
 
-/// Builds the single native window. Workspace changes leave this window in place.
+/// Builds the single native window. Host changes leave this window in place.
 pub fn create(app: &AppHandle, placed: Option<&Placed>) -> tauri::Result<Window> {
   let mut config = tauri::utils::config::WindowConfig {
-    label: crate::desks::WINDOW.into(), title: "Seismic".into(), visible: false,
+    label: crate::hosts::WINDOW.into(), title: "Seismic".into(), visible: false,
     width: 1440.0, height: 900.0, min_width: Some(720.0), min_height: Some(480.0),
     ..Default::default()
   };
@@ -422,14 +422,14 @@ pub fn build(app: &AppHandle, label: &str, own: Own, placed: Option<&Placed>, ha
     .on_page_load(move |webview, payload| {
       if let PageLoadEvent::Started = payload.event() {
         match wry::desktop_load_event() {
-          Some(wry::DesktopLoadEvent::Committed) => crate::desks::navigation_committed(webview.app_handle(), webview.label(), payload.url()),
-          Some(wry::DesktopLoadEvent::Cancelled) => crate::desks::navigation_cancelled(webview.app_handle(), webview.label()),
-          None => crate::desks::navigation_started(webview.app_handle(), webview.label(), payload.url()),
+          Some(wry::DesktopLoadEvent::Committed) => crate::hosts::navigation_committed(webview.app_handle(), webview.label(), payload.url()),
+          Some(wry::DesktopLoadEvent::Cancelled) => crate::hosts::navigation_cancelled(webview.app_handle(), webview.label()),
+          None => crate::hosts::navigation_started(webview.app_handle(), webview.label(), payload.url()),
         }
       } else {
         let own_page = loaded.at(payload.url());
         if own_page {
-          crate::desks::page_loaded(webview.app_handle(), webview.label(), payload.url());
+          crate::hosts::page_loaded(webview.app_handle(), webview.label(), payload.url());
         }
         if restoring_drafts && own_page {
           let app = webview.app_handle().clone();
@@ -438,11 +438,11 @@ pub fn build(app: &AppHandle, label: &str, own: Own, placed: Option<&Placed>, ha
           let confirms = format!("location.origin === {origin} && window.seismicDraftsReceived === true");
           let _ = webview.eval_with_callback(confirms, move |restored| {
             if restored == "true" {
-              crate::desks::drafts_restored(&app, &label);
+              crate::hosts::drafts_restored(&app, &label);
             }
           });
         }
-        // The check runs in the workspace and in the bundled status page (plus startup/updating when asked).
+        // The check runs in the host and in the bundled status page (plus startup/updating when asked).
         if let Some(check) = check.as_ref().filter(|_| !early_check && (own_page || ((!local || check_bundled) && bundled(payload.url())))) {
           let minimized = webview.window().is_minimized().unwrap_or(false);
           let windows = webview.app_handle().windows().len();
@@ -468,14 +468,14 @@ pub fn build(app: &AppHandle, label: &str, own: Own, placed: Option<&Placed>, ha
     Ok(extra) => builder.additional_browser_args(&format!("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection {extra}")),
     Err(_) => builder,
   };
-  let window = app.get_window(crate::desks::WINDOW).ok_or(tauri::Error::WindowNotFound)?;
+  let window = app.get_window(crate::hosts::WINDOW).ok_or(tauri::Error::WindowNotFound)?;
   let webview = window.add_child(builder, PhysicalPosition::new(0, 0), window.inner_size()?)?;
   if local {
     let app = app.clone();
     let label = label.to_string();
     webview.on_webview_event(move |event| {
       if let WebviewEvent::DragDrop(drag) = event {
-        if let Some(w) = crate::desks::local_view(&app).filter(|w| w.label() == label) {
+        if let Some(w) = crate::hosts::local_view(&app).filter(|w| w.label() == label) {
           crate::dragged(&w, drag);
         }
       }
@@ -541,7 +541,7 @@ fn guard_frames(webview: &Webview, own: Own) -> tauri::Result<()> {
 }
 
 /// Recognize Seismic's document even on engines that omit the navigation response status.
-const WORKSPACE_DOCUMENT: &str = r#"() => {
+const HOST_DOCUMENT: &str = r#"() => {
   const status = performance.getEntriesByType('navigation')[0]?.responseStatus || 0;
   if ((!status || status === 401) && document.querySelector('form[action="/pair"] input[name="code"]')) return true;
   return !!(
@@ -552,15 +552,15 @@ const WORKSPACE_DOCUMENT: &str = r#"() => {
 }"#;
 
 /// Authentication endpoints, including the action of the pairing form, are transient.
-pub(super) fn is_workspace_route(url: &Url) -> bool {
+pub(super) fn is_host_route(url: &Url) -> bool {
   !matches!(url.path(), "/login" | "/pair")
 }
 
 /// Read the live route and draft activation of the same document that passed the marker check.
-pub fn workspace_document(webview: &Webview, origin: &str, timeout: Duration) -> Option<(String, f64)> {
+pub fn host_document(webview: &Webview, origin: &str, timeout: Duration) -> Option<(String, f64)> {
   let (send, receive) = std::sync::mpsc::channel();
   let script = format!(
-    "location.origin === {} && ({WORKSPACE_DOCUMENT})() ? [location.href, window.seismicDraftActivation?.() ?? 0] : null",
+    "location.origin === {} && ({HOST_DOCUMENT})() ? [location.href, window.seismicDraftActivation?.() ?? 0] : null",
     serde_json::json!(origin),
   );
   webview.eval_with_callback(script, move |value| { let _ = send.send(value); }).ok()?;
@@ -570,7 +570,7 @@ pub fn workspace_document(webview: &Webview, origin: &str, timeout: Duration) ->
   // A rejected form submission can show the pairing form at /pair itself.
   // Accept that document while excluding spent authentication links.
   let pairing_form = url.path() == "/pair" && !url.query_pairs().any(|(key, _)| key == "token" || key == "code");
-  (url.origin().ascii_serialization() == origin && (is_workspace_route(&url) || pairing_form))
+  (url.origin().ascii_serialization() == origin && (is_host_route(&url) || pairing_form))
     .then(|| (crate::next_of(&url), activation))
 }
 
@@ -688,7 +688,7 @@ mod tests {
   }
 
   #[test]
-  fn the_browser_opens_a_workspace_page_or_its_origin_from_status() {
+  fn the_browser_opens_a_host_page_or_its_origin_from_status() {
     let remote = Own::Remote("https://[fd7a::2]:4417".into());
     let project = Url::parse("https://[fd7a::2]:4417/projects/lab?view=table#card").unwrap();
     for (bundle, _) in BUNDLES {

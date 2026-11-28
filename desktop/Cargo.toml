@@ -20,7 +20,7 @@ tauri-plugin-dialog = "2"
 tauri-plugin-notification = "2"
 serde_json = { version = "1", features = ["float_roundtrip"] }
 wry = { path = "vendor/wry", default-features = false }
-# TLS with the system's roots: the shell pairs with a remote workspace and checks it answers (desks/remote.rs)
+# TLS with the system's roots: the shell pairs with a remote host and checks it answers (hosts/remote.rs)
 ureq = { version = "2", default-features = false, features = ["json", "tls", "native-certs"] }
 tauri-plugin-updater = "2"
 uuid = { version = "1", features = ["v4"] }

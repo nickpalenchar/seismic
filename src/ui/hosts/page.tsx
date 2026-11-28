@@ -13,17 +13,17 @@ import { Button, IconButton } from '../components/button';
 import { Spinner } from '../components/spinner';
 import { cn } from 'cn';
 import { ConnectForm, errorClass } from './connect';
-import { EditDesk } from './edit';
-import { backFromWorkspaces, currentDesk, type Desk, deskError, desks, LOCAL, onThisMachine, openWorkspaces, readDesks, useDesks, useDesksFailed, usePairing } from './shell';
+import { EditHost } from './edit';
+import { backFromHosts, currentHost, type Host, hostError, hosts, LOCAL, onThisMachine, openHosts, readHosts, useHosts, useHostsFailed, usePairing } from './shell';
 
 
-export const deskPageClass = 'fixed inset-0 overflow-y-auto bg-background';
-export const deskPaneClass = 'frost-pane mx-auto mt-14 mb-12 grid max-w-[720px] gap-5 px-7 pt-6 pb-7';
+export const hostPageClass = 'fixed inset-0 overflow-y-auto bg-background';
+export const hostPaneClass = 'frost-pane mx-auto mt-14 mb-12 grid max-w-[720px] gap-5 px-7 pt-6 pb-7';
 
-export function WorkspacesPage() {
-  const p = t.desks.page;
-  const all = useDesks();
-  const failed = useDesksFailed();
+export function HostsPage() {
+  const p = t.hosts.page;
+  const all = useHosts();
+  const failed = useHostsFailed();
   const pairing = usePairing();
   const [asked] = useState(() => new URLSearchParams(location.search));
   const [adding, setAdding] = useState(asked.has('new'));
@@ -31,15 +31,15 @@ export function WorkspacesPage() {
   const edited = all?.list.find((d) => d.id === editing);
   const here = onThisMachine(all);
   return (
-    <div className={cn(deskPageClass, 'desks-page')}>
-      <div className={deskPaneClass}>
+    <div className={cn(hostPageClass, 'hosts-page')}>
+      <div className={hostPaneClass}>
         <header className="flex items-center gap-3.5">
           <Sign size={34} />
           <div className="min-w-0 flex-1">
             <div className="p-kind">{p.kind}</div>
             <h2 className="m-0">{p.title}</h2>
           </div>
-          <Button size="small" disabled={pairing} onClick={backFromWorkspaces}>
+          <Button size="small" disabled={pairing} onClick={backFromHosts}>
             <ArrowLeft aria-hidden />
             {p.back}
           </Button>
@@ -53,59 +53,59 @@ export function WorkspacesPage() {
             <p className="m-0 text-sm text-muted-foreground">{p.intro}</p>
             <ul className="m-0 grid list-none gap-2 p-0">
               {all.list.map((d) => (
-                <DeskRow key={d.id} desk={d} shown={d.id === all.current} pairing={pairing} onEdit={() => setEditing(d.id)} />
+                <HostRow key={d.id} host={d} shown={d.id === all.current} pairing={pairing} onEdit={() => setEditing(d.id)} />
               ))}
             </ul>
             {adding ? (
               <section className="grid gap-3 rounded-lg border border-border p-4">
-                <h3 className="m-0 text-base">{t.desks.connect.title}</h3>
+                <h3 className="m-0 text-base">{t.hosts.connect.title}</h3>
                 <ConnectForm autoFocus onCancel={() => setAdding(false)} />
               </section>
             ) : (
               <div>
                 <Button onClick={() => setAdding(true)}>
                   <Plus aria-hidden />
-                  {t.desks.newDesk}
+                  {t.hosts.newHost}
                 </Button>
               </div>
             )}
           </>
         )}
       </div>
-      {here && edited && <EditDesk key={edited.id} desk={edited} onClose={() => setEditing(null)} />}
+      {here && edited && <EditHost key={edited.id} host={edited} onClose={() => setEditing(null)} />}
     </div>
   );
 }
 
-/** Where a workspace runs: a monitor for this machine, a cloud for another. */
-export function DeskIcon({ desk, size = 16 }: { desk: Pick<Desk, 'local'>; size?: number }) {
-  const Icon = desk.local ? Monitor : Cloud;
+/** Where a host runs: a monitor for this machine, a cloud for another. */
+export function HostIcon({ host, size = 16 }: { host: Pick<Host, 'local'>; size?: number }) {
+  const Icon = host.local ? Monitor : Cloud;
   return <Icon size={size} strokeWidth={2} className="flex-none text-muted-foreground" aria-hidden />;
 }
 
-function DeskRow({ desk, shown, pairing, onEdit }: { desk: Desk; shown: boolean; pairing: boolean; onEdit: () => void }) {
-  const p = t.desks.page;
+function HostRow({ host, shown, pairing, onEdit }: { host: Host; shown: boolean; pairing: boolean; onEdit: () => void }) {
+  const p = t.hosts.page;
   const [opening, setOpening] = useState(false);
   const [problem, setProblem] = useState('');
   const open = () => {
     setOpening(true);
     setProblem('');
     
-    desks.open(desk.id).then(
+    hosts.open(host.id).then(
       () => setOpening(false),
-      (e) => (setOpening(false), setProblem(deskError(e, desk.origin ?? ''))),
+      (e) => (setOpening(false), setProblem(hostError(e, host.origin ?? ''))),
     );
   };
   return (
-    <li className={cn('desk-row grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 rounded-lg border border-border px-3.5 py-2.5', shown && 'bg-muted')}>
-      <DeskIcon desk={desk} />
+    <li className={cn('host-row grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 rounded-lg border border-border px-3.5 py-2.5', shown && 'bg-muted')}>
+      <HostIcon host={host} />
       <div className="min-w-0">
         <div className="flex flex-wrap items-baseline gap-x-2">
-          <b className="[overflow-wrap:anywhere]">{desk.name}</b>
-          <span className="text-xs text-muted-foreground">{desk.local ? t.desks.thisMachine : t.desks.remote}</span>
+          <b className="[overflow-wrap:anywhere]">{host.name}</b>
+          <span className="text-xs text-muted-foreground">{host.local ? t.hosts.thisMachine : t.hosts.remote}</span>
         </div>
         { }
-        {desk.origin && <div className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{desk.origin}</div>}
+        {host.origin && <div className="text-xs text-muted-foreground [overflow-wrap:anywhere]">{host.origin}</div>}
       </div>
       <div className="flex items-center gap-1.5">
         {shown ? (
@@ -116,7 +116,7 @@ function DeskRow({ desk, shown, pairing, onEdit }: { desk: Desk; shown: boolean;
             {p.open}
           </Button>
         )}
-        <IconButton icon={<Cog />} label={t.desks.settings} variant="ghost" disabled={pairing} onClick={onEdit} />
+        <IconButton icon={<Cog />} label={t.hosts.settings} variant="ghost" disabled={pairing} onClick={onEdit} />
       </div>
       {problem && <p role="alert" className={cn(errorClass, 'col-[2/-1]')}>{problem}</p>}
     </li>
@@ -124,11 +124,11 @@ function DeskRow({ desk, shown, pairing, onEdit }: { desk: Desk; shown: boolean;
 }
 
 /** A remote Seismic's page at this address: the list is this machine's to change. */
-function Elsewhere({ all }: { all: NonNullable<ReturnType<typeof useDesks>> }) {
-  const p = t.desks.page;
+function Elsewhere({ all }: { all: NonNullable<ReturnType<typeof useHosts>> }) {
+  const p = t.hosts.page;
   const [going, setGoing] = useState(false);
   const [problem, setProblem] = useState('');
-  const shown = currentDesk(all);
+  const shown = currentHost(all);
   return (
     <div className="grid justify-items-start gap-3">
       <p className="m-0 text-sm text-muted-foreground">{p.elsewhere}</p>
@@ -137,7 +137,7 @@ function Elsewhere({ all }: { all: NonNullable<ReturnType<typeof useDesks>> }) {
         disabled={going}
         onClick={() => {
           setGoing(true);
-          openWorkspaces(all, shown && shown.id !== LOCAL ? `?edit=${encodeURIComponent(shown.id)}` : '').catch((e) => (setGoing(false), setProblem(deskError(e))));
+          openHosts(all, shown && shown.id !== LOCAL ? `?edit=${encodeURIComponent(shown.id)}` : '').catch((e) => (setGoing(false), setProblem(hostError(e))));
         }}
       >
         {going && <Spinner className="size-3.5" />}
@@ -152,9 +152,9 @@ function Elsewhere({ all }: { all: NonNullable<ReturnType<typeof useDesks>> }) {
 export function Unread() {
   return (
     <div className="grid justify-items-start gap-2">
-      <p className="m-0 text-sm text-muted-foreground">{t.desks.unread}</p>
-      <Button size="small" onClick={readDesks}>
-        {t.desks.retry}
+      <p className="m-0 text-sm text-muted-foreground">{t.hosts.unread}</p>
+      <Button size="small" onClick={readHosts}>
+        {t.hosts.retry}
       </Button>
     </div>
   );

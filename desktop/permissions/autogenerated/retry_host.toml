@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-retry-host"
+description = "Enables the retry_host command without any pre-configured scope."
+commands.allow = ["retry_host"]
+
+[[permission]]
+identifier = "deny-retry-host"
+description = "Denies the retry_host command without any pre-configured scope."
+commands.deny = ["retry_host"]

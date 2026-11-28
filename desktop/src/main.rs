@@ -3,7 +3,7 @@
 //
 // - One Seismic per home: when one runs on the home already ($SEISMIC_HOME/server.json, written by the
 //   server), the window opens on it instead of starting a second. Whoever started it (the app, or
-//   `bun start` in a terminal), it stops when the app quits. A selected remote workspace stays
+//   `bun start` in a terminal), it stops when the app quits. A selected remote host stays
 //   open when only the local server stops.
 // - The server picks no port of its own: 4417 ($SEISMIC_PORT) when free, else one the system hands out.
 // - Quitting stops the server through `POST /api/stop`, the way Ctrl-C does: workers in the middle
@@ -32,18 +32,18 @@
 //   which then updates itself from its checkout as `bun start` does. Installed from a checkout
 //   (`bun run app install`), the shell has both compiled in (SEISMIC_BUILT_CHECKOUT, SEISMIC_BUILT_BUN),
 //   and builds itself anew when desktop/ changes there (update.rs).
-// - Starting again (an update, a new build) restores the window's placement, selected workspace
+// - Starting again (an update, a new build) restores the window's placement, selected host
 //   and route (`relaunch`, window/placed.rs).
-// - Desktop workspaces (docs/design/desktop-workspaces.md): one native window, with a fresh
-//   origin-scoped webview per switch. Workspace state and commands are in desks/, with native
-//   webview policy in window/ and the macOS Workspace menu in menu.rs.
+// - Desktop hosts (docs/design/desktop-hosts.md): one native window, with a fresh
+//   origin-scoped webview per switch. Host state and commands are in hosts/, with native
+//   webview policy in window/ and the macOS Host menu in menu.rs.
 // - On a Mac an Seismic that runs without the app that started it lacks the system's permissions for
 //   that app (the local network): the shell has it end once its workers paused and starts it again
 //   under itself (`orphaned`).
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod desks;
+mod hosts;
 mod menu;
 mod update;
 mod window;
@@ -268,12 +268,12 @@ fn dragged(w: &Webview, drag: &DragDropEvent) {
 }
 
 pub(crate) fn main_window(app: &AppHandle) -> Option<tauri::Window> {
-  app.get_window(desks::WINDOW)
+  app.get_window(hosts::WINDOW)
 }
 
 fn show(app: &AppHandle) {
   if let Some(w) = main_window(app) {
-    desks::show(&w);
+    hosts::show(&w);
   }
 }
 
@@ -399,7 +399,7 @@ fn pause_check_startup(home: &Path) {
 }
 
 /// Brings up the Seismic of this home (the running one, else a new server) and shows its project;
-/// keeps an active remote workspace open if the local server ends.
+/// keeps an active remote host open if the local server ends.
 fn serve(app: AppHandle, seismic: Arc<Seismic>, updates: Arc<update::Updates>, handed_over: bool) {
   let home = home();
   #[cfg(debug_assertions)]
@@ -418,7 +418,7 @@ fn serve(app: AppHandle, seismic: Arc<Seismic>, updates: Arc<update::Updates>, h
     seismic.attaching.store(false, Ordering::SeqCst);
     if let Err(error) = result {
       if seismic.stopping.load(Ordering::SeqCst) { return; }
-      fail(&app, format!("Seismic could not open its local workspace: {error}"));
+      fail(&app, format!("Seismic could not open its local host: {error}"));
     }
   };
   loop {
@@ -434,7 +434,7 @@ fn serve(app: AppHandle, seismic: Arc<Seismic>, updates: Arc<update::Updates>, h
         return;
       }
       // it ended for this shell to start it under itself: the window comes back on the page it showed
-      let page = desks::local_view(&app).and_then(|w| window::page(&w, &Own::Local(Some(port))));
+      let page = hosts::local_view(&app).and_then(|w| window::page(&w, &Own::Local(Some(port))));
       seismic.remember_page(page);
       continue;
     }
@@ -481,7 +481,7 @@ fn start(app: &AppHandle, seismic: &Seismic, updates: &update::Updates, home: &P
   update::server_ready(updates);
   match child.wait() {
     Ok(status) if status.code() == Some(update::EXIT) && !seismic.stopping.load(Ordering::SeqCst) => {
-      let local_page = desks::local_view(app).and_then(|w| window::page(&w, &Own::Local(Some(port))));
+      let local_page = hosts::local_view(app).and_then(|w| window::page(&w, &Own::Local(Some(port))));
       seismic.remember_page(local_page);
       if matches!(update::install(app, seismic, updates), update::Installed::ResumeServer) {
         return Started::Retry;
@@ -496,7 +496,7 @@ fn start(app: &AppHandle, seismic: &Seismic, updates: &update::Updates, home: &P
 /// Keep the remote document alive while its local server is down. Rejoin the normal
 /// attachment loop when the owner starts the server again. Explicit Quit still ends the shell.
 fn local_ended(app: &AppHandle, seismic: &Seismic, home: &Path, error: Option<String>) -> Started {
-  if !seismic.stopping.load(Ordering::SeqCst) && desks::shell(app).disconnect_if_remote() {
+  if !seismic.stopping.load(Ordering::SeqCst) && hosts::shell(app).disconnect_if_remote() {
     seismic.port.store(0, Ordering::SeqCst);
     seismic.child.store(false, Ordering::SeqCst);
     while !seismic.stopping.load(Ordering::SeqCst) {
@@ -548,7 +548,7 @@ fn watch(app: &AppHandle, seismic: &Seismic, home: &Path) -> Started {
 fn navigate(app: &AppHandle, seismic: &Seismic, port: u16, handed_over: bool) -> Result<(), String> {
   let next = seismic.first.lock().unwrap().take().unwrap_or_else(|| "/".into());
   let page = Url::parse(&login_link(port, &next, false)).map_err(|e| e.to_string())?;
-  desks::connect_local(app, port, page, handed_over)
+  hosts::connect_local(app, port, page, handed_over)
 }
 
 pub(crate) fn is_stopping(app: &AppHandle) -> bool {
@@ -559,7 +559,7 @@ pub(crate) fn is_stopping(app: &AppHandle) -> bool {
 fn quit(app: &AppHandle, seismic: &Seismic) -> bool {
   let first = !seismic.stopping.swap(true, Ordering::SeqCst);
   if first {
-    desks::cancel_selection(app);
+    hosts::cancel_selection(app);
   }
   match seismic.port.load(Ordering::SeqCst) {
     // still starting: told once it answers
@@ -646,23 +646,25 @@ fn main() {
     .plugin(tauri_plugin_single_instance::init(|app, _, _| show(app)))
     // the opener's functions only, not its plugin: that puts a script into the page that takes each click
     // on a link with target=_blank and hands it to the plugin over IPC, which the page may not call
-    // (desks/mod.rs, `PAGE`), so the click would do nothing; the shell opens such links itself
+    // (hosts/mod.rs, `PAGE`), so the click would do nothing; the shell opens such links itself
     .plugin(tauri_plugin_dialog::init())
-    // system notifications, which the project page asks for when a card needs the owner (desks/mod.rs, `PAGE`)
+    // system notifications, which the project page asks for when a card needs the owner (hosts/mod.rs, `PAGE`)
     .plugin(tauri_plugin_notification::init())
     .plugin(tauri_plugin_updater::Builder::new().build())
     .invoke_handler(tauri::generate_handler![
-      desks::commands::desks,
-      desks::commands::open_desk,
-      desks::commands::add_desk,
-      desks::commands::rename_desk,
-      desks::commands::pair_desk,
-      desks::commands::remove_desk,
-      desks::commands::retry_desk,
-      window::workspace_start_dragging,
-      window::workspace_toggle_maximize,
-      window::drafts::workspace_draft_checkpoint,
-      window::drafts::workspace_restore_drafts,
+      hosts::commands::hosts,
+      hosts::commands::open_host,
+      hosts::commands::add_host,
+      hosts::commands::rename_host,
+      hosts::commands::pair_host,
+      hosts::commands::remove_host,
+      hosts::commands::retry_host,
+      hosts::commands::desks,
+      hosts::commands::open_desk,
+      window::host_start_dragging,
+      window::host_toggle_maximize,
+      window::drafts::host_draft_checkpoint,
+      window::drafts::host_restore_drafts,
     ])
     .setup(move |app| {
       let handle = app.handle().clone();
@@ -689,10 +691,10 @@ fn main() {
       // The single-instance plugin initializes before setup. Only the primary consumes this.
       let saved = placed::take(&home());
       let primary = placed::primary(&saved).cloned();
-      let local = saved.iter().find(|p| p.desk == desks::LOCAL);
+      let local = saved.iter().find(|p| p.host == hosts::LOCAL);
       *for_setup.first.lock().unwrap() = local.map(|p| p.next.clone());
       let handed_over = local.is_some();
-      app.manage(Arc::new(desks::Shell::new(home(), saved)));
+      app.manage(Arc::new(hosts::Shell::new(home(), saved)));
       app.manage(for_setup.clone());
       if cfg!(target_os = "macos") {
         app.set_menu(menu::menu(&handle)?)?;
@@ -701,27 +703,27 @@ fn main() {
       app.on_menu_event(move |app, event| {
         let id = event.id().as_ref();
         if id == "browser" {
-          if let Some(w) = desks::active_view(app) {
-            if let (Ok(url), Some((_, own))) = (w.url(), desks::shell(app).desk_of(w.label())) {
+          if let Some(w) = hosts::active_view(app) {
+            if let (Ok(url), Some((_, own))) = (w.url(), hosts::shell(app).host_of(w.label())) {
               let port = match &own { Own::Local(port) => *port, _ => None };
               if let Some(target) = window::browser_target(url, &own) {
                 open_outside(port, &target);
               }
             }
           }
-        } else if let Some(desk) = id.strip_prefix(menu::DESK) {
-          menu::select(app, desk, None);
-        } else if id == menu::NEW_DESK {
-          menu::select(app, desks::LOCAL, Some("/workspaces?new"));
+        } else if let Some(host) = id.strip_prefix(menu::HOST) {
+          menu::select(app, host, None);
+        } else if id == menu::NEW_HOST {
+          menu::select(app, hosts::LOCAL, Some("/hosts?new"));
         } else if id == "quit" && !quit(app, &for_menu) {
           app.exit(0);
         }
       });
       let native = window::create(&handle, primary.as_ref())?;
-      let startup = window::build(&handle, desks::STARTUP, Own::Local(None), None, false)?;
+      let startup = window::build(&handle, hosts::STARTUP, Own::Local(None), None, false)?;
       startup.navigate(window::bundled_url("/"))?;
       window::show_placed(&native, primary.as_ref(), primary.as_ref().is_some_and(|p| p.focused))?;
-      desks::restore_selected(&handle).map_err(std::io::Error::other)?;
+      hosts::restore_selected(&handle).map_err(std::io::Error::other)?;
       let updates = update::start(&handle, for_setup.clone());
       let seismic = for_setup.clone();
       thread::spawn(move || serve(handle, seismic, updates, handed_over));
@@ -739,7 +741,7 @@ fn main() {
       label,
       event: WindowEvent::CloseRequested { api, .. },
       ..
-    } if label == desks::WINDOW => {
+    } if label == hosts::WINDOW => {
       api.prevent_close();
       if cfg!(target_os = "macos") {
         // as Mac apps do: the window goes, the app stays in the Dock

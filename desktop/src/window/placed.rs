@@ -1,5 +1,5 @@
-// Relaunch state: one native placement, the selected workspace, and routes and drafts for
-// workspaces previously visited. Older multi-window snapshots remain readable.
+// Relaunch state: one native placement, the selected host, and routes and drafts for
+// hosts previously visited. Older multi-window snapshots remain readable.
 
 use std::{
   fs,
@@ -12,15 +12,15 @@ use serde_json::{json, Value};
 use tauri::{LogicalPosition, LogicalSize, Window};
 use uuid::Uuid;
 
-use crate::{desks::LOCAL, now_ms};
+use crate::{hosts::LOCAL, now_ms};
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Placed {
   /// This record owns the single native window. Older snapshots used the focused window.
   pub primary: bool,
-  /// The workspace's id on the list.
-  pub desk: String,
-  /// A remote one's origin: reopened only while the workspace is still there.
+  /// The host's id on the list.
+  pub host: String,
+  /// A remote one's origin: reopened only while the host is still there.
   pub origin: Option<String>,
   pub x: f64,
   pub y: f64,
@@ -36,9 +36,9 @@ pub struct Placed {
   pub next: String,
   /// The window the owner was in.
   pub focused: bool,
-  /// Unsent work sampled from a live workspace, independent of its server handover.
+  /// Unsent work sampled from a live host, independent of its server handover.
   pub drafts: Vec<(String, String)>,
-  /// Identifies the last workspace document's draft copy when the window is showing status.
+  /// Identifies the last host document's draft copy when the window is showing status.
   pub draft_checkpoint: Option<Uuid>,
 }
 
@@ -58,7 +58,7 @@ impl Placed {
     let (at, size) = bounds(w, minimized)?;
     Some(Placed {
       primary: true,
-      desk: LOCAL.into(),
+      host: LOCAL.into(),
       x: at.x,
       y: at.y,
       width: size.width,
@@ -75,7 +75,7 @@ impl Placed {
 
   fn json(&self) -> Value {
     let mut value = json!({
-      "primary": self.primary, "desk": self.desk, "origin": self.origin, "x": self.x, "y": self.y, "width": self.width, "height": self.height,
+      "primary": self.primary, "host": self.host, "origin": self.origin, "x": self.x, "y": self.y, "width": self.width, "height": self.height,
       "maximized": self.maximized, "fullscreen": self.fullscreen, "minimized": self.minimized,
       "visible": self.visible, "next": self.next, "focused": self.focused,
     });
@@ -93,7 +93,8 @@ impl Placed {
     let b = |k: &str| v[k].as_bool().unwrap_or(false);
     Some(Placed {
       primary: b("primary"),
-      desk: v["desk"].as_str().unwrap_or(LOCAL).to_string(),
+      // `desk` is its name in files an earlier version wrote
+      host: v["host"].as_str().or_else(|| v["desk"].as_str()).unwrap_or(LOCAL).to_string(),
       origin: v["origin"].as_str().map(String::from),
       x: n("x")?,
       y: n("y")?,
@@ -134,7 +135,7 @@ fn restored_bounds(w: &Window) -> Option<(LogicalPosition<f64>, LogicalSize<f64>
     return None;
   }
   // The minimized window's live bounds can belong to its taskbar icon. Use the restore rectangle,
-  // converted from workspace to screen coordinates and from frame size to content size.
+  // converted from host to screen coordinates and from frame size to content size.
   let monitor = w.current_monitor().ok()??;
   let scale = monitor.scale_factor();
   let rect = placement.rcNormalPosition;
@@ -286,11 +287,11 @@ fn stage_at(path: PathBuf, windows: &[Placed], installer: bool, ticket: Option<U
   Ok(Staged(Some(path)))
 }
 
-/// Read the explicitly selected workspace, or migrate the focused legacy window.
+/// Read the explicitly selected host, or migrate the focused legacy window.
 pub fn primary(saved: &[Placed]) -> Option<&Placed> {
   saved.iter().find(|p| p.primary)
     .or_else(|| saved.iter().find(|p| p.focused && p.visible && !p.minimized))
-    .or_else(|| saved.iter().find(|p| p.desk == LOCAL))
+    .or_else(|| saved.iter().find(|p| p.host == LOCAL))
     .or_else(|| saved.first())
 }
 
@@ -384,8 +385,8 @@ fn read_saved_for_launch(home: &Path, consume: bool, ticket: Option<Uuid>) -> Ve
     (None, Some(v)) => Placed::read(&v).into_iter().collect(),
     (None, None) => vec![],
   };
-  windows.sort_by_key(|p| p.desk != LOCAL);
-  windows.dedup_by(|a, b| a.desk == b.desk);
+  windows.sort_by_key(|p| p.host != LOCAL);
+  windows.dedup_by(|a, b| a.host == b.host);
   windows
 }
 
@@ -394,12 +395,12 @@ mod tests {
   use super::*;
 
   #[test]
-  fn the_selected_workspace_takes_precedence_over_legacy_window_focus() {
-    let local = Placed { desk: LOCAL.into(), focused: true, visible: true, ..Default::default() };
-    let mut remote = Placed { desk: "studio".into(), primary: true, ..Default::default() };
-    assert_eq!(primary(&[local.clone(), remote.clone()]).map(|p| p.desk.as_str()), Some("studio"));
+  fn the_selected_host_takes_precedence_over_legacy_window_focus() {
+    let local = Placed { host: LOCAL.into(), focused: true, visible: true, ..Default::default() };
+    let mut remote = Placed { host: "studio".into(), primary: true, ..Default::default() };
+    assert_eq!(primary(&[local.clone(), remote.clone()]).map(|p| p.host.as_str()), Some("studio"));
     remote.primary = false;
-    assert_eq!(primary(&[local, remote]).map(|p| p.desk.as_str()), Some(LOCAL));
+    assert_eq!(primary(&[local, remote]).map(|p| p.host.as_str()), Some(LOCAL));
   }
 
   #[test]
@@ -422,7 +423,7 @@ mod tests {
   #[test]
   fn only_the_primary_launch_cleans_up_an_interrupted_rebuild() {
     let home = home("abandoned-rebuild");
-    let windows = [Placed { desk: LOCAL.into(), visible: true, focused: true, next: "/p/abandoned".into(), ..Default::default() }];
+    let windows = [Placed { host: LOCAL.into(), visible: true, focused: true, next: "/p/abandoned".into(), ..Default::default() }];
     let abandoned = publish_rebuild(&home, &windows).unwrap();
     let abandoned_ticket = abandoned.ticket();
     // Model an interruption after publication, before the old process can clean up.
@@ -473,7 +474,7 @@ mod tests {
     use std::os::unix::fs::PermissionsExt;
 
     let home = home("installer-discard");
-    let windows = [Placed { desk: LOCAL.into(), visible: true, next: "/p/installing".into(), ..Default::default() }];
+    let windows = [Placed { host: LOCAL.into(), visible: true, next: "/p/installing".into(), ..Default::default() }];
     let installer = stage(&home, &windows, true).unwrap().publish_for_installer(&home).unwrap();
     let path = home.join(FILE);
     assert_eq!(read_saved(&home, false), windows);
@@ -505,7 +506,7 @@ mod tests {
   fn the_windows_come_back_once_this_machines_first() {
     let home = home("all");
     let remote = Placed {
-      desk: "a".into(),
+      host: "a".into(),
       origin: Some("https://studio".into()),
       width: 900.0,
       height: 700.0,
@@ -514,7 +515,7 @@ mod tests {
       ..Default::default()
     };
     let local = Placed {
-      desk: LOCAL.into(),
+      host: LOCAL.into(),
       width: 1440.0,
       height: 900.0,
       minimized: true,
@@ -532,7 +533,7 @@ mod tests {
   fn an_installer_relaunch_restores_remote_windows_and_drafts_after_a_long_install() {
     let home = home("installer");
     let remote = Placed {
-      desk: "lab".into(),
+      host: "lab".into(),
       origin: Some("https://lab".into()),
       next: "/p/lab".into(),
       drafts: vec![("seismic-drafts-project".into(), "unsent".into())],
@@ -560,7 +561,7 @@ mod tests {
   fn a_snapshot_is_fresh_again_after_an_installer_error_dialog() {
     let home = home("installer-dialog");
     let placements = [Placed {
-      desk: "lab".into(),
+      host: "lab".into(),
       origin: Some("https://lab".into()),
       next: "/p/lab".into(),
       drafts: vec![("seismic-drafts-lab".into(), "unsent".into())],
@@ -585,9 +586,15 @@ mod tests {
     fs::write(home.join(FORMER), former.to_string()).unwrap();
     let taken = take(&home);
     assert_eq!(taken.len(), 1);
-    assert_eq!((taken[0].desk.as_str(), taken[0].next.as_str(), taken[0].maximized), (LOCAL, "/x", true));
+    assert_eq!((taken[0].host.as_str(), taken[0].next.as_str(), taken[0].maximized), (LOCAL, "/x", true));
     assert!(!taken[0].minimized);
     let _ = fs::remove_dir_all(&home);
+  }
+
+  #[test]
+  fn a_window_saved_under_its_former_desk_field_keeps_its_host() {
+    let read = Placed::read(&json!({ "desk": "studio", "x": 0, "y": 0, "width": 1, "height": 1 })).unwrap();
+    assert_eq!(read.host, "studio");
   }
 
   #[test]
@@ -595,7 +602,7 @@ mod tests {
     let home = home("stale");
     fs::write(
       home.join(FILE),
-      json!({ "at": 1, "windows": [{ "desk": "local", "x": 0, "y": 0, "width": 1, "height": 1 }] }).to_string(),
+      json!({ "at": 1, "windows": [{ "host": "local", "x": 0, "y": 0, "width": 1, "height": 1 }] }).to_string(),
     )
     .unwrap();
     assert_eq!(take(&home), vec![]);

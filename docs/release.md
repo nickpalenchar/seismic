@@ -185,7 +185,7 @@ bun run build:app
 
 Not signed; the release notes say how to check a download against `SHA256SUMS`.
 
-Windows is not built for now: its WebView2 app check (`scripts/check-app-desks.ts`) failed on
+Windows is not built for now: its WebView2 app check (`scripts/check-app-hosts.ts`) failed on
 `v0.2.0-rc.3`. To bring it back, restore the `windows-x64` entries in the matrix of
 `.github/workflows/build.yml` and in `RELEASE` (`scripts/release.ts`), and the SmartScreen note in
 `INSTALL`.

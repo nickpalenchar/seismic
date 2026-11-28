@@ -3,7 +3,7 @@ import { api } from './api';
 import { afterAttachments, attachmentSwitch, beginAttachment } from './attachmentSwitch';
 import { fileTo } from './shots';
 
-test('a workspace switch sees pending files from lookup through inserting the final path', async () => {
+test('a host switch sees pending files from lookup through inserting the final path', async () => {
   const found = Promise.withResolvers<string | null>();
   const uploaded = Promise.withResolvers<string>();
   const sending = Promise.withResolvers<void>();

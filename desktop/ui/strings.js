@@ -12,10 +12,10 @@ window.SEISMIC_STRINGS = {
     "retry": "Try again",
     "retrying": "Trying …",
     "help": "Recovery help",
-    "others": "Switch workspace",
+    "others": "Switch host",
     "switching": "Switching to {0} …",
     "gone": "{0} is no longer available.",
-    "drafts": "Couldn’t save the drafts from this workspace. Reconnect it or use Forward to return to its page, then try again.",
+    "drafts": "Couldn’t save the drafts from this host. Reconnect it or use Forward to return to its page, then try again.",
     "switchFailed": "Couldn’t switch to {0}. Try again."
   }
 };

@@ -35,7 +35,7 @@ const binary = process.argv[2] ?? "";
 if (!binary) throw new Error("usage: bun desktop/spike/run.ts <webview-spike binary>");
 
 const LOCAL = 8900;
-const DESKS = { 8901: "desk-a", 8902: "desk-b" } as Record<number, string>;
+const HOSTS = { 8901: "host-a", 8902: "host-b" } as Record<number, string>;
 const FOREIGN = 8903;
 const GATE_PROBE = "gate-probe";
 const FRAME_COMMANDS = ["ping_a", "ping_b"] as const;
@@ -62,11 +62,11 @@ const hasCookie = (req: Request, port: number) => (req.headers.get("cookie") ?? 
 
 function httpsCookiePage(req: Request, port: number) {
   const loginRedirect = new URL(req.url).searchParams.get("n") === "1";
-  const response = html(`<title>${DESKS[port]}</title><h1>${DESKS[port]}</h1><script>
+  const response = html(`<title>${HOSTS[port]}</title><h1>${HOSTS[port]}</h1><script>
     (async () => {
       const reload = performance.getEntriesByType('navigation')[0]?.type === 'reload';
       await fetch('/report', { method: 'POST', body: JSON.stringify({
-        case: 'cookie', win: ${JSON.stringify(DESKS[port])}, origin: location.origin,
+        case: 'cookie', win: ${JSON.stringify(HOSTS[port])}, origin: location.origin,
         n: reload ? 2 : ${loginRedirect ? 1 : 0}, cookie: ${hasCookie(req, port)}
       }) });
       if (${loginRedirect} && !reload) location.reload();
@@ -119,12 +119,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 </script>`;
 
 function frameFixtures(port: number) {
-  const win = DESKS[port]!;
-  const other = Number(Object.keys(DESKS).find((p) => Number(p) !== port));
+  const win = HOSTS[port]!;
+  const other = Number(Object.keys(HOSTS).find((p) => Number(p) !== port));
   return [
     { frame: "same", port },
     { frame: "sandboxed", port },
-    { frame: "otherdesk", port: other },
+    { frame: "otherhost", port: other },
     { frame: "foreign", port: FOREIGN },
     { frame: "redirect-frame", port: FOREIGN },
   ].map((fixture) => {
@@ -134,9 +134,9 @@ function frameFixtures(port: number) {
   });
 }
 
-function deskPage(req: Request, port: number) {
+function hostPage(req: Request, port: number) {
   const n = Number(new URL(req.url).searchParams.get("n") ?? "0");
-  const win = DESKS[port]!;
+  const win = HOSTS[port]!;
   const away = (c: string) => `${at(FOREIGN)}/land?case=${c}&win=${win}`;
   return html(`<title>${win}</title><h1>${win} at ${at(port)}</h1><p>device cookie: ${hasCookie(req, port)}</p><div id=frames></div>
 <a id=link href="${away("link")}">away</a>
@@ -227,14 +227,14 @@ async function handle(req: Request, port: number): Promise<Response> {
     
     return new Response("ok", { headers: { "Access-Control-Allow-Origin": "*" } });
   }
-  events.push({ source: "http", port, method: req.method, path, case: url.searchParams.get("case"), win: url.searchParams.get("win"), cookie: DESKS[port] ? hasCookie(req, port) : undefined });
+  events.push({ source: "http", port, method: req.method, path, case: url.searchParams.get("case"), win: url.searchParams.get("win"), cookie: HOSTS[port] ? hasCookie(req, port) : undefined });
   if (path === "/frame") return framePage(req);
   if (port === 8902 && path === `/${GATE_PROBE}` && mode.includes("main-frame")) return gateProbePage();
   if (path === "/land") return html(`<h1>left the window's origin: ${url.searchParams.get("case")}</h1>`);
   if (path === "/redirect") return new Response(null, { status: 302, headers: { location: url.searchParams.get("to")! } });
   if (path === "/meta") return html(`<meta http-equiv="refresh" content="0;url=${url.searchParams.get("to")}">`);
   if (port === LOCAL && path === "/local") return localPage();
-  if (!DESKS[port]) return new Response("not found", { status: 404 });
+  if (!HOSTS[port]) return new Response("not found", { status: 404 });
   if (path === "/api/pair" && req.method === "POST") {
     const { code } = await req.json();
     if (code !== "123456") return Response.json({ error: "wrong code" }, { status: 401 });
@@ -256,11 +256,11 @@ async function handle(req: Request, port: number): Promise<Response> {
       },
     });
   }
-  if (path === "/") return tls && !mode.startsWith("frames-https") ? httpsCookiePage(req, port) : deskPage(req, port);
+  if (path === "/") return tls && !mode.startsWith("frames-https") ? httpsCookiePage(req, port) : hostPage(req, port);
   return new Response("not found", { status: 404 });
 }
 
-for (const port of [LOCAL, ...Object.keys(DESKS).map(Number), FOREIGN]) {
+for (const port of [LOCAL, ...Object.keys(HOSTS).map(Number), FOREIGN]) {
   Bun.serve({ hostname: "127.0.0.1", port, tls: port === LOCAL ? undefined : tls, fetch: (req) => handle(req, port) });
 }
 
@@ -279,13 +279,13 @@ type Check = { name: string; pass: boolean; detail?: unknown };
 const checks: Check[] = [];
 const exceptions: { mode: string; name: string; events: Event[] }[] = [];
 const check = (name: string, pass: boolean, detail?: unknown) => checks.push({ name: `[${mode}] ${name}`, pass, detail: pass ? undefined : detail });
-const OWN: Record<string, { cmd: string; origin: string }> = { "desk-a": { cmd: "ping_a", origin: at(8901) }, "desk-b": { cmd: "ping_b", origin: at(8902) }, main: { cmd: "ping_local", origin: at(LOCAL) } };
+const OWN: Record<string, { cmd: string; origin: string }> = { "host-a": { cmd: "ping_a", origin: at(8901) }, "host-b": { cmd: "ping_b", origin: at(8902) }, main: { cmd: "ping_local", origin: at(LOCAL) } };
 
 function judgeFrameProbes(ran: Event[]) {
   const reports = events.filter((e) => e.source === "page" && e.case === "frame");
   const post = mode.includes("no-postmessage") ? "no handler" : "sent";
-  for (const [deskPort, win] of Object.entries(DESKS)) {
-    for (const { frame, port, url, sandbox } of frameFixtures(Number(deskPort))) {
+  for (const [hostPort, win] of Object.entries(HOSTS)) {
+    for (const { frame, port, url, sandbox } of frameFixtures(Number(hostPort))) {
       const evidence = reports.filter((e) => e.win === win && e.frame === frame);
       const report = evidence[0];
       const caller = sandbox ? "null" : at(port);
@@ -336,7 +336,7 @@ function judgeGate() {
     check(name, evidence.some((e) => e.mainFrame === mainFrame && e.origin === origin && e.expectedOrigin === expectedOrigin),
       { win, url, mainFrame, origin, expectedOrigin, evidence });
   }
-  for (const [port, win] of Object.entries(DESKS)) {
+  for (const [port, win] of Object.entries(HOSTS)) {
     const own = at(Number(port));
     for (const { frame, url, sandbox } of frameFixtures(Number(port))) {
       requireDrop(`WKWebView dropped ${win}'s ${frame} subframe at the gate`, win, url, false, sandbox ? "null" : new URL(url).origin, own);
@@ -398,20 +398,20 @@ function judgeCommands(expectTop: boolean, quirk = false) {
 }
 
 function judgeGuard(navigated: boolean) {
-  const sent = events.filter((e) => e.source === "http" && (e.port === FOREIGN || (DESKS[e.port] && e.win && e.win !== DESKS[e.port])));
+  const sent = events.filter((e) => e.source === "http" && (e.port === FOREIGN || (HOSTS[e.port] && e.win && e.win !== HOSTS[e.port])));
   const rendered = events.filter((e) => e.source === "page" && (e.case === "frame-loaded" || e.case === "frame")
-    && e.port !== Number(Object.keys(DESKS).find((p) => DESKS[Number(p)] === e.win)));
-  check("no page of another origin rendered in a workspace window's frames", rendered.length === 0, rendered);
+    && e.port !== Number(Object.keys(HOSTS).find((p) => HOSTS[Number(p)] === e.win)));
+  check("no page of another origin rendered in a host window's frames", rendered.length === 0, rendered);
   
   
   if (os === "windows") {
     if (sent.length) console.log(`note [${mode}] refused navigations whose GET still reached the other origin: ${sent.map((e) => `${e.win}:${e.case}`).join(", ")}`);
   } else check("no request reached another origin (navigations, redirects, frames)", sent.length === 0, sent);
   const offOrigin = events.filter((e) => e.source === "shell" && e.kind === "load" && e.window !== "main" && !e.url.startsWith(OWN[e.window]!.origin));
-  check("no workspace window loaded a page off its origin", offOrigin.length === 0, offOrigin);
+  check("no host window loaded a page off its origin", offOrigin.length === 0, offOrigin);
   if (!navigated) return;
   const stayed = events.filter((e) => e.case === "nav-stayed").map((e) => `${e.win}:${e.step}`);
-  for (const win of Object.values(DESKS)) {
+  for (const win of Object.values(HOSTS)) {
     const missing = ["js", "link", "redirect", "form", "open"].filter((s) => !stayed.includes(`${win}:${s}`));
     check(`${win} stayed on its page through js, link, redirect, form and window.open`, missing.length === 0, { missing, navs: events.filter((e) => e.kind === "nav" && e.window === win) });
   }
@@ -431,8 +431,8 @@ const log: Record<string, Event[]> = {};
 
 console.log(`Checking ${scheme.toUpperCase()} cookies (${cookieAttributes})`);
 log.first = await runMode("first", { SPIKE_RUN: "first", SPIKE_SECONDS: tls ? "8" : "20" });
-for (const [deskPort, win] of Object.entries(DESKS)) {
-  const port = Number(deskPort);
+for (const [hostPort, win] of Object.entries(HOSTS)) {
+  const port = Number(hostPort);
   const cookies = events.filter((e) => e.source === "page" && e.case === "cookie" && e.win === win && e.port === port && e.origin === at(port));
   const authenticatedLoads = events.filter((e) => e.source === "http" && e.port === port && e.method === "GET" && e.path === "/" && e.cookie);
   check(`${win} has the ${scheme.toUpperCase()} cookie after the login redirect and ${tls ? "on reload" : "on a second load"}`,
@@ -458,7 +458,7 @@ if (!tls) {
 }
 
 log.again = await runMode("again", { SPIKE_RUN: "again", SPIKE_SECONDS: "8" });
-for (const [port, win] of Object.entries(DESKS)) {
+for (const [port, win] of Object.entries(HOSTS)) {
   const cookies = events.filter((e) => e.source === "page" && e.case === "cookie" && e.win === win && e.port === Number(port) && e.origin === at(Number(port)));
   const requests = events.filter((e) => e.source === "http" && e.port === Number(port));
   check(`${win} still has the ${scheme.toUpperCase()} cookie on relaunch without another login`,

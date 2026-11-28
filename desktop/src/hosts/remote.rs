@@ -64,7 +64,7 @@ fn get(origin: &str, path: &str) -> Result<ureq::Response, Health> {
 
 /// Asks `origin` whether Seismic answers there (`GET /api/v1/health`), without the window's device
 /// cookie (the shell has none of its own): Seismic names itself in a few bytes, however large its
-/// workspace, or returns its JSON refusal (`notPaired`). A Seismic from before that route does not
+/// host, or returns its JSON refusal (`notPaired`). A Seismic from before that route does not
 /// know it (a 404, or its "Not connected" page to a device it does not know) and is asked for its
 /// projects instead.
 pub fn health(origin: &str) -> Health {
@@ -270,7 +270,7 @@ mod tests {
   }
 
   #[test]
-  fn a_large_workspace_answers_on_opening_and_on_retrying() {
+  fn a_large_host_answers_on_opening_and_on_retrying() {
     let studio = serve(vec![("/api/v1/health", "200 OK", HEALTHY.into()), ("/api/projects", "200 OK\r\nX-Seismic: projects", many_projects())]);
     assert_eq!(health(&studio), Health::Seismic);
     assert_eq!(health(&studio), Health::Seismic);
@@ -354,7 +354,7 @@ mod tests {
   }
 
   #[test]
-  fn marked_non_json_projects_cannot_authorize_a_workspace_or_pairing() {
+  fn marked_non_json_projects_cannot_authorize_a_host_or_pairing() {
     for content_type in ["text/html; charset=utf-8", "text/plain"] {
       let marked = format!("200 OK\r\nX-Seismic: projects\r\nContent-Type: {content_type}");
       let studio = serve(vec![("/api/projects", &marked, "<!doctype html><title>Sign in</title>".into())]);

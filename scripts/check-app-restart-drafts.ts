@@ -239,7 +239,7 @@ try {
   
   
   writeFileSync(join(home, 'app-windows.json'), JSON.stringify({ at: Date.now(), windows: [{
-    desk: 'local', x: 40, y: 40, width: 900, height: 700, visible: false, next: '/',
+    host: 'local', x: 40, y: 40, width: 900, height: 700, visible: false, next: '/',
   }] }));
   const desktop = startChecked(`desktop app ${program} (local server ${local})`, [program], env, keep ? undefined : join(dir, 'app.stderr'));
   app = desktop.child;

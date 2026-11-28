@@ -434,8 +434,8 @@ Safety rules:
   and treats what the proxy forwards as remote, so those devices pair like any other. The proxy must
   pass `Host` through and set `X-Forwarded-For`, `-Host` and `-Proto`. Chosen over a `tailscale serve`
   entry on port 443 because that port is then free for the proxy (2026-11-20).
-- The desktop shell's workspace boundaries, HTTP pairing, device cookie compatibility and
-  recovery rules are in [Desktop workspaces](design/desktop-workspaces.md).
+- The desktop shell's host boundaries, HTTP pairing, device cookie compatibility and
+  recovery rules are in [Desktop hosts](design/desktop-hosts.md).
 - Landing never loses work: nothing is force-pushed, a direct push only fast-forwards, a merge is
   pinned to the head that was checked; a clone is deleted only when nothing on it would be lost.
 - Approval comes only from the card's button after the demo, never from a list or from words
@@ -516,5 +516,5 @@ Safety rules:
   follows.
 - [Code organization](design/code-organization.md): how the server code is laid out (layers, and
   `src/server/llms/` for built-in skills and their prompts) and the file header practice.
-- [Desktop workspaces](design/desktop-workspaces.md) covers native origin isolation, pairing,
+- [Desktop hosts](design/desktop-hosts.md) covers native origin isolation, pairing,
   setup, recovery and compatibility across the three webview engines.

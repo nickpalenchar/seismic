@@ -1,4 +1,4 @@
-// The shell selects one workspace for its native window. Switching replaces only the webview,
+// The shell selects one host for its native window. Switching replaces only the webview,
 // whose capability and native guards belong to one origin for its lifetime.
 
 mod attachments;
@@ -20,63 +20,66 @@ use tauri::{ipc::CapabilityBuilder, AppHandle, Manager, Url, Webview, Window};
 use uuid::Uuid;
 
 use attachments::OnBack;
-pub use list::{Desks, LOCAL};
+pub use list::{Hosts, LOCAL};
 use remote::Health;
 
 use crate::window::{self, placed::Placed, Own};
 
-/// What every workspace's page may ask of the shell: move the window from its bar, show the system's
-/// notifications, list the workspaces and switch workspaces.
+/// What every host's page may ask of the shell: move the window from its bar, show the system's
+/// notifications, list the hosts and switch hosts.
 const PAGE: &[&str] = &[
-  "allow-workspace-start-dragging",
-  "allow-workspace-toggle-maximize",
+  "allow-host-start-dragging",
+  "allow-host-toggle-maximize",
   "notification:allow-is-permission-granted",
   "notification:allow-request-permission",
   "notification:allow-notify",
+  "allow-hosts",
+  "allow-open-host",
+  // their former names, for the pages of a remote Seismic of an earlier version (commands.rs)
   "allow-desks",
   "allow-open-desk",
 ];
 
 /// What this machine's page may besides: change the list.
-const LOCAL_PAGE: &[&str] = &["allow-add-desk", "allow-rename-desk", "allow-pair-desk", "allow-remove-desk"];
+const LOCAL_PAGE: &[&str] = &["allow-add-host", "allow-rename-host", "allow-pair-host", "allow-remove-host"];
 #[cfg(not(target_os = "linux"))]
-const DRAFTS: &[&str] = &["allow-workspace-draft-checkpoint", "allow-workspace-restore-drafts"];
+const DRAFTS: &[&str] = &["allow-host-draft-checkpoint", "allow-host-restore-drafts"];
 #[cfg(target_os = "linux")]
-const DRAFTS: &[&str] = &["allow-workspace-restore-drafts"];
+const DRAFTS: &[&str] = &["allow-host-restore-drafts"];
 
 /// The startup window has no server origin or native capability.
 pub const WINDOW: &str = "main";
 pub const STARTUP: &str = "startup";
 
-/// The workspace currently in the window.
+/// The host currently in the window.
 #[derive(Clone)]
-struct WorkspaceView {
+struct HostView {
   label: String,
-  desk: String,
+  host: String,
   own: Own,
   /// The last page at this origin, also used while showing the bundled status page.
   next: String,
   /// The main-document load under way, before it commits or times out.
   provisional: Option<ProvisionalLoad>,
-  /// The route that load asked for before redirects, kept until a workspace document verifies.
+  /// The route that load asked for before redirects, kept until a host document verifies.
   /// Recovery fetches and Try again opens it; restoration keeps `next`, the route last verified.
   requested: Option<String>,
   /// The rejected document Back may restore from the recovery screen.
   failed_document: Option<String>,
-  /// Why the window shows the status page instead of the workspace (remote.rs, `Health::code`).
+  /// Why the window shows the status page instead of the host (remote.rs, `Health::code`).
   problem: Option<&'static str>,
   /// The backup until a document at this window's origin confirms receipt.
   drafts: Vec<(String, String)>,
   draft_checkpoint: Option<Uuid>, // only for a placement saved by an older shell
   awaiting_drafts: bool,
   departure: Departure,
-  /// The most recent workspace activation whose route was accepted.
+  /// The most recent host activation whose route was accepted.
   route_activation: f64,
   /// The current main-document load, verification, or cache refresh (`verify_load`).
   loading: Option<u64>,
   /// The last main-document commit, kept while a replacement load is provisional.
   committed_load: Option<u64>,
-  /// Verification of the visible workspace document survives a provisional replacement.
+  /// Verification of the visible host document survives a provisional replacement.
   visible_load: VisibleLoad,
   /// A same-origin sign-in has been queued and can still replace the old local document.
   local_reloading: Option<Instant>,
@@ -91,7 +94,7 @@ struct ProvisionalLoad {
   route: Option<String>,
 }
 
-impl WorkspaceView {
+impl HostView {
   fn keep_load_destination(&mut self) {
     if let Some(load) = self.provisional.take() {
       if self.requested != load.route {
@@ -104,7 +107,7 @@ impl WorkspaceView {
   fn start_load(&mut self, url: &Url) {
     let route = remote_route(&self.own, url);
     // History restores the committed URL. A rejected redirect target must
-    // keep the route that led there until a workspace document verifies.
+    // keep the route that led there until a host document verifies.
     let restores_failure = self.problem.is_some() && route.as_ref().is_some_and(|route|
       self.failed_document.as_ref().is_some_and(|failed| route.split('#').next() == failed.split('#').next())
     );
@@ -131,11 +134,11 @@ impl WorkspaceView {
 }
 
 fn remote_route(own: &Own, url: &Url) -> Option<String> {
-  (own.at(url) && window::is_workspace_route(url)).then(|| crate::next_of(url))
+  (own.at(url) && window::is_host_route(url)).then(|| crate::next_of(url))
 }
 
-fn is_saved_workspace_route(origin: &str, next: &str) -> bool {
-  Url::parse(&format!("{origin}{next}")).is_ok_and(|url| window::is_workspace_route(&url))
+fn is_saved_host_route(origin: &str, next: &str) -> bool {
+  Url::parse(&format!("{origin}{next}")).is_ok_and(|url| window::is_host_route(&url))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -263,15 +266,15 @@ struct Views {
   next_label: u64,
   /// Concurrent switch attempts can be sampling the same outgoing webview.
   hidden_for_capture: HashMap<String, usize>,
-  active: Option<WorkspaceView>,
+  active: Option<HostView>,
   local_port: Option<u16>,
   attaching_local: bool,
   /// Each selection supersedes the last one, including while a health check is running.
   turn: u64,
   pending: Option<Selection>,
-  /// The revision changes when a workspace is paired again, moved or removed.
+  /// The revision changes when a host is paired again, moved or removed.
   revisions: HashMap<String, u64>,
-  /// Routes and drafts for workspaces whose webviews have been closed.
+  /// Routes and drafts for hosts whose webviews have been closed.
   parked: HashMap<String, Placed>,
   restore: Option<String>,
   draft_generation: u64,
@@ -279,15 +282,15 @@ struct Views {
 }
 
 struct Selection {
-  desk: String,
+  host: String,
   page: Option<String>,
   in_place: bool,
   waiters: Vec<OpenWaiter>,
 }
 
 impl Selection {
-  fn matches(&self, desk: &str, page: Option<&str>) -> bool {
-    self.desk == desk && self.page.as_deref() == page
+  fn matches(&self, host: &str, page: Option<&str>) -> bool {
+    self.host == host && self.page.as_deref() == page
   }
 }
 
@@ -303,7 +306,7 @@ impl Views {
   }
 
   fn invalidate(&mut self, id: &str) {
-    if self.pending.as_ref().is_some_and(|p| p.desk == id) {
+    if self.pending.as_ref().is_some_and(|p| p.host == id) {
       self.cancel();
     }
     self.parked.remove(id);
@@ -340,7 +343,7 @@ impl Views {
 }
 
 pub struct Shell {
-  pub desks: Mutex<Desks>,
+  pub hosts: Mutex<Hosts>,
   views: Mutex<Views>,
   home: PathBuf,
   machine: OnceLock<String>,
@@ -351,18 +354,18 @@ pub struct Shell {
 
 impl Shell {
   pub fn new(home: PathBuf, saved: Vec<Placed>) -> Shell {
-    let desks = Desks::load(&home);
-    let valid = |p: &&Placed| desks.get(&p.desk).is_some_and(|d| d.origin == p.origin);
-    let restore = window::placed::primary(&saved).filter(valid).filter(|p| p.desk != LOCAL).map(|p| p.desk.clone());
+    let hosts = Hosts::load(&home);
+    let valid = |p: &&Placed| hosts.get(&p.host).is_some_and(|d| d.origin == p.origin);
+    let restore = window::placed::primary(&saved).filter(valid).filter(|p| p.host != LOCAL).map(|p| p.host.clone());
     let parked = saved.iter().filter(valid).cloned().map(|mut p| {
       // An older shell could save the URL of a spent pairing link.
-      if p.origin.as_ref().is_some_and(|origin| !is_saved_workspace_route(origin, &p.next)) {
+      if p.origin.as_ref().is_some_and(|origin| !is_saved_host_route(origin, &p.next)) {
         p.next = "/".into();
       }
-      (p.desk.clone(), p)
+      (p.host.clone(), p)
     }).collect();
     Shell {
-      desks: Mutex::new(desks),
+      hosts: Mutex::new(hosts),
       views: Mutex::new(Views { parked, restore, ..Default::default() }),
       home,
       machine: OnceLock::new(),
@@ -375,21 +378,21 @@ impl Shell {
     self.machine.get_or_init(machine_name)
   }
 
-  fn save(&self, desks: &Desks) -> Result<(), String> {
-    desks.save(&self.home).map_err(|e| {
-      eprintln!("seismic: the workspaces cannot be saved: {e}");
+  fn save(&self, hosts: &Hosts) -> Result<(), String> {
+    hosts.save(&self.home).map_err(|e| {
+      eprintln!("seismic: the hosts cannot be saved: {e}");
       "unsaved".to_string()
     })
   }
 
-  /// A local stop may leave the shell serving the selected remote workspace.
+  /// A local stop may leave the shell serving the selected remote host.
   pub fn disconnect_if_remote(&self) -> bool {
     let mut views = self.views.lock().unwrap();
-    if !views.active.as_ref().is_some_and(|view| view.desk != LOCAL) && views.restore.is_none() {
+    if !views.active.as_ref().is_some_and(|view| view.host != LOCAL) && views.restore.is_none() {
       return false;
     }
     views.local_port = None;
-    if views.pending.as_ref().is_some_and(|p| p.desk == LOCAL) {
+    if views.pending.as_ref().is_some_and(|p| p.host == LOCAL) {
       views.turn += 1;
       views.finish(Err("unreachable".into()));
     }
@@ -405,23 +408,23 @@ impl Shell {
   }
 
   pub fn current(&self) -> String {
-    self.views.lock().unwrap().active.as_ref().map_or_else(|| LOCAL.into(), |view| view.desk.clone())
+    self.views.lock().unwrap().active.as_ref().map_or_else(|| LOCAL.into(), |view| view.host.clone())
   }
 
-  pub fn desk_of(&self, label: &str) -> Option<(String, Own)> {
-    self.views.lock().unwrap().active.as_ref().filter(|view| view.label == label).map(|view| (view.desk.clone(), view.own.clone()))
+  pub fn host_of(&self, label: &str) -> Option<(String, Own)> {
+    self.views.lock().unwrap().active.as_ref().filter(|view| view.label == label).map(|view| (view.host.clone(), view.own.clone()))
   }
 
-  /// The current workspace, including when its origin is unavailable.
+  /// The current host, including when its origin is unavailable.
   pub fn view(&self, label: &str) -> serde_json::Value {
     let (current, problem) = {
       let views = self.views.lock().unwrap();
       match &views.active {
-        Some(v) if v.label == label => (Some(v.desk.clone()), v.problem),
+        Some(v) if v.label == label => (Some(v.host.clone()), v.problem),
         _ => (None, None),
       }
     };
-    let list: Vec<_> = self.desks.lock().unwrap().list.iter().map(|d| {
+    let list: Vec<_> = self.hosts.lock().unwrap().list.iter().map(|d| {
       json!({ "id": d.id, "name": d.shown_name(self.machine()), "origin": d.origin, "local": d.local(), "open": current.as_ref() == Some(&d.id) })
     }).collect();
     json!({ "current": current, "problem": problem, "list": list })
@@ -437,7 +440,7 @@ pub fn local_view(app: &AppHandle) -> Option<Webview> {
   let state = shell(app);
   let label = {
     let views = state.views.lock().unwrap();
-    if views.active.as_ref().is_some_and(|v| v.desk != LOCAL) {
+    if views.active.as_ref().is_some_and(|v| v.host != LOCAL) {
       return None;
     }
     views.label().to_string()
@@ -496,10 +499,10 @@ fn capability(family: &str, origin: &str, permissions: &[&[&str]]) -> Result<Cap
   Ok(cap)
 }
 
-/// The label family of a workspace's webviews at `origin`. Tauri keeps a capability for the life of
+/// The label family of a host's webviews at `origin`. Tauri keeps a capability for the life of
 /// the app, so each family gets its one once (`grant`) and every webview of it a fresh label.
-fn family(desk: &str, origin: &str) -> String {
-  let prefix = if desk == LOCAL { "local" } else { "desk" };
+fn family(host: &str, origin: &str) -> String {
+  let prefix = if host == LOCAL { "local" } else { "host" };
   // Hex keeps every origin byte distinct and excludes the delimiter before the instance number.
   use std::fmt::Write;
   let mut label = format!("{prefix}-");
@@ -593,7 +596,7 @@ struct Capture {
   hold: Option<attachments::Hold>,
   label: String,
   generation: u64,
-  workspace: Option<Placed>,
+  host: Option<Placed>,
 }
 
 impl Capture {
@@ -631,7 +634,7 @@ fn capture_after<T>(
     }
     (views.active.clone(), views.draft_generation)
   };
-  let workspace = if let Some(active) = active {
+  let host = if let Some(active) = active {
     let view = app.get_webview(&label).ok_or("window")?;
     let url = view.url().map_err(|_| "window")?;
     let sample = if active.own.at(&url) {
@@ -644,23 +647,23 @@ fn capture_after<T>(
   } else {
     None
   };
-  Ok((Capture { hold, label, generation, workspace }, prepared))
+  Ok((Capture { hold, label, generation, host }, prepared))
 }
 
 /// The outgoing view's drafts and route take precedence over any older parked copy.
-fn saved_view(view: &WorkspaceView, sample: Option<window::drafts::Sample>) -> Result<Placed, String> {
+fn saved_view(view: &HostView, sample: Option<window::drafts::Sample>) -> Result<Placed, String> {
   let (next, sampled) = match sample {
     Some(sample) if matches!(&view.own, Own::Remote(origin)
-      if !sample.workspace || !is_saved_workspace_route(origin, &sample.next)) => (view.next.clone(), sample.entries),
+      if !sample.host || !is_saved_host_route(origin, &sample.next)) => (view.next.clone(), sample.entries),
     Some(sample) => (sample.next, sample.entries),
-    // Only a workspace document that reported its activation owes a departure checkpoint.
+    // Only a host document that reported its activation owes a departure checkpoint.
     None if view.departure.activation > 0.0 => (view.next.clone(), view.departure.drafts.clone().ok_or("drafts")?),
     None => (view.next.clone(), vec![]),
   };
   let mut drafts = view.departure.with_returning(sampled);
   include_missing(&mut drafts, view.drafts.clone());
   Ok(Placed {
-    desk: view.desk.clone(),
+    host: view.host.clone(),
     origin: match &view.own { Own::Remote(origin) => Some(origin.clone()), _ => None },
     next,
     drafts,
@@ -670,7 +673,7 @@ fn saved_view(view: &WorkspaceView, sample: Option<window::drafts::Sample>) -> R
 }
 
 struct Destination {
-  desk: String,
+  host: String,
   own: Own,
   url: Url,
   problem: Option<&'static str>,
@@ -678,7 +681,7 @@ struct Destination {
 }
 
 /// Prepare the new view before closing the old one. Every view has its own capability
-/// label and immutable origin, even if the selected workspace was visited earlier.
+/// label and immutable origin, even if the selected host was visited earlier.
 fn mount(app: &AppHandle, target: Destination, turn: u64, mut outgoing: Capture) -> Result<(), String> {
   let state = shell(app);
   let (label, restore) = {
@@ -686,17 +689,17 @@ fn mount(app: &AppHandle, target: Destination, turn: u64, mut outgoing: Capture)
     if views.turn != turn || !outgoing.matches(&views) {
       return Err("superseded".into());
     }
-    let restore = outgoing.workspace.as_ref().filter(|p| p.desk == target.desk)
-      .or_else(|| views.parked.get(&target.desk))
+    let restore = outgoing.host.as_ref().filter(|p| p.host == target.host)
+      .or_else(|| views.parked.get(&target.host))
       .filter(|p| match &target.own { Own::Remote(o) => p.origin.as_ref() == Some(o), Own::Local(_) => p.origin.is_none() })
       .cloned();
     views.next_label += 1;
     (views.next_label, restore)
   };
   let origin = target.own.origin().ok_or("elsewhere")?;
-  let family = family(&target.desk, &origin);
+  let family = family(&target.host, &origin);
   let label = format!("{family}-{label}");
-  let permissions = if target.desk == LOCAL { LOCAL_PAGE } else { &[] };
+  let permissions = if target.host == LOCAL { LOCAL_PAGE } else { &[] };
   grant(app, &family, &origin, &[PAGE, DRAFTS, permissions])?;
   let w = window::build(app, &label, target.own.clone(), restore.as_ref(), target.handed_over).map_err(|e| e.to_string())?;
   let mounted = (|| {
@@ -708,9 +711,9 @@ fn mount(app: &AppHandle, target: Destination, turn: u64, mut outgoing: Capture)
     let loading = (matches!(target.own, Own::Remote(_)) && target.problem.is_none()).then(|| views.load());
     let watched = loading.map(|token| (label.clone(), token));
     let provisional = loading.map(|_| ProvisionalLoad { route: remote_route(&target.own, &target.url) });
-    let new = WorkspaceView {
+    let new = HostView {
       label,
-      desk: target.desk.clone(),
+      host: target.host.clone(),
       own: target.own,
       next: restore.as_ref().map_or_else(|| "/".into(), |p| p.next.clone()),
       provisional,
@@ -734,8 +737,8 @@ fn mount(app: &AppHandle, target: Destination, turn: u64, mut outgoing: Capture)
 
     let navigate = || -> tauri::Result<()> {
       #[cfg(debug_assertions)]
-      if target.desk != LOCAL && crate::seismic_env("APP_CHECK").is_some() && std::fs::remove_file(state.home.join("check-window-open-error")).is_ok() {
-        return Err(io::Error::other("test workspace open error").into());
+      if target.host != LOCAL && crate::seismic_env("APP_CHECK").is_some() && std::fs::remove_file(state.home.join("check-window-open-error")).is_ok() {
+        return Err(io::Error::other("test host open error").into());
       }
       w.navigate(target.url)
     };
@@ -748,15 +751,15 @@ fn mount(app: &AppHandle, target: Destination, turn: u64, mut outgoing: Capture)
     }
     {
       let mut views = state.views.lock().unwrap();
-      views.parked.remove(&target.desk);
+      views.parked.remove(&target.host);
       views.restore = None;
-      if let Some(workspace) = outgoing.workspace.filter(|p| p.desk != target.desk) {
-        views.parked.insert(workspace.desk.clone(), workspace);
+      if let Some(host) = outgoing.host.filter(|p| p.host != target.host) {
+        views.parked.insert(host.host.clone(), host);
       }
     }
     if let Some(old) = app.get_webview(&outgoing.label) {
       if let Err(e) = window::close(&old) {
-        eprintln!("seismic: the previous workspace could not be closed: {e}");
+        eprintln!("seismic: the previous host could not be closed: {e}");
         let _ = old.hide();
       }
     }
@@ -789,7 +792,7 @@ pub fn cancel_selection(app: &AppHandle) {
 }
 
 /// Switch to this machine after the local server answers, or remember its port while
-/// the owner is using a remote workspace. Runs on the server watcher thread.
+/// the owner is using a remote host. Runs on the server watcher thread.
 pub fn connect_local(app: &AppHandle, port: u16, page: Url, handed_over: bool) -> Result<(), String> {
   let state = shell(app);
   let previous = {
@@ -815,7 +818,7 @@ fn attach_local(app: &AppHandle, state: &Arc<Shell>, port: u16, page: Url, hande
       let (send, mut receive) = tauri::async_runtime::channel(1);
       let outgoing = {
         let mut views = state.views.lock().unwrap();
-        if crate::is_stopping(app) || views.active.as_ref().is_some_and(|v| v.desk != LOCAL) {
+        if crate::is_stopping(app) || views.active.as_ref().is_some_and(|v| v.host != LOCAL) {
           return Ok(());
         }
         let same_origin = views.active.as_ref().is_some_and(|v| v.own == own);
@@ -879,7 +882,7 @@ fn attach_local(app: &AppHandle, state: &Arc<Shell>, port: u16, page: Url, hande
           Ok(())
         }
         Attach::Replace(captured) => {
-          let target = Destination { desk: LOCAL.into(), own, url: page, problem: None, handed_over };
+          let target = Destination { host: LOCAL.into(), own, url: page, problem: None, handed_over };
           mount(app, target, turn, captured)
         }
       }
@@ -890,13 +893,13 @@ fn attach_local(app: &AppHandle, state: &Arc<Shell>, port: u16, page: Url, hande
   }
 }
 
-/// Select one workspace. The last selection wins, even when earlier health checks
+/// Select one host. The last selection wins, even when earlier health checks
 /// are still running. Repeated selections of the same destination share its result.
-/// Selects workspace `id` in the window, at its last page; this machine's at `page` where one is given
-/// (`/workspaces…`, which a remote page's switcher and the menu lead to).
+/// Selects host `id` in the window, at its last page; this machine's at `page` where one is given
+/// (`/hosts…`, which a remote page's switcher and the menu lead to).
 pub fn open(app: &AppHandle, id: &str, handed_over: bool, waiter: Option<OpenWaiter>, page: Option<String>) -> Result<(), String> {
   let state = shell(app);
-  let origin = state.desks.lock().unwrap().get(id).ok_or("unknown")?.origin.clone();
+  let origin = state.hosts.lock().unwrap().get(id).ok_or("unknown")?.origin.clone();
   let (turn, revision, in_place) = {
     let mut views = state.views.lock().unwrap();
     if !handed_over {
@@ -907,7 +910,7 @@ pub fn open(app: &AppHandle, id: &str, handed_over: bool, waiter: Option<OpenWai
       return Ok(());
     }
     views.cancel();
-    let active = views.active.as_ref().filter(|v| v.desk == id && (id != LOCAL || v.own == Own::Local(views.local_port)));
+    let active = views.active.as_ref().filter(|v| v.host == id && (id != LOCAL || v.own == Own::Local(views.local_port)));
     if active.is_some() && page.is_none() {
       if let Some(waiter) = waiter {
         let _ = waiter.try_send(Ok(()));
@@ -917,7 +920,7 @@ pub fn open(app: &AppHandle, id: &str, handed_over: bool, waiter: Option<OpenWai
       return Ok(());
     }
     let in_place = active.and_then(|v| Some((v.label.clone(), v.own.origin()?)));
-    views.pending = Some(Selection { desk: id.into(), page: page.clone(), in_place: in_place.is_some(), waiters: waiter.into_iter().collect() });
+    views.pending = Some(Selection { host: id.into(), page: page.clone(), in_place: in_place.is_some(), waiters: waiter.into_iter().collect() });
     (views.turn, views.revision(id), in_place)
   };
   crate::menu::refresh(app);
@@ -959,7 +962,7 @@ pub fn open(app: &AppHandle, id: &str, handed_over: bool, waiter: Option<OpenWai
       let pending = state.clone();
       let queued = tauri::async_runtime::block_on(on_ui(app.clone(), move |app| {
         let opened = (|| {
-          if !state.desks.lock().unwrap().get(&id).is_some_and(|d| d.origin == origin) {
+          if !state.hosts.lock().unwrap().get(&id).is_some_and(|d| d.origin == origin) {
             return Err("unknown".to_string());
           }
           let (port, next) = {
@@ -986,7 +989,7 @@ pub fn open(app: &AppHandle, id: &str, handed_over: bool, waiter: Option<OpenWai
               (Own::Local(asked), Url::parse(&link.ok_or("unreachable")?).map_err(|_| "address")?, None)
             }
           };
-          let target = Destination { desk: id, own, url, problem, handed_over };
+          let target = Destination { host: id, own, url, problem, handed_over };
           mount(app, target, turn, outgoing)
         })();
         if opened.as_ref().is_err_and(|e| e == "moved") {
@@ -994,7 +997,7 @@ pub fn open(app: &AppHandle, id: &str, handed_over: bool, waiter: Option<OpenWai
         }
         if let Err(error) = &opened {
           if error != "superseded" && error != "cancelled" {
-            eprintln!("seismic: the workspace could not be selected: {error}");
+            eprintln!("seismic: the host could not be selected: {error}");
           }
         }
         let mut views = state.views.lock().unwrap();
@@ -1028,7 +1031,7 @@ pub fn open(app: &AppHandle, id: &str, handed_over: bool, waiter: Option<OpenWai
 /// this request still owns the selection and report the navigation's outcome.
 fn open_local_page(app: AppHandle, state: Arc<Shell>, turn: u64, label: String, origin: String, page: String) {
   let script = move |action: &str| format!(
-    "location.origin === {} && window.seismicDeskPage?.({}, {}, {})",
+    "location.origin === {} && window.seismicHostPage?.({}, {}, {})",
     json!(origin), json!(page), json!(turn.to_string()), json!(action),
   );
   thread::spawn(move || {
@@ -1089,7 +1092,7 @@ fn open_local_page(app: AppHandle, state: Arc<Shell>, turn: u64, label: String, 
   });
 }
 
-/// Start the paired workspace at its fresh login link.
+/// Start the paired host at its fresh login link.
 fn open_paired(app: &AppHandle, id: &str, origin: &str, link: Url, outgoing: Capture) -> Result<(), String> {
   let state = shell(app);
   let own = Own::Remote(origin.into());
@@ -1106,7 +1109,7 @@ fn open_paired(app: &AppHandle, id: &str, origin: &str, link: Url, outgoing: Cap
     }
     views.turn
   };
-  mount(app, Destination { desk: id.into(), own, url: link, problem: None, handed_over: false }, turn, outgoing)
+  mount(app, Destination { host: id.into(), own, url: link, problem: None, handed_over: false }, turn, outgoing)
 }
 
 
@@ -1124,7 +1127,7 @@ pub fn draft_generation(app: &AppHandle) -> u64 {
   shell(app).views.lock().unwrap().draft_generation
 }
 
-/// A pending selection is still choosing which workspace will own the native window.
+/// A pending selection is still choosing which host will own the native window.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RebuildRevision {
   pub draft_generation: u64,
@@ -1150,7 +1153,7 @@ pub fn page_loaded(app: &AppHandle, label: &str, url: &Url) {
       return;
     }
     // A proxy's own page (a maintenance redirect, say) must not become the route Try again opens:
-    // the route counts once the document proves to be the workspace. A Finished event supersedes
+    // the route counts once the document proves to be the host. A Finished event supersedes
     // even a verification already waiting for the server.
     let token = windows.load();
     let window = windows.active.as_mut().unwrap();
@@ -1237,7 +1240,7 @@ pub fn navigation_cancelled(app: &AppHandle, label: &str) {
   }
 }
 
-/// How long a workspace page may take before the shell looks at what its window shows. A failed
+/// How long a host page may take before the shell looks at what its window shows. A failed
 /// load can leave WebKit on the page before, without a Finished event.
 const LOAD_PATIENCE: Duration = Duration::from_secs(15);
 
@@ -1266,7 +1269,7 @@ fn verify_load(app: &AppHandle, label: &str, token: u64) {
     view.committed_load == Some(token)
   };
   let document = if committed && health == Health::Seismic {
-    app.get_webview(label).and_then(|w| window::workspace_document(&w, &origin, Duration::from_secs(2)))
+    app.get_webview(label).and_then(|w| window::host_document(&w, &origin, Duration::from_secs(2)))
   } else {
     None
   };
@@ -1291,7 +1294,7 @@ fn verify_load(app: &AppHandle, label: &str, token: u64) {
       view.failed_document = None;
       let recovered = view.problem.take().is_some();
       view.visible_load = VisibleLoad::Settled;
-      if is_saved_workspace_route(&origin, &next) && view.remember_route(activation, next) {
+      if is_saved_host_route(&origin, &next) && view.remember_route(activation, next) {
         views.draft_generation += 1;
       }
       drop(views);
@@ -1314,7 +1317,7 @@ fn verify_load(app: &AppHandle, label: &str, token: u64) {
     }
     if problem == "notLoaded" && committed && at_origin && !view.revalidated {
       // A plain navigation reuses what the proxy let the cache keep, a placeholder or a redirect
-      // to one: fetch the workspace route past the cache, then open it (a reload where only the
+      // to one: fetch the host route past the cache, then open it (a reload where only the
       // fragment differs, which would not load the page again).
       view.revalidated = true;
       view.visible_load = VisibleLoad::Checking;
@@ -1370,7 +1373,7 @@ fn refresh_cache(app: &AppHandle, webview: Webview, route: Url, token: u64) {
       }
       if receive.recv_timeout(Duration::from_secs(1)).is_ok_and(|value| value == "true") {
         if let Err(error) = open_refreshed_route(&app, label, token, route) {
-          eprintln!("seismic: the workspace could not be reloaded: {error}");
+          eprintln!("seismic: the host could not be reloaded: {error}");
         }
         return;
       }
@@ -1426,7 +1429,7 @@ fn open_refreshed_route(app: &AppHandle, label: &str, token: u64, route: Url) ->
 }
 
 /// Only the remote capability for this exact window label and origin grants the checkpoint command.
-pub fn departure(shell: &Shell, label: &str, activation: f64, url: &str, entries: Option<Vec<(String, String)>>, received: bool, workspace: bool) {
+pub fn departure(shell: &Shell, label: &str, activation: f64, url: &str, entries: Option<Vec<(String, String)>>, received: bool, host: bool) {
   let mut windows = shell.views.lock().unwrap();
   if let Some(window) = windows.active.as_mut().filter(|v| v.label == label) {
     let confirmed = received && window.departure.confirm(activation);
@@ -1435,12 +1438,12 @@ pub fn departure(shell: &Shell, label: &str, activation: f64, url: &str, entries
     // Pagehide can precede the server probe. Its route and markers describe the
     // same departing document, even after a replacement has started loading.
     let accepts_route = match window.own {
-      Own::Remote(_) => checkpoint && workspace,
+      Own::Remote(_) => checkpoint && host,
       Own::Local(_) => activation == window.departure.activation,
     };
     if recorded && accepts_route {
       if let Ok(url) = Url::parse(url) {
-        if window.own.at(&url) && (!matches!(window.own, Own::Remote(_)) || window::is_workspace_route(&url)) {
+        if window.own.at(&url) && (!matches!(window.own, Own::Remote(_)) || window::is_host_route(&url)) {
           window.remember_route(activation, crate::next_of(&url));
         }
       }
@@ -1451,7 +1454,7 @@ pub fn departure(shell: &Shell, label: &str, activation: f64, url: &str, entries
   }
 }
 
-/// The capability belongs only to the invoking workspace's label and origin. An old document
+/// The capability belongs only to the invoking host's label and origin. An old document
 /// cannot read or clear what is waiting for a newer activation in the same window.
 pub fn restore_departure(shell: &Shell, label: &str, activation: f64) -> Result<Option<DraftOffer>, &'static str> {
   let mut windows = shell.views.lock().unwrap();
@@ -1469,12 +1472,12 @@ pub fn settle_departure(shell: &Shell, label: &str, activation: f64) {
 /// Let the displayed page and the native menu refresh after a selection or list change.
 pub fn changed(app: &AppHandle) {
   if let Some(w) = active_view(app) {
-    let _ = w.eval("window.dispatchEvent(new Event('seismic-desks'))");
+    let _ = w.eval("window.dispatchEvent(new Event('seismic-hosts')); window.dispatchEvent(new Event('seismic-desks'))");
   }
   crate::menu::refresh(app);
 }
 
-/// Capture the native window once and keep the drafts and routes of the parked workspaces.
+/// Capture the native window once and keep the drafts and routes of the parked hosts.
 pub fn placed(app: &AppHandle, draft_generation: u64, mut drafts: HashMap<String, window::drafts::Sample>) -> io::Result<Option<Vec<Placed>>> {
   let state = shell(app);
   let (active, parked, restore) = {
@@ -1495,22 +1498,22 @@ pub fn placed(app: &AppHandle, draft_generation: u64, mut drafts: HashMap<String
     } else {
       None
     };
-    let saved = saved_view(&active, sample).map_err(|_| io::Error::other("Seismic could not save the current workspace's drafts. Return to its page and try the update again."))?;
-    layout.desk = saved.desk;
+    let saved = saved_view(&active, sample).map_err(|_| io::Error::other("Seismic could not save the current host's drafts. Return to its page and try the update again."))?;
+    layout.host = saved.host;
     layout.origin = saved.origin;
     layout.next = saved.next;
     layout.drafts = saved.drafts;
     layout.draft_checkpoint = saved.draft_checkpoint;
   } else if let Some(saved) = restore.as_ref().and_then(|id| parked.get(id)) {
-    layout.desk = saved.desk.clone();
+    layout.host = saved.host.clone();
     layout.origin = saved.origin.clone();
     layout.next = saved.next.clone();
     layout.drafts = saved.drafts.clone();
     layout.draft_checkpoint = saved.draft_checkpoint;
   }
-  let current = layout.desk.clone();
+  let current = layout.host.clone();
   let mut snapshots = vec![layout];
-  snapshots.extend(parked.into_values().filter(|p| p.desk != current).map(|p| Placed { primary: false, focused: false, visible: false, ..p }).collect::<Vec<_>>());
+  snapshots.extend(parked.into_values().filter(|p| p.host != current).map(|p| Placed { primary: false, focused: false, visible: false, ..p }).collect::<Vec<_>>());
   Ok((drafts.is_empty() && state.views.lock().unwrap().draft_generation == draft_generation).then_some(snapshots))
 }
 
@@ -1519,14 +1522,14 @@ mod tests {
   use super::*;
 
   #[test]
-  fn capture_accepts_a_live_workspace_route_during_verification() {
-    let view = WorkspaceView {
-      label: "desk-1".into(), desk: "studio".into(), own: Own::Remote("https://studio".into()), next: "/p/lab".into(), provisional: None, requested: None, failed_document: None,
+  fn capture_accepts_a_live_host_route_during_verification() {
+    let view = HostView {
+      label: "host-1".into(), host: "studio".into(), own: Own::Remote("https://studio".into()), next: "/p/lab".into(), provisional: None, requested: None, failed_document: None,
       problem: None, drafts: vec![], draft_checkpoint: None, awaiting_drafts: false, departure: Departure::default(),
       route_activation: 0.0, loading: Some(1), committed_load: None, visible_load: VisibleLoad::Settled, local_reloading: None, revalidated: false,
     };
-    let sample = |workspace, next: &str| Some(window::drafts::Sample {
-      next: next.into(), entries: vec![("seismic-drafts-lab".into(), "kept".into())], workspace,
+    let sample = |host, next: &str| Some(window::drafts::Sample {
+      next: next.into(), entries: vec![("seismic-drafts-lab".into(), "kept".into())], host,
     });
     let saved = saved_view(&view, sample(false, "/maintenance")).unwrap();
     assert_eq!((saved.next.as_str(), saved.drafts.len()), ("/p/lab", 1));
@@ -1542,8 +1545,8 @@ mod tests {
 
   #[test]
   fn recovery_retries_the_failed_route_while_restoration_keeps_the_verified_one() {
-    let mut view = WorkspaceView {
-      label: "desk-1".into(), desk: "studio".into(), own: Own::Remote("https://studio".into()), next: "/p/lab".into(), provisional: None, requested: None, failed_document: None,
+    let mut view = HostView {
+      label: "host-1".into(), host: "studio".into(), own: Own::Remote("https://studio".into()), next: "/p/lab".into(), provisional: None, requested: None, failed_document: None,
       problem: Some("notLoaded"), drafts: vec![], draft_checkpoint: None, awaiting_drafts: false, departure: Departure::default(),
       route_activation: 0.0, loading: None, committed_load: None, visible_load: VisibleLoad::Settled, local_reloading: None, revalidated: false,
     };
@@ -1569,8 +1572,8 @@ mod tests {
 
   #[test]
   fn status_keeps_the_saved_drafts_when_the_first_document_never_runs() {
-    let mut view = WorkspaceView {
-      label: "desk-1".into(), desk: "studio".into(), own: Own::Remote("https://studio".into()), next: "/p/lab".into(), provisional: None, requested: None, failed_document: None,
+    let mut view = HostView {
+      label: "host-1".into(), host: "studio".into(), own: Own::Remote("https://studio".into()), next: "/p/lab".into(), provisional: None, requested: None, failed_document: None,
       problem: Some("notLoaded"), drafts: vec![("seismic-drafts-lab".into(), "saved".into())], draft_checkpoint: None,
       awaiting_drafts: true, departure: Departure::default(), route_activation: 0.0, loading: None, committed_load: None, visible_load: VisibleLoad::Settled, local_reloading: None, revalidated: false,
     };
@@ -1637,12 +1640,12 @@ mod tests {
     // The returning page stops waiting, then the previous page's checkpoint arrives.
     assert!(departure.settle(2.0));
     assert!(departure.receive(1.0, Some(vec![draft("older"), wish("unfinished")])));
-    let view = |departure: &Departure| WorkspaceView {
-      label: "desk-1".into(), desk: "studio".into(), own: Own::Remote("https://studio".into()), next: "/".into(), provisional: None, requested: None, failed_document: None,
+    let view = |departure: &Departure| HostView {
+      label: "host-1".into(), host: "studio".into(), own: Own::Remote("https://studio".into()), next: "/".into(), provisional: None, requested: None, failed_document: None,
       problem: None, drafts: vec![], draft_checkpoint: None, awaiting_drafts: false, departure: departure.clone(), route_activation: 0.0, loading: None, committed_load: None, visible_load: VisibleLoad::Settled, local_reloading: None, revalidated: false,
     };
     // A relaunch while that page is open keeps its newer edit and the draft it lacks.
-    let saved = saved_view(&view(&departure), Some(window::drafts::Sample { next: "/".into(), entries: vec![draft("newer")], workspace: true })).unwrap();
+    let saved = saved_view(&view(&departure), Some(window::drafts::Sample { next: "/".into(), entries: vec![draft("newer")], host: true })).unwrap();
     assert_eq!(saved.drafts, vec![draft("newer"), wish("unfinished")]);
     // So do Back and Try again.
     assert!(departure.receive(2.0, Some(vec![draft("newer")])));
@@ -1693,7 +1696,7 @@ mod tests {
   fn replacing_a_switch_settles_waiters_without_reusing_its_turn() {
     let mut views = Views::default();
     let (send, mut receive) = tauri::async_runtime::channel(1);
-    views.pending = Some(Selection { desk: "studio".into(), page: None, in_place: false, waiters: vec![send] });
+    views.pending = Some(Selection { host: "studio".into(), page: None, in_place: false, waiters: vec![send] });
     let studio_turn = views.turn;
     views.cancel();
     assert_ne!(views.turn, studio_turn);
@@ -1703,15 +1706,15 @@ mod tests {
 
   #[test]
   fn only_identical_destinations_share_a_pending_switch() {
-    let plain = Selection { desk: LOCAL.into(), page: None, in_place: false, waiters: vec![] };
+    let plain = Selection { host: LOCAL.into(), page: None, in_place: false, waiters: vec![] };
     assert!(plain.matches(LOCAL, None));
-    assert!(!plain.matches(LOCAL, Some("/workspaces?new")));
+    assert!(!plain.matches(LOCAL, Some("/hosts?new")));
 
-    let settings = Selection { desk: LOCAL.into(), page: Some("/workspaces?edit=studio".into()), in_place: false, waiters: vec![] };
-    assert!(settings.matches(LOCAL, Some("/workspaces?edit=studio")));
-    assert!(!settings.matches(LOCAL, Some("/workspaces?edit=buildbox")));
-    assert!(!settings.matches(LOCAL, Some("/workspaces?new")));
+    let settings = Selection { host: LOCAL.into(), page: Some("/hosts?edit=studio".into()), in_place: false, waiters: vec![] };
+    assert!(settings.matches(LOCAL, Some("/hosts?edit=studio")));
+    assert!(!settings.matches(LOCAL, Some("/hosts?edit=buildbox")));
+    assert!(!settings.matches(LOCAL, Some("/hosts?new")));
     assert!(!settings.matches(LOCAL, None));
-    assert!(!settings.matches("studio", Some("/workspaces?edit=studio")));
+    assert!(!settings.matches("studio", Some("/hosts?edit=studio")));
   }
 }

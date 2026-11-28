@@ -57,7 +57,7 @@ fn configure(webview: PlatformWebview, hears: Hears) -> tauri::Result<()> {
     let check_legacy = cfg!(debug_assertions) && checking && crate::seismic_env("APP_CHECK_LEGACY_MIC").is_some();
     if !objc2::available!(macos = 12.0) || check_legacy {
       // Big Sur's legacy delegate only gets URLs, which can't prove an iframe's effective
-      // origin. Disable WebKit's media devices preference before the first workspace page.
+      // origin. Disable WebKit's media devices preference before the first host page.
       let configuration: Retained<AnyObject> = msg_send![view, configuration];
       let preferences: Retained<AnyObject> = msg_send![&*configuration, preferences];
       let setter: Bool = msg_send![&*preferences, respondsToSelector: sel!(_setMediaDevicesEnabled:)];

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-host-restore-drafts"
+description = "Enables the host_restore_drafts command without any pre-configured scope."
+commands.allow = ["host_restore_drafts"]
+
+[[permission]]
+identifier = "deny-host-restore-drafts"
+description = "Denies the host_restore_drafts command without any pre-configured scope."
+commands.deny = ["host_restore_drafts"]

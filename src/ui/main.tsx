@@ -4,7 +4,7 @@ import { AttachmentSwitchDialog, attachmentSwitch } from './attachmentSwitch';
 import { App } from './App';
 import { UiRoot } from './components/ui';
 import { upgradeAddress } from './address';
-import { followShell } from './desks/shell';
+import { followShell } from './hosts/shell';
 import { handOver, restartHeld, snapshotSession, takeHandOver } from './api';
 import { restoreDraftOverflow } from './draftSession';
 import { takeAppDrops } from './appDrop';

@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "status",
-  "description": "The status page the shell bundles (ui/status.html), shown in the current window when it does not answer, may move the window from its bar, list the workspaces, switch workspaces and ask its own again. The workspaces' pages get their capabilities as their webviews are made (src/desks/mod.rs).",
-  "webviews": ["desk-*"],
-  "permissions": ["allow-workspace-start-dragging", "allow-workspace-toggle-maximize", "allow-desks", "allow-open-desk", "allow-retry-desk"]
+  "description": "The status page the shell bundles (ui/status.html), shown in the current window when it does not answer, may move the window from its bar, list the hosts, switch hosts and ask its own again. The hosts' pages get their capabilities as their webviews are made (src/hosts/mod.rs).",
+  "webviews": ["host-*"],
+  "permissions": ["allow-host-start-dragging", "allow-host-toggle-maximize", "allow-hosts", "allow-open-host", "allow-retry-host"]
 }

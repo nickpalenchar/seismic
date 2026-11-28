@@ -1,5 +1,5 @@
 <!doctype html>
-<!-- What the app shows when it cannot load the selected remote workspace. -->
+<!-- What the app shows when it cannot load the selected remote host. -->
 <html>
   <head>
     <meta charset="utf-8" />
@@ -73,13 +73,13 @@
       const buttons = new Map();
       let opening = false;
       let listLoad = 0;
-      async function openWorkspace(id, name) {
+      async function openHost(id, name) {
         if (opening) return;
         opening = true;
         for (const button of buttons.values()) button.setAttribute('aria-disabled', 'true');
         $('open-result').textContent = fill(s.switching, name);
         try {
-          await invoke('open_desk', { id });
+          await invoke('open_host', { id });
           $('open-result').textContent = '';
         } catch (error) {
           const currentName = buttons.get(id)?.textContent || name;
@@ -94,23 +94,23 @@
       }
       async function load() {
         const request = ++listLoad;
-        const desks = await invoke('desks');
+        const hosts = await invoke('hosts');
         if (request !== listLoad) return;
-        const own = desks.list.find((d) => d.id === desks.current);
+        const own = hosts.list.find((d) => d.id === hosts.current);
         if (!own) return;
         heading.textContent = document.title = fill(s.unresponsive, own.name);
-        $('why').textContent = fill(WHY.includes(desks.problem) ? s[desks.problem] : s.check, own.origin);
-        const workspaces = desks.list.filter((d) => d.id !== own.id);
-        $('others-title').hidden = !workspaces.length;
+        $('why').textContent = fill(WHY.includes(hosts.problem) ? s[hosts.problem] : s.check, own.origin);
+        const hosts = hosts.list.filter((d) => d.id !== own.id);
+        $('others-title').hidden = !hosts.length;
         const focused = others.contains(document.activeElement) ? document.activeElement : null;
-        const ids = new Set(workspaces.map((d) => d.id));
+        const ids = new Set(hosts.map((d) => d.id));
         for (const [id, button] of buttons) {
           if (!ids.has(id)) {
             button.remove();
             buttons.delete(id);
           }
         }
-        workspaces.forEach((d, index) => {
+        hosts.forEach((d, index) => {
           let button = buttons.get(d.id);
           if (!button) {
             button = document.createElement('button');
@@ -119,7 +119,7 @@
             if (opening) button.setAttribute('aria-disabled', 'true');
           }
           if (button.textContent !== d.name) button.textContent = d.name;
-          button.onclick = () => openWorkspace(d.id, d.name);
+          button.onclick = () => openHost(d.id, d.name);
           if (others.children[index] !== button) others.insertBefore(button, others.children[index] ?? null);
         });
         if (focused?.isConnected && document.activeElement !== focused) focused.focus();
@@ -129,7 +129,7 @@
         b.disabled = true;
         b.textContent = s.retrying;
         try {
-          await invoke('retry_desk');
+          await invoke('retry_host');
         } catch {
           await load();
         } finally {
@@ -137,7 +137,7 @@
           b.textContent = s.retry;
         }
       };
-      window.addEventListener('seismic-desks', load);
+      window.addEventListener('seismic-hosts', load);
       window.addEventListener('pageshow', (event) => { if (event.persisted) load(); });
       load();
     </script>
