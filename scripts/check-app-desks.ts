@@ -2011,7 +2011,7 @@ async function checkApp() {
       expect(healthProbes === probed && (await desks()).problem === null, 'the fragment move started a workspace check');
       const reloading = reports.length;
       const reloaded = await run('check_eval', {
-        js: "location.hash === '#check-fragment' && setTimeout(() => location.reload()); location.href",
+        js: "location.hash === '#check-fragment' && setTimeout(() => location.reload(), 500); location.href",
       });
       expect(String(reloaded.value).endsWith('#check-fragment'), `the page left the fragment before its reload: ${JSON.stringify(reloaded)}`);
       await report('status', reloading, 25_000);
