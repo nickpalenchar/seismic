@@ -15,7 +15,7 @@ coming soon.
 | | Requirement |
 | --- | --- |
 | macOS | macOS 15 (Sequoia) or later. Older versions may work, but are not tested or supported. |
-| Linux | 64-bit x86 or ARM, with glibc 2.35 or newer (the baseline of Ubuntu 22.04, which the AppImage is built on). |
+| Linux | 64-bit x86 or ARM, with glibc 2.35 or newer (the baseline of Ubuntu 22.04, which the AppImage is built on). The Debian package also needs WebKitGTK 4.1 (2.40 or later) and the GStreamer plugins; its dependencies pull them in. |
 | Windows | Coming soon, not yet supported. |
 | Memory | Recommended: 16 GB of RAM or more; 8 GB works for a few cards at a time. Every working card runs its own agent, its own checkout and often its own app, so memory use grows with the number of cards in progress. These are planning figures, not tested minimums. |
 | Disk | Plan for a few GB plus room for a checkout per active card; the need depends on your repositories. |

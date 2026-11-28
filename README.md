@@ -18,7 +18,8 @@ is the memory.
 ## Install
 
 You need [Bun](https://bun.sh), git and [Claude Code](https://claude.com/claude-code) with a login.
-The GitHub CLI (`gh`) with a login is optional, for pull requests.
+The GitHub CLI (`gh`) with a login is optional, for pull requests. On a Mac, macOS 15 or later is
+supported; see the [system requirements](https://seismic.im/docs/install/#system-requirements).
 
 ```sh
 git clone https://github.com/nickpalenchar/seismic.git
