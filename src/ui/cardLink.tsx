@@ -38,15 +38,13 @@ export function Naming({ text, cards, onOpen }: { text: (...names: string[]) => 
 }
 
 /**
- * A card a text links to, as a smart link: a pill with a dot in the colour of its state, its title
- * as it is now and its priority where it has one, its state line as tooltip. A click opens the card
- * as `CardLink` does. A card not on the project (archived, deleted, on another project) keeps the
- * link's text, muted. Further facts a card comes to have may join the pill.
+ * A card a text links to, as a pill: a dot in the colour of its state, its title as it is now and
+ * its priority where it has one. With `href` it is a link `onOpen` follows; without, a pill alone,
+ * as the editors hold it. A card not on the project (`card` missing or archived) keeps the link's
+ * `text`, muted. The one pill of rendered text and the editors alike: further facts join it here.
  */
-export function SmartLink({ href, text }: { href: string; text: string }) {
-  const cards = useContext(Cards);
-  const card = referenced(cards.items, href);
-  if (!card || card.archivedAt || projectOf(card.id) !== cardHref(href)?.project) {
+export function CardPill({ card, text, href, onOpen }: { card: Item | undefined; text: string; href?: string; onOpen?: () => void }) {
+  if (!card || card.archivedAt) {
     return (
       <Badge variant="pill" className="smart-link gone">
         <span className="sl-dot" />
@@ -54,7 +52,18 @@ export function SmartLink({ href, text }: { href: string; text: string }) {
       </Badge>
     );
   }
-  return <CardFace item={card} size="inline" title={plain(card.title || text)} href={cardPath(projectOf(card.id), card)} onOpen={() => cards.open(card)} />;
+  return <CardFace item={card} size="inline" title={plain(card.title || text)} href={href} onOpen={onOpen} />;
+}
+
+/**
+ * A card a text links to, as a smart link: its `CardPill`, its state line as tooltip, a click opens
+ * the card as `CardLink` does. A card on another project shows muted, as a gone one does.
+ */
+export function SmartLink({ href, text }: { href: string; text: string }) {
+  const cards = useContext(Cards);
+  const found = referenced(cards.items, href);
+  const card = found && projectOf(found.id) === cardHref(href)?.project ? found : undefined;
+  return <CardPill card={card} text={text} href={card && cardPath(projectOf(card.id), card)} onOpen={() => card && cards.open(card)} />;
 }
 
 /** For `CardRefs`: a link to a card's address as a smart link, null for any other. */

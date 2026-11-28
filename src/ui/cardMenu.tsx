@@ -6,15 +6,14 @@
 
 
 import { type ClipboardEvent, forwardRef, useContext, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
+import { renderToStaticMarkup } from 'react-dom/server';
 import type { Item } from '../core/types';
 import { cardPath } from './address';
 import { projectOf } from './api';
-import { SmartLink } from './cardLink';
+import { CardPill, SmartLink } from './cardLink';
 import { type CardSearch, cardSearchAt, lines, linkText, matchingCards, referenced, textOf } from './cardRefs';
 import { useHint } from './hints';
 import { ListboxMenu, type ListboxState, useListbox } from './components/listbox';
-import { badgeClass } from './components/badge';
-import { prioClass } from './labelClasses';
 import { Cards } from './message';
 import { t } from './strings';
 import { PromptInputHint } from './components/ai/promptInput';
@@ -29,8 +28,6 @@ export interface LinkFieldHandle {
 }
 
 
-const FLAG = '<svg class="lucide lucide-flag" width="11" height="11" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 22V4a1 1 0 0 1 .4-.8A6 6 0 0 1 8 2c3 0 5 2 7.333 2q2 0 3.067-.8A1 1 0 0 1 20 4v10a1 1 0 0 1-.4.8A6 6 0 0 1 16 16c-3 0-5-2-8-2a6 6 0 0 0-4 1.528"/></svg>';
-
 /** A pill as the field holds it: its card's state, title and priority, the link it stands for in its data. */
 function pill(href: string, text: string, card: Item | undefined): HTMLSpanElement {
   const el = document.createElement('span');
@@ -41,25 +38,16 @@ function pill(href: string, text: string, card: Item | undefined): HTMLSpanEleme
   return el;
 }
 
-/** Brings a pill up to date with its card: state, current title, priority; muted once the card is gone. */
+/**
+ * Brings a pill up to date with its card, as `CardPill` renders it: state, current title, priority;
+ * muted once the card is gone. The pill element stays the same, so the caret around it stays put.
+ */
 function dress(el: HTMLElement, card: Item | undefined) {
-  const on = card && !card.archivedAt;
-  el.className = badgeClass('pill', on ? `smart-link s-${card.state}` : 'smart-link gone');
-  el.replaceChildren();
-  const dot = document.createElement('span');
-  dot.className = 'sl-dot';
-  const title = document.createElement('span');
-  title.className = 'sl-title';
-  title.textContent = on ? card.title || el.dataset.text! : el.dataset.text!;
-  el.append(dot, title);
-  const priority = card?.labels?.priority;
-  if (on && priority) {
-    const prio = document.createElement('span');
-    prio.className = prioClass(priority);
-    prio.innerHTML = FLAG;
-    prio.append(t.priority.names[priority]);
-    el.append(prio);
-  }
+  const made = document.createElement('template');
+  made.innerHTML = renderToStaticMarkup(<CardPill card={card} text={el.dataset.text!} />);
+  const face = made.content.firstElementChild!;
+  el.className = face.className;
+  el.replaceChildren(...face.childNodes);
 }
 
 /** The field's content for `md`: a block per line, its words and its pills. */
