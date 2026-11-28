@@ -177,10 +177,10 @@ server.on('exit', (c) => (exited = c ?? -1));
 const base = `http://127.0.0.1:${port}`;
 const owner = ownerHeaders(home);
 try {
-  const up = await waitUp(`${base}/api/projects`, { headers: owner, exited: () => exited, limit: 3 * 60_000 });
+  const up = await waitUp(`${base}/api/v1/projects`, { headers: owner, exited: () => exited, limit: 3 * 60_000 });
   expect(up.up, 'the server comes up on the copy');
   if (up.up) {
-    const projects = (await (await fetch(`${base}/api/projects`, { headers: owner })).json()) as { id: string; name: string }[];
+    const projects = ((await (await fetch(`${base}/api/v1/projects`, { headers: owner })).json()) as { projects: { id: string; name: string }[] }).projects;
     expect(projects.length === config.length, `all ${config.length} projects of ${CONFIG_FILE} are served (${projects.map((p) => p.id).join(', ')})`);
     for (const p of projects) {
       const r = await fetch(`${base}/api/c/${encodeURIComponent(p.id)}/project`, { headers: owner });

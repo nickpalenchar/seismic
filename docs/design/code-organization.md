@@ -175,6 +175,9 @@ Represents endpoints that are registered to the server, which can be called in a
     `/preferences/:preferenceId`, and a proposed rule is decided with `POST /preferences/:preferenceId/accept`
     or `/reject`; the setting proposals of the work retrospective with `POST /setting-proposals/:proposalId/take`
     (`{ where, value? }`) or `/reject`. Their ids are global, so the URL names the project of its own.
+  - `GET /api/v1/projects` lists the running projects as `{ projects }` of `ProjectInfo`, read from memory (the
+    `projects` table holds only each project's name, as an anchor for foreign keys). It is also the guarded
+    route the tests and scripts ask to see whether the server answers; the desktop app asks `/api/v1/health`.
   - What the owner does to a whole project is under `/api/v1/projects/:projectId`: `pause`, `resume`, `restart`,
     `archive` (leave the configuration), `cards/archive` (`GET` its archive, `POST` archives the finished cards)
     and `reshare` (`POST`, `DELETE`, and `reshare/stop`).

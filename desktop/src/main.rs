@@ -182,7 +182,7 @@ pub(crate) fn post(port: u16, path: &str, body: &serde_json::Value) -> Option<se
 }
 
 fn answers(port: u16) -> bool {
-  http(port, "GET", "/api/projects") == Some(200)
+  http(port, "GET", "/api/v1/health") == Some(200)
 }
 
 pub(crate) fn home() -> PathBuf {

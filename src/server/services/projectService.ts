@@ -1,3 +1,4 @@
+import type { ProjectInfo } from '../../core/types';
 import { singleton } from '../lib/singleton';
 import { NotFound } from '../notFound';
 import type { ProjectRuntime } from '../project';
@@ -15,6 +16,11 @@ export class ProjectService {
   /** The projects that run. */
   async getProjectRuntimes(): Promise<ProjectRuntime[]> {
     return this.projectRegistry.all();
+  }
+
+  /** What each running project shows of itself (`ProjectInfo`: name, icon, whether its agents are paused, …), as the page lists them. */
+  async getProjectInfos(): Promise<ProjectInfo[]> {
+    return this.projectRegistry.all().map((project) => project.board.project);
   }
 
   /** The project with this id (a `?project=` or a body field); none sent, or an unknown one, is refused. */

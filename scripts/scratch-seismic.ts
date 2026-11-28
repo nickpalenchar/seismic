@@ -616,7 +616,7 @@ server.unref();
 writeFileSync(join(dir, 'server.pid'), String(server.pid));
 let exited: number | null = null;
 server.on('exit', (c) => (exited = c ?? -1));
-const started = await waitUp(`${base}/api/projects`, {
+const started = await waitUp(`${base}/api/v1/projects`, {
   headers: owner,
   exited: () => exited,
   limit: 5 * 60_000,
@@ -634,7 +634,7 @@ if (stage.setup) {
   console.log(JSON.stringify(staged));
   process.exit(0);
 }
-const allProjects = (await (await fetch(`${base}/api/projects`, { headers: owner })).json()) as { id: string; name: string }[];
+const allProjects = ((await (await fetch(`${base}/api/v1/projects`, { headers: owner })).json()) as { projects: { id: string; name: string }[] }).projects;
 const project = allProjects[0]!.id;
 const api = async (method: string, path: string, body?: unknown, on = project) => {
   const r = await fetch(`${base}/api/c/${on}${path}`, {

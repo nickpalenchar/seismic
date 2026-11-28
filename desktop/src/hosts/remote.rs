@@ -64,9 +64,7 @@ fn get(origin: &str, path: &str) -> Result<ureq::Response, Health> {
 
 /// Asks `origin` whether Seismic answers there (`GET /api/v1/health`), without the window's device
 /// cookie (the shell has none of its own): Seismic names itself in a few bytes, however large its
-/// host, or returns its JSON refusal (`notPaired`). A Seismic from before that route does not
-/// know it (a 404, or its "Not connected" page to a device it does not know) and is asked for its
-/// projects instead.
+/// host, or returns its JSON refusal (`notPaired`).
 pub fn health(origin: &str) -> Health {
   match probe(origin) {
     Probe::Health(health) => health,
@@ -93,30 +91,7 @@ fn probe(origin: &str) -> Probe {
   if status == 401 && body.as_ref().is_some_and(|b| b["code"].as_str() == Some("notOwner")) {
     return Probe::ThisMachine;
   }
-  // A Seismic health reply that reports a non-OK state must not be overridden by
-  // a successful projects response from the same origin.
-  if body.as_ref().is_some_and(|b| b["service"].as_str() == Some("seismic")) {
-    return Probe::Health(judge(status, body.as_ref()));
-  }
-  Probe::Health(match judge(status, body.as_ref()) {
-    Health::Seismic => Health::Seismic,
-    _ => earlier_health(origin),
-  })
-}
-
-/// A Seismic from before `/api/v1/health` marks its projects response (`X-Seismic: projects`); the
-/// list itself goes unread, as long as it may be.
-fn earlier_health(origin: &str) -> Health {
-  let res = match get(origin, "/api/projects") {
-    Ok(res) => res,
-    Err(problem) => return problem,
-  };
-  let status = res.status();
-  if status == 200 && res.header("x-seismic") == Some("projects") && res.content_type().eq_ignore_ascii_case("application/json") {
-    return Health::Seismic;
-  }
-  let body = (status == 401).then(|| response_json(res, PAIR_LIMIT)).flatten();
-  judge(status, body.as_ref())
+  Probe::Health(judge(status, body.as_ref()))
 }
 
 fn judge(status: u16, body: Option<&Value>) -> Health {
@@ -253,12 +228,6 @@ mod tests {
   const HEALTHY: &str = r#"{"service":"seismic","status":"ok"}"#;
   const NOT_PAIRED: &str = r#"{"code":"notPaired","error":"this device is not paired with Seismic"}"#;
 
-  /// A project list well beyond any limit the shell reads to.
-  fn many_projects() -> String {
-    let project = r#"{"id":"web","name":"Web","waiting":0},"#;
-    format!("[{}{{}}]", project.repeat(4 * 1024 * 1024 / project.len()))
-  }
-
   #[test]
   fn decoding_checks_the_entire_body_even_after_valid_json() {
     assert_eq!(bounded_json(&b"[]  "[..], 4), Some(json!([])));
@@ -267,13 +236,6 @@ mod tests {
     let mut body = (&b"[]"[..]).chain(&mut endless);
     assert_eq!(bounded_json(&mut body, 4), None);
     assert_eq!(bounded_json(&b"[broken"[..], 16), None);
-  }
-
-  #[test]
-  fn a_large_host_answers_on_opening_and_on_retrying() {
-    let studio = serve(vec![("/api/v1/health", "200 OK", HEALTHY.into()), ("/api/projects", "200 OK\r\nX-Seismic: projects", many_projects())]);
-    assert_eq!(health(&studio), Health::Seismic);
-    assert_eq!(health(&studio), Health::Seismic);
   }
 
   #[test]
@@ -286,7 +248,6 @@ mod tests {
     ] {
       let studio = serve(vec![
         ("/api/v1/health", status, body.into()),
-        ("/api/projects", "200 OK\r\nX-Seismic: projects", "[]".into()),
         ("/api/pair", "200 OK", r#"{"url":"{origin}/pair?token=abc"}"#.into()),
       ]);
       assert_eq!(health(&studio), Health::NotSeismic);
@@ -294,7 +255,6 @@ mod tests {
     }
     let refused = serve(vec![
       ("/api/v1/health", "503 Service Unavailable", r#"{"service":"seismic","status":"down"}"#.into()),
-      ("/api/projects", "401 Unauthorized", NOT_PAIRED.into()),
     ]);
     assert_eq!(health(&refused), Health::NotSeismic);
   }
@@ -309,7 +269,7 @@ mod tests {
 
   #[test]
   fn a_signed_out_seismic_answers_with_its_refusal() {
-    let studio = serve(vec![("/api/v1/health", "401 Unauthorized", NOT_PAIRED.into()), ("/api/projects", "401 Unauthorized", NOT_PAIRED.into())]);
+    let studio = serve(vec![("/api/v1/health", "401 Unauthorized", NOT_PAIRED.into())]);
     assert_eq!(health(&studio), Health::Seismic);
     let login = serve(vec![("/api/v1/health", "401 Unauthorized", r#"{"code":"loginRequired"}"#.into())]);
     assert_eq!(health(&login), Health::NotSeismic);
@@ -320,51 +280,19 @@ mod tests {
     let unhealthy = r#"{"service":"seismic","status":"down","code":"notPaired"}"#;
     let studio = serve(vec![
       ("/api/v1/health", "401 Unauthorized", unhealthy.into()),
-      ("/api/projects", "200 OK\r\nX-Seismic: projects", "[]".into()),
       ("/api/pair", "200 OK", r#"{"url":"{origin}/pair?token=abc"}"#.into()),
     ]);
     assert_eq!(health(&studio), Health::NotSeismic);
     assert_eq!(pair(&studio, "123456", || Ok(())), Err("notSeismic".into()));
-    let earlier = serve(vec![("/api/projects", "401 Unauthorized", unhealthy.into())]);
-    assert_eq!(health(&earlier), Health::NotSeismic);
-  }
-
-  #[test]
-  fn a_seismic_from_before_the_health_route_answers_with_its_marked_projects() {
-    let large = serve(vec![("/api/projects", "200 OK\r\nX-Seismic: projects", many_projects())]);
-    assert_eq!(health(&large), Health::Seismic);
-    assert_eq!(health(&large), Health::Seismic);
-    // to a device it does not know, it answers the unknown route with its "Not connected" page
-    let page = "401 Unauthorized\r\nContent-Type: text/html; charset=utf-8";
-    let signed_out = serve(vec![("/api/v1/health", page, "<!doctype html><title>Not connected</title>".into()), ("/api/projects", "401 Unauthorized", NOT_PAIRED.into())]);
-    assert_eq!(health(&signed_out), Health::Seismic);
-    assert_eq!(health(&signed_out), Health::Seismic);
   }
 
   #[test]
   fn another_service_is_not_seismic() {
     assert_eq!(health(&serve(vec![])), Health::NotSeismic);
-    assert_eq!(health(&serve(vec![("/api/projects", "200 OK", "[]".into())])), Health::NotSeismic);
     assert_eq!(health(&serve(vec![("/api/v1/health", "200 OK", r#"{"status":"ok"}"#.into())])), Health::NotSeismic);
     assert_eq!(health(&serve(vec![("/api/v1/health", "200 OK", r#"{"service":"other","status":"ok"}"#.into())])), Health::NotSeismic);
     assert_eq!(health(&serve(vec![("/api/v1/health", "403 Forbidden", NOT_PAIRED.into())])), Health::NotSeismic);
-    // the earlier check stays as strict: an unmarked list or another refusal is no Seismic either
-    assert_eq!(health(&serve(vec![("/api/v1/health", "500 Internal Server Error", "{}".into()), ("/api/projects", "200 OK", "[]".into())])), Health::NotSeismic);
-    assert_eq!(health(&serve(vec![("/api/projects", "401 Unauthorized", r#"{"code":"loginRequired"}"#.into())])), Health::NotSeismic);
-  }
-
-  #[test]
-  fn marked_non_json_projects_cannot_authorize_a_host_or_pairing() {
-    for content_type in ["text/html; charset=utf-8", "text/plain"] {
-      let marked = format!("200 OK\r\nX-Seismic: projects\r\nContent-Type: {content_type}");
-      let studio = serve(vec![("/api/projects", &marked, "<!doctype html><title>Sign in</title>".into())]);
-      assert_eq!(health(&studio), Health::NotSeismic);
-    }
-    let studio = serve(vec![
-      ("/api/projects", "200 OK\r\nX-Seismic: projects\r\nContent-Type: text/html", "<!doctype html><title>Sign in</title>".into()),
-      ("/api/pair", "200 OK", r#"{"url":"{origin}/pair?token=abc"}"#.into()),
-    ]);
-    assert_eq!(pair(&studio, "123456", || Ok(())), Err("notSeismic".into()));
+    assert_eq!(health(&serve(vec![("/api/v1/health", "500 Internal Server Error", "{}".into())])), Health::NotSeismic);
   }
 
   #[test]
@@ -373,8 +301,6 @@ mod tests {
     assert_eq!(health(&healthy), Health::NotSeismic);
     let refused = serve(vec![("/api/v1/health", "401 Unauthorized", format!("{NOT_PAIRED}{}", " ".repeat(HEALTH_LIMIT as usize)))]);
     assert_eq!(health(&refused), Health::NotSeismic);
-    let earlier = serve(vec![("/api/projects", "401 Unauthorized", format!("{NOT_PAIRED}{}", " ".repeat(PAIR_LIMIT as usize)))]);
-    assert_eq!(health(&earlier), Health::NotSeismic);
     let pairing = serve(vec![
       ("/api/v1/health", "200 OK", HEALTHY.into()),
       ("/api/pair", "401 Unauthorized", format!(r#"{{"code":"wrongCode"}}{}"#, " ".repeat(PAIR_LIMIT as usize))),
@@ -430,7 +356,6 @@ mod tests {
   fn a_failed_health_check_leaves_the_code_unredeemed() {
     let (studio, seen) = replies(vec![
       ("503 Service Unavailable", ""),
-      ("503 Service Unavailable", ""),
       ("200 OK", HEALTHY),
       ("200 OK", r#"{"url":"{origin}/pair?token=abc"}"#),
     ]);
@@ -438,7 +363,7 @@ mod tests {
     assert!(seen.lock().unwrap().iter().all(|r| !r.starts_with("POST")), "{:?}", seen.lock().unwrap());
     assert_eq!(pair(&studio, "123456", || Ok(())).unwrap().as_str(), format!("{}/pair?token=abc", &*studio));
     let seen = seen.lock().unwrap();
-    assert!(seen[2].starts_with("GET /api/v1/health") && seen[3].starts_with("POST /api/pair"), "{seen:?}");
+    assert!(seen[1].starts_with("GET /api/v1/health") && seen[2].starts_with("POST /api/pair"), "{seen:?}");
   }
 
   #[test]

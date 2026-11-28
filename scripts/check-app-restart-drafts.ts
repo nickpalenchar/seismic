@@ -175,7 +175,7 @@ const env: Record<string, string> = {
   
   SEISMIC_CHECKOUT: ROOT,
 };
-const projectsUrl = `${local}/api/projects`;
+const projectsUrl = `${local}/api/v1/projects`;
 const handoverUrl = `${local}/api/app-rebuilt/handover`;
 const handover = async (): Promise<Handover | null> => {
   const response = await request(handoverUrl, {

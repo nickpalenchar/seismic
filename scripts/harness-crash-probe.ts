@@ -189,7 +189,7 @@ async function run(harness: Harness, kind: Case) {
       s.pid = again.pid!;
       let up = false;
       for (let i = 0; i < 240 && !up && alive(s.pid); i++) {
-        up = await fetch(`http://127.0.0.1:${s.port}/api/projects`, { headers: { 'x-seismic-key': key } }).then((r) => r.ok, () => false);
+        up = await fetch(`http://127.0.0.1:${s.port}/api/v1/projects`, { headers: { 'x-seismic-key': key } }).then((r) => r.ok, () => false);
         if (!up) await Bun.sleep(500);
       }
       await Bun.sleep(3000);

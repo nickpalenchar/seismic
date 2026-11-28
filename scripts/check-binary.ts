@@ -122,7 +122,7 @@ process.on('exit', () => {
 
 await check(`Seismic ${pkg.version} starts from ${binary}`, async () => {
   server = Bun.spawn([binary, '--port', String(port)], { cwd: dir, env, stdout: Bun.file(log), stderr: Bun.file(log), detached: !win });
-  await until('the project answers', 60_000, async () => (await fetch(`${base}/api/projects`, { headers: ownerHeaders(home) })).ok);
+  await until('the project answers', 60_000, async () => (await fetch(`${base}/api/v1/projects`, { headers: ownerHeaders(home) })).ok);
   return logText().split('\n')[0];
 });
 const project = 'check';

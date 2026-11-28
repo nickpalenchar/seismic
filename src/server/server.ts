@@ -528,9 +528,7 @@ export function serve(
         },
       },
       
-      '/api/projects': { GET: () => Response.json(projectList(), { headers: { 'x-seismic': 'projects' } }) },
-      
-      '/api/waiting': { GET: () => Response.json(waiting satisfies Record<string, Waiting>) },
+'/api/waiting': { GET: () => Response.json(waiting satisfies Record<string, Waiting>) },
       
       '/api/activity': {
         GET: (req) =>
