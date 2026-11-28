@@ -6,7 +6,8 @@ import { Copy } from 'lucide-react';
 import { X_ICON_SVG } from '../core/icons';
 import { createContext, type ReactNode, type RefObject, useContext, useEffect, useRef, useState } from 'react';
 import type { AgentIdentity, AnswerFile, CardEvent, Item } from '../core/types';
-import { answerFile, api } from './api';
+import { answerFile } from './api';
+import { makeThreadCard, openAnswerFile } from './clients/seismic';
 import { type Block, blocks, Inline, ListTree, plain, Table } from './markdown';
 import { clock as time, t } from './strings';
 import type { Quoted } from './reply';
@@ -281,7 +282,7 @@ export function AnswerFiles({ thread, files }: { thread: number; files?: AnswerF
   if (!files?.length) return null;
   const others = files.filter((f) => !isPage(f.name) && !isImage(f.name));
   const open = (file?: string) =>
-    api.openAnswer(thread, file).catch(() => {
+    openAnswerFile(thread, file).catch(() => {
       
       if (file !== undefined) location.assign(answerFile(thread, file, true));
     });
@@ -359,8 +360,7 @@ export function ThreadCard({ thread, card, onOpen }: { thread: number; card?: It
       onMouseDown={(e) => e.preventDefault()}
       onClick={() => {
         setBusy(true);
-        api
-          .threadCard(thread)
+        makeThreadCard(thread)
           .then(onOpen)
           .catch(() => {})
           .finally(() => setBusy(false));

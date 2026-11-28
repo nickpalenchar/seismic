@@ -154,8 +154,10 @@ Represents endpoints that are registered to the server, which can be called in a
     `DELETE /cards/:cardId/dependencies/:toCardId`. The UI calls them through `seismic.ts`.
   - What the page reads of a card is a `GET` under it, answered under its own key: `events`, `skills`,
     `diff` (`?full`), `versions` (`?path=`, `?probe`), `app` (whether it answers), `plan` (the plan doc),
-    `history` and `feedback` (`POST` gives one). The UI calls them through `seismic.ts`. Not moved yet: the
-    servers of a card's files and demos, `export`, `open`, `app/open` (a redirect).
+    `history` and `feedback` (`POST` gives one). The UI calls them through `seismic.ts`. `open` ("Open on the computer") and the same for an
+    answer's thread (`POST /threads/:threadId/open`, with `POST /threads/:threadId/card` for "Make it a card") are for a caller on
+    this machine only (`ApiRequestService.isCallerLocal`; others get a 403 `onlyHere`). Not moved yet: the servers of a card's files
+    and demos and of a thread's files, `export`, `app/open` (a redirect).
   - Params name what they stand for (`:cardId`), never a bare `:id`.
   - A card's URL names the card alone, not its project: the server finds the project from the card
     (`CardService.getProjectRuntimeForCard`), so a call can't go to the wrong project when the page shows another.

@@ -2230,6 +2230,7 @@ export type ErrorCode =
   | 'unknownCard'
   | 'unknownProject'
   | 'unknownChat'
+  | 'unknownThread'
   
   | 'notReachable'
   

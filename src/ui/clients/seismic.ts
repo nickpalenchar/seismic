@@ -148,6 +148,12 @@ export const getRecentChat = async (project: string): Promise<{ id: number; at: 
 /** "Open on the computer" on a file of the card's work, or with `show` "Show in folder"; only the machine Seismic runs on may. */
 export const openCardFile = (id: string, file: string, show = false): Promise<void> => call<void>('POST', `${getCardById(id)}/open`, { file, ...(show ? { show } : {}) }, false, TIMEOUT_MS);
 
+/** "Make it a card": a looked-up thread moves onto a Question card, which comes back. */
+export const makeThreadCard = async (thread: number): Promise<Item> => (await call<{ card: Item }>('POST', `/api/v1/threads/${thread}/card`, undefined, false, TIMEOUT_MS)).card;
+
+/** Opens an answer's file with the system's app, or without `file` the thread's directory; only the machine Seismic runs on may. */
+export const openAnswerFile = (thread: number, file?: string): Promise<void> => call<void>('POST', `/api/v1/threads/${thread}/open`, file === undefined ? {} : { file }, false, TIMEOUT_MS);
+
 /** The card's events, oldest first. */
 export const getCardEvents = async (id: string): Promise<CardEvent[]> => (await call<{ events: CardEvent[] }>('GET', `${getCardById(id)}/events`, undefined, false, TIMEOUT_MS)).events;
 

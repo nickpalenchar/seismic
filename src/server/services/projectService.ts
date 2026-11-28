@@ -38,6 +38,14 @@ export class ProjectService {
     return project;
   }
 
+  /** The project of this looked-up thread (its id as a URL gives it), and the thread's number. */
+  async getProjectRuntimeForThread(threadId: string): Promise<{ project: ProjectRuntime; thread: number }> {
+    const thread = Number(threadId);
+    const project = Number.isSafeInteger(thread) ? this.projects().find((candidate) => candidate.board.threadTalk(thread).length > 0) : undefined;
+    if (!project) throw new NotFound('unknownThread', 'unknown thread');
+    return { project, thread };
+  }
+
   /** The project of this chat (its id as a URL gives it), and the chat's number. */
   async getProjectRuntimeForChat(chatId: string): Promise<{ project: ProjectRuntime; chat: number }> {
     const chat = Number(chatId);

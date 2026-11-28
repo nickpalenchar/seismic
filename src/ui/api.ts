@@ -308,10 +308,6 @@ export const api = {
   archived: () => call<Item[]>('GET', at('/archive')),
   /** Archives every finished card of the owner's on the project. */
   archiveDone: () => call<{ ids: string[] }>('POST', at('/archive')),
-  /** "Make it a card": a looked-up thread moves onto a Question card, which comes back. */
-  threadCard: (thread: number) => call<Item>('POST', at(`/threads/${thread}/card`)),
-  /** Opens an answer's file with the system's app, or without `file` the thread's directory. */
-  openAnswer: (thread: number, file?: string) => call<void>('POST', at(`/threads/${thread}/open`), file === undefined ? {} : { file }),
   /** Stores a screenshot for a message; the message names it by the id. */
   uploadImage: async (image: Blob, project?: string, signal?: AbortSignal) => {
     const res = await fetch(at('/images', project), { method: 'POST', headers: { 'content-type': image.type }, body: image, signal });

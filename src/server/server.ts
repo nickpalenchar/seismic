@@ -841,8 +841,6 @@ export function serve(
         },
       },
       
-      '/api/c/:project/threads/:thread/card': { POST: on((c, req) => c.answers.toCard(Number(req.params.thread))) },
-      
       '/api/c/:project/threads/:thread/files/*': {
         GET: (req) => {
           try {
@@ -854,16 +852,6 @@ export function serve(
             return notFound();
           }
         },
-      },
-      
-      '/api/c/:project/threads/:thread/open': {
-        POST: (req, srv) =>
-          access.isLocal(req, srv)
-            ? on(async (c, req) => {
-                const { file } = (await req.json().catch(() => ({}))) as { file?: string };
-                await c.openAnswerFile(Number(req.params.thread), file);
-              })(req)
-            : onlyHere(),
       },
       
       '/api/app-update': {
