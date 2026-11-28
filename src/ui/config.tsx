@@ -5,11 +5,11 @@ import { parkClones, restoreClones } from './workstationDraft';
 
 
 
-import { Bell, Bot, CpuAi, FastForward, Film, FolderCog, GraduationCap, Info as InfoIcon, Lightbulb, type LucideIcon, Monitor, MonitorSmartphone, Moon, Pause, ShieldUser, Speech, Sun, Trash2 } from 'lucide-react';
+import { Bell, Bot, CpuAi, FastForward, Film, FolderCog, Forklift, GraduationCap, Info as InfoIcon, Lightbulb, type LucideIcon, Monitor, MonitorSmartphone, Moon, Pause, ShieldUser, Speech, Sun, Trash2 } from 'lucide-react';
 import { forwardRef, Fragment, lazy, type ReactNode, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { allowsDemo, HANDOVER_ARTIFACTS } from '../../plugin/skills/demo/lib/artifacts.ts';
 import { DEFAULT_STYLE, QWEN3_SPEAKER, QWEN3_SPEAKERS, qwen3IsClone, qwen3Speaker, STYLED_VOICES } from '../../plugin/skills/demo/lib/voice-choices.ts';
-import { AGENT_DEFAULTS, AGENT_EFFORTS, AGENT_ROLES, agyBaseChoice, modelEffort, modelEfforts, harnessChoice, needsGit, projectAgentSetting, CARD_ARCHIVING, type CardArchiving, RIGHT_CLICK, type RightClick, CODE_REVIEW_MODES, type CodeReviewSetting, type AgentEffort, type AgentModel, type AgentRole, type AgentSetting, type ModelInfo, type Harness, type AgentsView, type ProjectDefaults, type ProjectDefaultsView, type ProjectSettings, type ConfigChecked, type DeveloperView, type ConfigProblem, type ConfigProblemCode, type ConfigView, type DemoSettings, type HandoverArtifact, type DemoSettingsView, type DemoSpaceView, type DemoVoiceCheck, type ProjectDemoSite, type ProjectDemoSiteState, type DemoSitesView, type TagProposalJob, type Language, type HostConfig, type LanguageView, type NarrationLanguage, type RepoConfig, type RepoSettings, type RepoTrust, type TrustGroup, type RepoValues, type ResolvedProject, type SettingsShared, type SettingValue, layerSettings, SHARED_FIELDS, NESTED_SETTINGS, type NestedSetting, isNested, type PageTags, type SetupCheck, START_FAILED, type Theme, THEMES, type ThemeView, type Motion, MOTIONS, type MotionView, type UsageMeterView, type NotificationsView, type VoiceKind, type VoiceSetupView } from '../core/types';
+import { AGENT_DEFAULTS, AGENT_EFFORTS, AGENT_ROLES, agyBaseChoice, modelEffort, modelEfforts, harnessChoice, needsGit, projectAgentSetting, CARD_ARCHIVING, type CardArchiving, RIGHT_CLICK, type RightClick, CODE_REVIEW_MODES, type CodeReviewSetting, type AgentEffort, type AgentModel, type AgentRole, type AgentSetting, type ModelInfo, type Harness, type AgentsView, type ProjectDefaults, type ProjectDefaultsView, type ProjectSettings, type ConfigChecked, type DeveloperView, type DeveloperModeView, type ConfigProblem, type ConfigProblemCode, type ConfigView, type DemoSettings, type HandoverArtifact, type DemoSettingsView, type DemoSpaceView, type DemoVoiceCheck, type ProjectDemoSite, type ProjectDemoSiteState, type DemoSitesView, type TagProposalJob, type Language, type HostConfig, type LanguageView, type NarrationLanguage, type RepoConfig, type RepoSettings, type RepoTrust, type TrustGroup, type RepoValues, type ResolvedProject, type SettingsShared, type SettingValue, layerSettings, SHARED_FIELDS, NESTED_SETTINGS, type NestedSetting, isNested, type PageTags, type SetupCheck, START_FAILED, type Theme, THEMES, type ThemeView, type Motion, MOTIONS, type MotionView, type UsageMeterView, type NotificationsView, type VoiceKind, type VoiceSetupView } from '../core/types';
 import { catalogDefault, DefaultEffort, HarnessOptions, ModelOptions, useConnectedHarnesses } from './agentOptions';
 import { patchOf } from '../core/diff';
 import { extension, linesOf, textsOf, visible } from './trustLines';
@@ -88,13 +88,13 @@ declare global {
 type Ask = (text: string, project?: string) => void;
 
 
-type Section = 'defaults' | 'agents' | 'harnesses' | 'voice' | 'demos' | 'notices' | 'devices' | 'permissions' | 'hints' | 'advanced' | 'about';
+type Section = 'defaults' | 'agents' | 'harnesses' | 'voice' | 'demos' | 'notices' | 'devices' | 'permissions' | 'hints' | 'advanced' | 'about' | 'developer';
 /** A field of prose in a setting (a voice's style, its sample text): the page's font, not a path's. */
 const proseFieldClass = (hook: string) => `${hook} block w-full max-w-[420px] resize-y text-sm leading-[1.45] py-1.5 px-2`;
 
-const SECTIONS: Section[] = ['defaults', 'agents', 'harnesses', 'voice', 'demos', 'notices', 'devices', 'permissions', 'hints', 'advanced', 'about'];
+const SECTIONS: Section[] = ['defaults', 'agents', 'harnesses', 'voice', 'demos', 'notices', 'devices', 'permissions', 'hints', 'advanced', 'about', 'developer'];
 
-const SECTION_ICONS: Record<Section, LucideIcon> = { defaults: FolderCog, agents: Bot, harnesses: CpuAi, voice: Speech, demos: Film, notices: Bell, devices: MonitorSmartphone, permissions: ShieldUser, hints: Lightbulb, advanced: GraduationCap, about: InfoIcon };
+const SECTION_ICONS: Record<Section, LucideIcon> = { defaults: FolderCog, agents: Bot, harnesses: CpuAi, voice: Speech, demos: Film, notices: Bell, devices: MonitorSmartphone, permissions: ShieldUser, hints: Lightbulb, advanced: GraduationCap, about: InfoIcon, developer: Forklift };
 
 const SECTION_KEY = 'seismic-config-section';
 
@@ -138,7 +138,8 @@ export function ConfigDialog({ on, usage, onClose, onTalk, onConnect, onProjectS
   const [developer, setDeveloper] = useState<DeveloperView | null>(null);
   const [chosen, setSectionState] = useState<Section>(() => keptSection() ?? 'defaults');
   const [macHost, setMacHost] = useState(false);
-  const sections = SECTIONS.filter((s) => s !== 'permissions' || macHost);
+  const [developerMode, setDeveloperMode] = useState<DeveloperModeView | null>(null);
+  const sections = SECTIONS.filter((s) => (s !== 'permissions' || macHost) && (s !== 'developer' || !!developerMode?.on));
   const section = sections.includes(chosen) ? chosen : 'defaults';
   
   const [addingSite, setAddingSiteState] = useState(() => !!sessionStorage.getItem(ADD_SITE_KEY));
@@ -170,6 +171,7 @@ export function ConfigDialog({ on, usage, onClose, onTalk, onConnect, onProjectS
     setAddingSiteState(!!sessionStorage.getItem(ADD_SITE_KEY));
     getSetting('projectDefaults').then(setDefaults, console.error);
     api.developer().then(setDeveloper, console.error);
+    getSetting('developerMode').then(setDeveloperMode, console.error);
     getConfiguration().then(
       (v) => setMacHost(v.server.platform === 'darwin'),
       (e) => (console.error(e), setMacHost(false)),
@@ -270,10 +272,14 @@ export function ConfigDialog({ on, usage, onClose, onTalk, onConnect, onProjectS
               <Button size="small" onClick={() => setSetupOn(true)}>{c.reconfigureSetup.relaunch}</Button>
             </section>
             <ProjectExport on={on} />
+            <DeveloperModeBlock view={developerMode} onSaved={setDeveloperMode} />
             <RestartBlock view={developer} />
           </section>
           <section id="cfg-sec-about" role="tabpanel" className={K.cfgSecClass} hidden={section !== 'about'}>
             <AboutBlock on={on && section === 'about'} />
+          </section>
+          <section id="cfg-sec-developer" role="tabpanel" className={K.cfgSecClass} hidden={section !== 'developer'}>
+            <DeveloperBlock view={developerMode} onSaved={setDeveloperMode} />
           </section>
         </div>
         {setupOn && <Setup onClose={() => setSetupOn(false)} />}
@@ -360,6 +366,57 @@ function ProjectExport({ on }: { on: boolean }) {
     <p className="cfg-export-actions flex gap-1.5 mt-4 mx-0 mb-0"><Button size="small" disabled={!ids.length} onClick={() => exportAs('csv')}>{t.config.dataExport.csv}</Button><Button size="small" disabled={!ids.length} onClick={() => exportAs('json')}>{t.config.dataExport.json}</Button></p>
     {error && <p role="alert">{error}</p>}
   </>;
+}
+
+/** Saves a change to developer mode, with what failed shown under the switch. */
+function useDeveloperModeSave(onSaved: (view: DeveloperModeView) => void) {
+  const [status, setStatus] = useState('');
+  const save = async (change: { on?: boolean; attachRunningServers?: boolean }) => {
+    setStatus('');
+    try {
+      onSaved(await saveSetting('developerMode', change));
+    } catch (e) {
+      setStatus(failText(e));
+    }
+  };
+  return { status, save };
+}
+
+/** "Enable developer mode" under Advanced: on, the Developer section shows at the bottom of the list. */
+function DeveloperModeBlock({ view, onSaved }: { view: DeveloperModeView | null; onSaved: (view: DeveloperModeView) => void }) {
+  const { status, save } = useDeveloperModeSave(onSaved);
+  if (!view) return null;
+  const l = t.config.developerMode;
+  return (
+    <section className="mt-6" aria-labelledby="cfg-developer-mode">
+      <h3 id="cfg-developer-mode">{l.title}</h3>
+      <Field label={l.title} hint={l.hint}>
+        <SavingSwitch checked={view.on} save={(on) => save({ on })}>
+          {l.label}
+        </SavingSwitch>
+      </Field>
+      {status && <p className={`hint ${statusClass}`}>{status}</p>}
+    </section>
+  );
+}
+
+/** The Developer section, while developer mode is on: whether the desktop app attaches to a server it did not start. */
+function DeveloperBlock({ view, onSaved }: { view: DeveloperModeView | null; onSaved: (view: DeveloperModeView) => void }) {
+  const { status, save } = useDeveloperModeSave(onSaved);
+  if (!view?.on) return null;
+  const l = t.config.developerMode;
+  const [before, after] = l.attachHint('\u0000').split('\u0000');
+  return (
+    <>
+      <Head title={t.config.sections.developer} file={view.file} />
+      <Field label={l.attach} hint={<>{before}<code>bun start</code>{after}</>}>
+        <SavingSwitch checked={view.attachRunningServers} save={(attachRunningServers) => save({ attachRunningServers })}>
+          {l.attach}
+        </SavingSwitch>
+      </Field>
+      {status && <p className={`hint ${statusClass}`}>{status}</p>}
+    </>
+  );
 }
 
 /**

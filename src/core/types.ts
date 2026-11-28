@@ -3270,6 +3270,12 @@ export interface UsageMeterView {
   on: boolean;
 }
 
+export interface DeveloperModeView {
+  file: string;
+  on: boolean;
+  attachRunningServers: boolean;
+}
+
 
 export interface NotificationsView {
   
@@ -3283,7 +3289,7 @@ export interface NotificationsView {
 
 
 
-export const OWNER_SETTINGS = ['language', 'theme', 'motion', 'notifications', 'usageMeter', 'projectDefaults', 'agents', 'codexAutoReview', 'demo'] as const;
+export const OWNER_SETTINGS = ['language', 'theme', 'motion', 'notifications', 'usageMeter', 'projectDefaults', 'agents', 'codexAutoReview', 'demo', 'developerMode'] as const;
 export type OwnerSetting = (typeof OWNER_SETTINGS)[number];
 
 
@@ -3297,6 +3303,7 @@ export interface OwnerSettingViews {
   agents: AgentsView;
   codexAutoReview: AgentsView;
   demo: DemoSettingsView;
+  developerMode: DeveloperModeView;
 }
 
 
@@ -3313,6 +3320,7 @@ export interface OwnerSettingChanges {
   codexAutoReview: { on: boolean };
   
   demo: DemoSettings;
+  developerMode: { on?: boolean; attachRunningServers?: boolean };
 }
 
 

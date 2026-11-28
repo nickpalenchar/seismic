@@ -41,6 +41,7 @@ prepare(() => {
   initScratchRepo(repo);
   mkdirSync(home);
   writeFileSync(join(home, 'projects.json'), JSON.stringify([{ name: 'Lab', repos: [{ path: repo }] }]));
+  writeFileSync(join(home, 'settings.json'), JSON.stringify({ developerMode: true, attachRunningServers: true }));
 });
 
 const free = () => {

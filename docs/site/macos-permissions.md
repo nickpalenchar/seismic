@@ -44,6 +44,24 @@ macOS counts every process the Seismic app starts as part of the app: its server
 every command an agent runs. When an agent upgrades a Homebrew app or lets Playwright replace its
 browser, macOS asks in Seismic's name.
 
+## When a Seismic server is already running
+
+That only holds for a server the app started itself. A server started some other way, for
+example with `bun start` in a terminal, belongs to whatever started it, and so do its agents:
+the permissions you grant Seismic would not reach them. So when the app opens and finds such a
+server running on this computer, it does not show it. It shows **Seismic is already running**
+instead, with two choices:
+
+- **Shut down server and continue** stops that server (agents in the middle of a turn pause
+  first) and the app starts its own, on the same projects.
+- **Stop and Exit** quits the app and leaves that server running.
+
+If you work on Seismic itself and want the app on a server you started with `bun start`, turn on
+**Configuration → Advanced → Enable developer mode**, then **Configuration → Developer → Attach to
+running servers**. The app then shows that server as it is, and the permissions of the server and
+its agents are those of the terminal app you started it from ([below](#seismic-in-a-browser)),
+whatever **OS Permissions** shows for Seismic. Turning developer mode off turns that option off too.
+
 ## Which ones to allow, in the desktop app
 
 Allow a permission when you want Seismic, or its agents, to do what it is for. Denied, only that

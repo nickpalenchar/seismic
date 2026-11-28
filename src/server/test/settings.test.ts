@@ -6,7 +6,7 @@ import { languageOf } from '../../core/locale';
 import { AGENT_DEFAULTS, type AgentSetting } from '../../core/types';
 import { withAgentSetting } from '../runtime';
 import { OWNER_SETTINGS_FILE as SETTINGS_FILE, systemLanguage } from '../../../plugin/skills/demo/lib/language.ts';
-import { agentSetting, agentsView, appliedProjectSettings, conversationLanguage, languageView, ownerLanguage, saveAgents, saveCodexAutoReview, saveLanguage, saveTheme, saveMotion, motionView, saveUsageMeter, themeView, usageMeterView, projectDefaults, saveProjectDefaults, notificationsView, saveNotifications, startAgentSetting } from '../settings';
+import { agentSetting, agentsView, appliedProjectSettings, conversationLanguage, developerModeView, saveDeveloperMode, languageView, ownerLanguage, saveAgents, saveCodexAutoReview, saveLanguage, saveTheme, saveMotion, motionView, saveUsageMeter, themeView, usageMeterView, projectDefaults, saveProjectDefaults, notificationsView, saveNotifications, startAgentSetting } from '../settings';
 import { FakeRuntime } from './helpers/testing';
 
 const homes: string[] = [];
@@ -196,6 +196,24 @@ test('the usage limits in the bar: shown until turned off, which alone stands in
   
   writeFileSync(join(home, SETTINGS_FILE), JSON.stringify({ usageMeter: 'off' }));
   expect(usageMeterView(home).on).toBe(true);
+});
+
+test('developer mode: off until turned on; attaching to running servers only with it, and off with it', () => {
+  const home = scratchHome();
+  const file = () => JSON.parse(readFileSync(join(home, SETTINGS_FILE), 'utf8'));
+  expect(developerModeView(home)).toMatchObject({ on: false, attachRunningServers: false });
+  expect(() => saveDeveloperMode(home, { attachRunningServers: true })).toThrow('needs developer mode on');
+  saveLanguage(home, { language: 'en' });
+  expect(saveDeveloperMode(home, { on: true })).toMatchObject({ on: true, attachRunningServers: false });
+  expect(file()).toEqual({ language: 'en', developerMode: true });
+  expect(saveDeveloperMode(home, { attachRunningServers: true })).toMatchObject({ on: true, attachRunningServers: true });
+  expect(file()).toEqual({ language: 'en', developerMode: true, attachRunningServers: true });
+  expect(saveDeveloperMode(home, { on: false })).toMatchObject({ on: false, attachRunningServers: false });
+  expect(file()).toEqual({ language: 'en' });
+  expect(saveDeveloperMode(home, { on: true }).attachRunningServers).toBe(false);
+  for (const bad of [{ on: 'yes' }, { attachRunningServers: 1 }, {}, null]) expect(() => saveDeveloperMode(home, bad)).toThrow();
+  writeFileSync(join(home, SETTINGS_FILE), JSON.stringify({ attachRunningServers: true }));
+  expect(developerModeView(home)).toMatchObject({ on: false, attachRunningServers: false });
 });
 
 test('model feedback: off for a project that says nothing of it, on where it says so', () => {

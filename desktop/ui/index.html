@@ -1,23 +1,113 @@
 <!doctype html>
-<!-- What the window shows until Seismic answers; then the shell (src/main.rs) loads the project. And while an update goes in. -->
+<!-- What the window shows until Seismic answers; then the shell (src/main.rs) loads the project. And while an update goes in.
+     ?foreign=<port>: a Seismic the app did not start runs on the home, which the window does not show (src/foreign.rs). -->
 <html>
   <head>
     <meta charset="utf-8" />
     <link rel="stylesheet" href="frost.css" />
     <script src="strings.js"></script>
     <style>
-      body { display: grid; place-content: center; justify-items: center; gap: 16px; color: var(--muted-foreground); }
+      body { display: grid; place-content: center; justify-items: center; gap: 16px; color: var(--muted-foreground); padding: 24px; box-sizing: border-box; }
       img { width: 64px; height: 64px; animation: breathe 1.6s ease-in-out infinite; }
       @keyframes breathe { 50% { opacity: .45; } }
+      #foreign { max-width: 30rem; display: grid; gap: 14px; justify-items: start; color: var(--foreground); }
+      #foreign svg { width: 48px; height: 48px; color: var(--muted-foreground); }
+      h1 { margin: 0; font-size: 20px; font-weight: 600; }
+      p { margin: 0; color: var(--muted-foreground); overflow-wrap: anywhere; }
+      .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+      button { font: inherit; padding: 7px 14px; border-radius: 8px; border: 1px solid var(--border); background: var(--surface); color: inherit; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; }
+      button.primary { background: var(--foreground); border-color: var(--foreground); color: var(--background); }
+      button:disabled { opacity: .55; cursor: default; }
+      button:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+      .spinner { width: 14px; height: 14px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: spin .8s linear infinite; }
+      @keyframes spin { to { transform: rotate(360deg); } }
+      #developer { font-size: 13px; }
+      [data-tauri-drag-region] { position: fixed; inset: 0 0 auto; height: 50px; }
     </style>
   </head>
   <body>
-    <img src="logo.svg" alt="" />
+    <div data-tauri-drag-region></div>
+    <img id="logo" src="logo.svg" alt="" />
     <div id="what"></div>
+    <main id="foreign" hidden>
+      <!--
+      Lucide's server-off
+
+      ISC License
+
+      Copyright (c) 2026 Lucide Icons and Contributors
+
+      Permission to use, copy, modify, and/or distribute this software for any
+      purpose with or without fee is hereby granted, provided that the above
+      copyright notice and this permission notice appear in all copies.
+
+      THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES
+      WITH REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF
+      MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE AUTHOR BE LIABLE FOR
+      ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES
+      WHATSOEVER RESULTING FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN
+      ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF
+      OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+      -->
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 2h13a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-5" /><path d="M10 10 2.5 2.5C2 2 2 2.5 2 5v3a2 2 0 0 0 2 2h6z" /><path d="M22 17v-1a2 2 0 0 0-2-2h-1" /><path d="M4 14a2 2 0 0 0-2 2v4a2 2 0 0 0 2 2h16.5l1-.5.5.5-8-8H4z" /><path d="M6 18h.01" /><path d="m2 2 20 20" /></svg>
+      <h1 id="title"></h1>
+      <p id="why"></p>
+      <p id="next"></p>
+      <div class="row">
+        <button id="shut-down" class="primary" type="button"></button>
+        <button id="exit" type="button"></button>
+      </div>
+      <p id="result" role="status"></p>
+      <p id="developer"></p>
+    </main>
     <script>
       // ?updating: the shell installs an update (src/update.rs) and then starts the app again
-      document.title = SEISMIC_STRINGS.title;
-      document.getElementById('what').textContent = SEISMIC_STRINGS[location.search === '?updating' ? 'updating' : 'starting'];
+      const strings = window.SEISMIC_STRINGS;
+      const $ = (id) => document.getElementById(id);
+      document.title = strings.title;
+      const query = new URLSearchParams(location.search);
+      const port = query.get('foreign');
+      if (port === null) {
+        $('what').textContent = strings[query.has('updating') ? 'updating' : 'starting'];
+      } else {
+        const f = strings.foreign;
+        const invoke = (cmd, args) => window.__TAURI_INTERNALS__.invoke(cmd, args);
+        $('logo').hidden = $('what').hidden = true;
+        $('foreign').hidden = false;
+        $('title').textContent = f.title;
+        $('why').textContent = window.fillString(f.why, port);
+        $('next').textContent = f.what;
+        $('developer').textContent = f.developer;
+        const shutDown = $('shut-down');
+        const exit = $('exit');
+        const idle = () => {
+          shutDown.disabled = exit.disabled = false;
+          shutDown.textContent = f.shutDown;
+        };
+        idle();
+        exit.textContent = f.exit;
+        shutDown.onclick = async () => {
+          shutDown.disabled = true;
+          shutDown.replaceChildren(Object.assign(document.createElement('span'), { className: 'spinner' }), f.shutDown);
+          $('result').textContent = f.stopping;
+          try {
+            await invoke('foreign_server', { choice: 'shutDown' });
+          } catch {
+            idle();
+            $('result').textContent = f.stopFailed;
+          }
+        };
+        exit.onclick = () => {
+          shutDown.disabled = exit.disabled = true;
+          invoke('foreign_server', { choice: 'exit' }).catch(() => { exit.disabled = false; });
+        };
+        // the shell could not reach that server
+        window.seismicForeign = () => {
+          idle();
+          $('result').textContent = f.stopFailed;
+        };
+        shutDown.focus();
+      }
     </script>
   </body>
 </html>

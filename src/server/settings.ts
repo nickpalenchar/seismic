@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { chosenConversationLanguage, chosenLanguage, conversationLanguageIn, OWNER_SETTINGS_FILE as SETTINGS_FILE, ownerLanguageIn, ownerSettingsWritten, systemLanguage } from '../../plugin/skills/demo/lib/language.ts';
 import { suggestToggles } from '../core/labels';
 import { type Language, LANGUAGES } from '../core/locale';
-import { AGENT_DEFAULTS, AGENT_EFFORTS, AGENT_MODELS, AGENT_ROLES, type AgentRole, type AgentSetting, type AgentsView, type LanguageView, type RemoteSetting, type Theme, THEMES, type ThemeView, type Motion, MOTIONS, type MotionView, type UsageMeterView, type NotificationsView, type ProjectAgents, type ProjectDefaults, type ProjectDefaultsView, type ProjectSettings, type ProjectDemoSite, HARNESSES, CODE_REVIEW_MODES, CARD_ARCHIVING, RIGHT_CLICK, type CodeReviewSetting } from '../core/types';
+import { AGENT_DEFAULTS, AGENT_EFFORTS, AGENT_MODELS, AGENT_ROLES, type AgentRole, type AgentSetting, type AgentsView, type LanguageView, type RemoteSetting, type Theme, THEMES, type ThemeView, type Motion, MOTIONS, type MotionView, type UsageMeterView, type DeveloperModeView, type NotificationsView, type ProjectAgents, type ProjectDefaults, type ProjectDefaultsView, type ProjectSettings, type ProjectDemoSite, HARNESSES, CODE_REVIEW_MODES, CARD_ARCHIVING, RIGHT_CLICK, type CodeReviewSetting } from '../core/types';
 import { BadRequest } from './board';
 import { firstProjectHarness, projectAgentSetting, type Harness, type ProjectConfig } from '../core/types';
 
@@ -39,6 +39,8 @@ interface Settings {
   notifications?: boolean;
   
   projectDefaults?: ProjectSettings;
+  developerMode?: true;
+  attachRunningServers?: true;
 }
 
 function read(home: string): Settings {
@@ -49,7 +51,7 @@ function read(home: string): Settings {
     const theme = THEMES.find((x) => x === o.theme);
     const motion = MOTIONS.find((x) => x === o.motion);
     const harnesses = Array.isArray(o.harnesses) ? HARNESSES.filter((h) => (o.harnesses as unknown[]).includes(h)) : undefined;
-    return { ...o, language, conversationLanguage, theme, motion, harnesses, agents: agentsOf(o.agents), remote: remoteOf(o.remote) ?? undefined, usageMeter: o.usageMeter === false ? false : undefined, codexAutoReview: o.codexAutoReview === false ? false : undefined, notifications: typeof o.notifications === 'boolean' ? o.notifications : undefined, projectDefaults: projectSettingsShape.safeParse(renamedBaselines(o.projectDefaults ?? o.canvasDefaults)).data };
+    return { ...o, language, conversationLanguage, theme, motion, harnesses, agents: agentsOf(o.agents), remote: remoteOf(o.remote) ?? undefined, usageMeter: o.usageMeter === false ? false : undefined, codexAutoReview: o.codexAutoReview === false ? false : undefined, notifications: typeof o.notifications === 'boolean' ? o.notifications : undefined, developerMode: o.developerMode === true ? true : undefined, attachRunningServers: o.developerMode === true && o.attachRunningServers === true ? true : undefined, projectDefaults: projectSettingsShape.safeParse(renamedBaselines(o.projectDefaults ?? o.canvasDefaults)).data };
   } catch {
     return {};
   }
@@ -124,7 +126,31 @@ export function saveNotifications(home: string, input: unknown): NotificationsVi
   return notificationsView(home);
 }
 
-const projectHarnessChoice = z.object({ model: z.string().optional(), effort: z.enum(AGENT_EFFORTS).optional() }).strict().optional();
+export function developerModeView(home: string): DeveloperModeView {
+  const settings = read(home);
+  return { file: join(home, SETTINGS_FILE), on: settings.developerMode === true, attachRunningServers: settings.attachRunningServers === true };
+}
+
+/**
+ * Saves developer mode (`on`) and whether the desktop app attaches to a server it did not start
+ * (`attachRunningServers`), whichever the input names. Developer mode off turns the other off too;
+ * the other on needs developer mode on.
+ */
+export function saveDeveloperMode(home: string, input: unknown): DeveloperModeView {
+  const given = (input && typeof input === 'object' ? input : {}) as { on?: unknown; attachRunningServers?: unknown };
+  if (!('on' in given) && !('attachRunningServers' in given)) throw new BadRequest('invalid', 'name on or attachRunningServers');
+  for (const key of ['on', 'attachRunningServers'] as const)
+    if (key in given && typeof given[key] !== 'boolean') throw new BadRequest('invalid', `${key} must be true or false`);
+  const current = read(home);
+  const on = 'on' in given ? given.on === true : current.developerMode === true;
+  const attach = 'attachRunningServers' in given ? given.attachRunningServers === true : current.attachRunningServers === true;
+  if (given.attachRunningServers === true && !on) throw new BadRequest('invalid', 'attachRunningServers needs developer mode on');
+  write(home, { ...current, canvasDefaults: undefined, developerMode: on ? true : undefined, attachRunningServers: on && attach ? true : undefined } as Settings);
+  console.log(`Seismic: developer mode ${on ? 'on' : 'off'}, attaching to running servers ${on && attach ? 'on' : 'off'}, saved to ${join(home, SETTINGS_FILE)}`);
+  return developerModeView(home);
+}
+
+const projectHarnessChoice =z.object({ model: z.string().optional(), effort: z.enum(AGENT_EFFORTS).optional() }).strict().optional();
 const ownAgent = z.object({ model: z.enum(AGENT_MODELS).optional(), effort: z.enum(AGENT_EFFORTS).optional(), harness: z.enum(HARNESSES).nullable().optional(), codex: projectHarnessChoice, agy: projectHarnessChoice }).strict().optional();
 
 /** A project's settings as saved before `projectBaselines` became `planBaselines`: the old key is still read. */

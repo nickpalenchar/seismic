@@ -266,6 +266,9 @@ try {
     const resources = [join(dirname(program), 'resources'), resolve(dirname(program), '..', 'Resources', 'resources'), resolve(dirname(program), '..', 'lib', 'Seismic', 'resources')].find((d) => existsSync(d));
     server = Bun.spawn([sidecar, '--port', env.SEISMIC_PORT!], { env: { ...env, ...(resources ? { SEISMIC_RESOURCES: resources } : {}) }, stdout: 'ignore', stderr: 'ignore' });
     const e = await until('the terminal\'s Seismic', 60_000, () => entry()?.pid === server!.pid && entry());
+    const settingsFile = join(home, 'settings.json');
+    const settings = existsSync(settingsFile) ? JSON.parse(readFileSync(settingsFile, 'utf8')) : {};
+    writeFileSync(settingsFile, JSON.stringify({ ...settings, developerMode: true, attachRunningServers: true }));
     app = startApp();
     await check('with an Seismic running on the home, the app opens a window on it', async () => {
       const page = await until('the page to report', 90_000, () => reports[0]);

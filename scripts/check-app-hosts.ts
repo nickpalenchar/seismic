@@ -41,6 +41,7 @@ prepare(() => {
     mkdirSync(hostHome);
     writeFileSync(join(hostHome, 'projects.json'), JSON.stringify([{ name: 'Lab', repos: [{ path: repo }] }]));
   }
+  writeFileSync(join(home, 'settings.json'), JSON.stringify({ developerMode: true, attachRunningServers: true }));
   symlinkSync(dirname(process.execPath), launcherDir, 'junction');
 });
 const lease = prepare(() => appLease(dir));

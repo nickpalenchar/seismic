@@ -10,12 +10,14 @@ import { BadRequest } from './board';
 import { NotFound } from './notFound';
 import {
   agentsView,
+  developerModeView,
   languageView,
   motionView,
   notificationsView,
   projectDefaultsView,
   saveAgents,
   saveCodexAutoReview,
+  saveDeveloperMode,
   saveLanguage,
   saveMotion,
   saveNotifications,
@@ -47,6 +49,7 @@ const entries = ({ home, demo }: OwnerSettingsOptions): { [N in OwnerSetting]: E
   agents: { view: () => agentsView(home), save: (input) => saveAgents(home, input) },
   codexAutoReview: { view: () => agentsView(home), save: (input) => saveCodexAutoReview(home, input) },
   demo,
+  developerMode: { view: () => developerModeView(home), save: (input) => saveDeveloperMode(home, input) },
 });
 
 export class OwnerSettings {

@@ -264,6 +264,21 @@ cycling through terminals.
   Notifications are not on the list: the desktop plugin needs no macOS permission, and Seismic asks
   for them with its own card. Rejected: asking only when an operation first needs a permission (the
   first version), which left the owner to meet the prompts one by one, in agents' names.
+- **The desktop app shows only a server an app started, unless developer mode says otherwise**
+  (2026-11-28): a server from `bun start` in a terminal, SSH or launchd (no `app` in its
+  `server.json`) runs with the permissions of whatever started it, so the list above would show
+  grants its agents do not have. On launch, or when such a server appears while nothing local is
+  shown, the window shows a full screen instead (`desktop/ui/index.html?foreign=<port>`,
+  `desktop/src/foreign.rs`): "Shut down server and continue" stops it as Quit would (workers pause
+  first) and the app starts its own; "Stop and Exit" quits and leaves it running. While a remote
+  host fills the window, the app waits instead. For work on Seismic itself, Configuration →
+  Advanced → "Enable developer mode" shows a Developer section (last in the list), whose "Attach to
+  running servers" lets the app show such a server as before, its permissions then those of what
+  started it. Both live in the home's `settings.json` (`developerMode`, `attachRunningServers`),
+  because the shell has to decide before any server answers; developer mode off clears the other.
+  Servers an app started, a crashed app's included (the takeover), are shown as before. Rejected:
+  refusing with a dialog only, which left `bun start` developers no way to use the app on their
+  server; stopping the foreign server without asking, which could cut a running agent short.
 - **The data layer on Drizzle ORM, with Seismic's own numbered migrations** (2026-11-08); rejected:
   Drizzle's migrator (a baseline per database, a migrations folder in the binary).
 - **A card says whether its canvas holds it (`canvasVisible`), derived as the server builds the

@@ -125,6 +125,11 @@ fn browser_target_at(bundle: &str, page: Url, own: &Own) -> Option<Url> {
   None
 }
 
+/// Whether `url` is the bundled page at `path` (`/index.html`), whatever its query.
+pub fn bundled_page(url: &Url, path: &str) -> bool {
+  bundled(url) && url.path() == path
+}
+
 /// The app's entry points, at the protocol and authority used by this engine.
 fn bundled(url: &Url) -> bool {
   bundled_at(BUNDLE, url)

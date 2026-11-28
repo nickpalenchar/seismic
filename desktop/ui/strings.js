@@ -17,6 +17,16 @@ window.SEISMIC_STRINGS = {
     "gone": "{0} is no longer available.",
     "drafts": "Couldn’t save the drafts from this host. Reconnect it or use Forward to return to its page, then try again.",
     "switchFailed": "Couldn’t switch to {0}. Try again."
+  },
+  "foreign": {
+    "title": "Seismic is already running",
+    "why": "A Seismic server that this app did not start is running on this computer (port {0}), for example one started with “bun start” in a terminal. The app only shows a server it started itself: macOS counts a server and its agents as part of whatever started it, so the permissions you grant Seismic would not reach them.",
+    "what": "Shut that server down and the app starts its own on the same projects. Agents in the middle of a turn pause first and carry on afterwards.",
+    "shutDown": "Shut down server and continue",
+    "exit": "Stop and Exit",
+    "stopping": "Shutting down the server … Agents in the middle of a turn pause first.",
+    "stopFailed": "The server did not answer. Try again, or stop it where it was started.",
+    "developer": "Working on Seismic itself? Configuration → Advanced → Developer mode lets the app attach to running servers."
   }
 };
 

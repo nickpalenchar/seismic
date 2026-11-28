@@ -2,9 +2,10 @@
 // this program, built by scripts/build-app.ts), which the shell starts and stops.
 //
 // - One Seismic per home: when one runs on the home already ($SEISMIC_HOME/server.json, written by the
-//   server), the window opens on it instead of starting a second. Whoever started it (the app, or
-//   `bun start` in a terminal), it stops when the app quits. A selected remote host stays
-//   open when only the local server stops.
+//   server), the window opens on it instead of starting a second, if an app started it; one started
+//   elsewhere (`bun start` in a terminal) only with the owner's developer option, else the window
+//   offers to shut it down (foreign.rs). Whoever started the one it shows, it stops when the app
+//   quits. A selected remote host stays open when only the local server stops.
 // - The server picks no port of its own: 4417 ($SEISMIC_PORT) when free, else one the system hands out.
 // - Quitting stops the server through `POST /api/stop`, the way Ctrl-C does: workers in the middle
 //   of a turn pause first (at most 15 minutes), and the window shows that until the server is gone.
@@ -43,6 +44,7 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod foreign;
 mod hosts;
 mod menu;
 mod permissions;
@@ -113,6 +115,8 @@ pub(crate) struct Seismic {
   rebuild_on_exit: Mutex<Option<uuid::Uuid>>,
   /// Where the window opens: the page it showed before the shell started again, else the project.
   first: Mutex<Option<String>>,
+  /// The owner's answer on the screen about a server the app did not start (foreign.rs).
+  foreign: foreign::Choice,
 }
 
 impl Seismic {
@@ -429,6 +433,12 @@ fn serve(app: AppHandle, seismic: Arc<Seismic>, updates: Arc<update::Updates>, h
       return;
     }
     if let Some(port) = running(&home) {
+      if !foreign::attachable_in(&home) {
+        if foreign::refuse(&app, &seismic, &home, port) {
+          continue;
+        }
+        return;
+      }
       attach(port, false);
       update::server_ready(&updates);
       if matches!(watch(&app, &seismic, &home), Started::Ended) {
@@ -669,6 +679,7 @@ fn main() {
       permissions::os_permissions,
       permissions::ask_os_permission,
       permissions::open_os_permission,
+      foreign::foreign_server,
     ])
     .setup(move |app| {
       let handle = app.handle().clone();

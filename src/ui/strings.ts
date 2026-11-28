@@ -1431,6 +1431,16 @@ const en = {
       drafts: 'Couldn’t save the drafts from this host. Reconnect it or use Forward to return to its page, then try again.',
       switchFailed: (host: string) => `Couldn’t switch to ${host}. Try again.`,
     },
+    foreign: {
+      title: 'Seismic is already running',
+      why: (port: string) => `A Seismic server that this app did not start is running on this computer (port ${port}), for example one started with “bun start” in a terminal. The app only shows a server it started itself: macOS counts a server and its agents as part of whatever started it, so the permissions you grant Seismic would not reach them.`,
+      what: 'Shut that server down and the app starts its own on the same projects. Agents in the middle of a turn pause first and carry on afterwards.',
+      shutDown: 'Shut down server and continue',
+      exit: 'Stop and Exit',
+      stopping: 'Shutting down the server … Agents in the middle of a turn pause first.',
+      stopFailed: 'The server did not answer. Try again, or stop it where it was started.',
+      developer: 'Working on Seismic itself? Configuration → Advanced → Developer mode lets the app attach to running servers.',
+    },
   },
   quick: {
     answered: (option: string) => `Answered: ${option}`,
@@ -1572,7 +1582,14 @@ const en = {
     koordinator: 'You can also ask Seismic about the configuration or tell it what should change.',
     askSeismic: 'Ask Seismic',
     configurationProblems: 'Configuration problems',
-    sections: { projects: 'Projects', defaults: 'Project defaults', agents: 'Agents and models', harnesses: 'Harnesses', voice: 'Voice input', demos: 'Demos', notices: 'Notifications', devices: 'Remote devices', permissions: 'OS Permissions', hints: 'Hints', advanced: 'Advanced', about: 'About Seismic' },
+    sections: { projects: 'Projects', defaults: 'Project defaults', agents: 'Agents and models', harnesses: 'Harnesses', voice: 'Voice input', demos: 'Demos', notices: 'Notifications', devices: 'Remote devices', permissions: 'OS Permissions', hints: 'Hints', advanced: 'Advanced', about: 'About Seismic', developer: 'Developer' },
+    developerMode: {
+      title: 'Developer mode',
+      label: 'Enable developer mode',
+      hint: 'You probably only need this if you are developing on Seismic itself.',
+      attach: 'Attach to running servers',
+      attachHint: (command: string) => `Allow the desktop app to attach to an already running Seismic dev server (started via ${command}).`,
+    },
     harnesses: {
       add: 'Configure new harness',
       empty: 'No harnesses connected.',
