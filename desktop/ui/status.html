@@ -100,17 +100,17 @@
         if (!own) return;
         heading.textContent = document.title = fill(s.unresponsive, own.name);
         $('why').textContent = fill(WHY.includes(hosts.problem) ? s[hosts.problem] : s.check, own.origin);
-        const hosts = hosts.list.filter((d) => d.id !== own.id);
-        $('others-title').hidden = !hosts.length;
+        const otherHosts = hosts.list.filter((d) => d.id !== own.id);
+        $('others-title').hidden = !otherHosts.length;
         const focused = others.contains(document.activeElement) ? document.activeElement : null;
-        const ids = new Set(hosts.map((d) => d.id));
+        const ids = new Set(otherHosts.map((d) => d.id));
         for (const [id, button] of buttons) {
           if (!ids.has(id)) {
             button.remove();
             buttons.delete(id);
           }
         }
-        hosts.forEach((d, index) => {
+        otherHosts.forEach((d, index) => {
           let button = buttons.get(d.id);
           if (!button) {
             button = document.createElement('button');
