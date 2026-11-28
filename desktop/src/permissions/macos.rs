@@ -5,6 +5,7 @@
 use std::{
   ffi::c_void,
   net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV6, UdpSocket},
+  os::fd::AsRawFd,
 };
 
 use block2::RcBlock;
@@ -135,7 +136,7 @@ fn entries() -> std::io::Result<Vec<Entry>> {
         libc::AF_INET => {
           let mask = (entry.ifa_netmask as *const libc::sockaddr_in).as_ref().map(|m| Ipv4Addr::from(u32::from_be(m.sin_addr.s_addr)));
           let address = Ipv4Addr::from(u32::from_be((*(entry.ifa_addr as *const libc::sockaddr_in)).sin_addr.s_addr));
-          found.push(Entry { flags, address: address.into(), mask, link: 0 });
+          found.push(Entry { flags, address: address.into(), mask, link: libc::if_nametoindex(entry.ifa_name) });
         }
         libc::AF_INET6 => {
           let address = Ipv6Addr::from((*(entry.ifa_addr as *const libc::sockaddr_in6)).sin6_addr.s6_addr);
@@ -149,19 +150,22 @@ fn entries() -> std::io::Result<Vec<Entry>> {
   Ok(found)
 }
 
-/// Where a datagram reaches the local network from `entries`, one place per usable interface: a
-/// neighbour in the IPv4 subnet of each broadcast link, never an address of this Mac's own (sent
-/// there, it would not leave the Mac), then the all-nodes group of each IPv6 link, so a network
-/// without IPv4 or with a VPN as default route is found too.
-fn targets(entries: &[Entry]) -> Vec<SocketAddr> {
+/// Where a datagram reaches the local network from `entries`, one place per usable interface, with
+/// the index of the interface it is to leave by: a neighbour in the IPv4 subnet of each broadcast
+/// link, never an address of this Mac's own (sent there, it would not leave the Mac), then the
+/// all-nodes group of each IPv6 link, so a network without IPv4 or with a VPN as default route is
+/// found too.
+fn targets(entries: &[Entry]) -> Vec<(SocketAddr, u32)> {
   let own: Vec<Ipv4Addr> = entries.iter().filter_map(|e| match e.address { IpAddr::V4(a) => Some(a), IpAddr::V6(_) => None }).collect();
   let mut v4 = Vec::new();
   let mut v6 = Vec::new();
-  for entry in entries.iter().filter(|e| e.usable()) {
+  // an interface without an index could not be bound to, and an unbound datagram may leave through
+  // a VPN's tunnel
+  for entry in entries.iter().filter(|e| e.usable() && e.link != 0) {
     match (entry.address, entry.mask) {
-      (IpAddr::V4(address), Some(mask)) if entry.flags & libc::IFF_BROADCAST != 0 => v4.extend(neighbour(address, mask, &own).map(|to| SocketAddr::from((to, DISCARD)))),
-      (IpAddr::V6(address), _) if address.is_unicast_link_local() && entry.link != 0 => {
-        v6.push(SocketAddr::V6(SocketAddrV6::new(Ipv6Addr::new(0xff02, 0, 0, 0, 0, 0, 0, 1), DISCARD, 0, entry.link)));
+      (IpAddr::V4(address), Some(mask)) if entry.flags & libc::IFF_BROADCAST != 0 => v4.extend(neighbour(address, mask, &own).map(|to| (SocketAddr::from((to, DISCARD)), entry.link))),
+      (IpAddr::V6(address), _) if address.is_unicast_link_local() => {
+        v6.push((SocketAddr::V6(SocketAddrV6::new(Ipv6Addr::new(0xff02, 0, 0, 0, 0, 0, 0, 1), DISCARD, 0, entry.link)), entry.link));
       }
       _ => {}
     }
@@ -218,23 +222,46 @@ fn verdict(sent: &[Sent]) -> Result<&'static str, String> {
   }
 }
 
-/// Whether the local network is reachable, by a datagram to each place `targets` finds until one
-/// goes out (`verdict`). The first one asks the owner.
+/// The socket option (level, name) that keeps a datagram to `to` on one interface: IP_BOUND_IF or
+/// IPV6_BOUND_IF. Without it macOS picks the route, and a VPN's more specific route through its
+/// tunnel carries a datagram for a LAN address past Local Network privacy (TN3179).
+fn bound_if(to: &SocketAddr) -> (libc::c_int, libc::c_int) {
+  match to {
+    SocketAddr::V4(_) => (libc::IPPROTO_IP, libc::IP_BOUND_IF),
+    SocketAddr::V6(_) => (libc::IPPROTO_IPV6, libc::IPV6_BOUND_IF),
+  }
+}
+
+/// A datagram to `to` that can leave only by interface `link`.
+fn send_on(to: SocketAddr, link: u32) -> std::io::Result<usize> {
+  let any: SocketAddr = if to.is_ipv4() { (Ipv4Addr::UNSPECIFIED, 0).into() } else { (Ipv6Addr::UNSPECIFIED, 0).into() };
+  let socket = UdpSocket::bind(any)?;
+  let (level, name) = bound_if(&to);
+  let index = link as libc::c_int;
+  // SAFETY: the option takes the interface index as an int, read from the pointer during the call
+  let set = unsafe { libc::setsockopt(socket.as_raw_fd(), level, name, (&index as *const libc::c_int).cast(), std::mem::size_of::<libc::c_int>() as libc::socklen_t) };
+  if set != 0 {
+    return Err(std::io::Error::last_os_error());
+  }
+  socket.send_to(&[0], to)
+}
+
+/// Whether the local network is reachable, by a datagram to each place `targets` finds, bound to
+/// its interface, until one goes out (`verdict`). The first one asks the owner.
 fn local_network() -> Result<&'static str, String> {
   let entries = entries().map_err(|e| {
     eprintln!("seismic: the interfaces could not be listed for the local network check: {e}");
     "probeFailed".to_string()
   })?;
   let mut sent = Vec::new();
-  for to in targets(&entries) {
-    let any: SocketAddr = if to.is_ipv4() { (Ipv4Addr::UNSPECIFIED, 0).into() } else { (Ipv6Addr::UNSPECIFIED, 0).into() };
-    let outcome = match UdpSocket::bind(any) {
-      Ok(socket) => Sent::of(socket.send_to(&[0], to)),
-      Err(e) => {
-        eprintln!("seismic: no socket for the local network check: {e}");
-        Sent::Failed
+  for (to, link) in targets(&entries) {
+    let result = send_on(to, link);
+    if let Err(e) = &result {
+      if e.raw_os_error() != Some(NO_ROUTE) {
+        eprintln!("seismic: the local network check to {to} on interface {link} failed: {e}");
       }
-    };
+    }
+    let outcome = Sent::of(result);
     if outcome == Sent::Out {
       return Ok("granted");
     }
@@ -310,17 +337,34 @@ mod tests {
 
   #[test]
   fn never_aims_at_an_address_of_this_macs_own() {
-    let v4 = |a: [u8; 4], m: [u8; 4]| Entry { flags: libc::IFF_UP | libc::IFF_RUNNING | libc::IFF_BROADCAST, address: Ipv4Addr::from(a).into(), mask: Some(Ipv4Addr::from(m)), link: 0 };
+    let v4 = |a: [u8; 4], m: [u8; 4]| Entry { flags: libc::IFF_UP | libc::IFF_RUNNING | libc::IFF_BROADCAST, address: Ipv4Addr::from(a).into(), mask: Some(Ipv4Addr::from(m)), link: 4 };
     let mask = [255, 255, 255, 0];
     // one interface holding .1 and .2: each entry skips both
     let both = [v4([192, 168, 1, 1], mask), v4([192, 168, 1, 2], mask)];
-    assert_eq!(targets(&both), vec![SocketAddr::from(([192, 168, 1, 3], DISCARD))]);
+    assert_eq!(targets(&both), vec![(SocketAddr::from(([192, 168, 1, 3], DISCARD)), 4)]);
     // an address on another interface (a down one too) is this Mac's as well
     let mut elsewhere = Entry { flags: 0, ..v4([10, 0, 0, 1], [255, 0, 0, 0]) };
     elsewhere.address = Ipv4Addr::new(192, 168, 1, 1).into();
-    assert_eq!(targets(&[v4([192, 168, 1, 7], mask), elsewhere]), vec![SocketAddr::from(([192, 168, 1, 2], DISCARD))]);
+    assert_eq!(targets(&[v4([192, 168, 1, 7], mask), elsewhere]), vec![(SocketAddr::from(([192, 168, 1, 2], DISCARD)), 4)]);
     // a /30 whose two hosts are both this Mac's has no neighbour
     assert_eq!(targets(&[v4([10, 1, 1, 1], [255, 255, 255, 252]), v4([10, 1, 1, 2], [255, 255, 255, 252])]), vec![]);
+  }
+
+  #[test]
+  fn keeps_each_datagram_on_the_interface_it_was_aimed_at() {
+    let entry = |address: IpAddr, mask: Option<[u8; 4]>, link: u32| Entry { flags: libc::IFF_UP | libc::IFF_RUNNING | libc::IFF_BROADCAST, address, mask: mask.map(Ipv4Addr::from), link };
+    let wifi = entry(Ipv4Addr::new(192, 168, 1, 7).into(), Some([255, 255, 255, 0]), 11);
+    let wifi6 = entry(Ipv6Addr::new(0xfe80, 0, 0, 0, 0, 0, 0, 7).into(), None, 11);
+    let ethernet = entry(Ipv4Addr::new(10, 0, 0, 5).into(), Some([255, 255, 255, 0]), 6);
+    // an interface without an index cannot be bound to: it is not tried
+    let unknown = entry(Ipv4Addr::new(172, 16, 0, 5).into(), Some([255, 255, 255, 0]), 0);
+    let all_nodes = SocketAddr::V6(SocketAddrV6::new(Ipv6Addr::new(0xff02, 0, 0, 0, 0, 0, 0, 1), DISCARD, 0, 11));
+    assert_eq!(
+      targets(&[wifi, wifi6, ethernet, unknown]),
+      vec![(SocketAddr::from(([192, 168, 1, 1], DISCARD)), 11), (SocketAddr::from(([10, 0, 0, 1], DISCARD)), 6), (all_nodes, 11)]
+    );
+    assert_eq!(bound_if(&SocketAddr::from(([192, 168, 1, 1], DISCARD))), (libc::IPPROTO_IP, libc::IP_BOUND_IF));
+    assert_eq!(bound_if(&all_nodes), (libc::IPPROTO_IPV6, libc::IPV6_BOUND_IF));
   }
 
   #[test]
@@ -342,7 +386,8 @@ mod tests {
 
   #[test]
   fn sends_only_onto_the_local_network() {
-    for to in targets(&entries().unwrap()) {
+    for (to, link) in targets(&entries().unwrap()) {
+      assert_ne!(link, 0, "{to}");
       match to {
         SocketAddr::V4(v4) => assert!(!v4.ip().is_loopback() && !v4.ip().is_unspecified() && !v4.ip().is_broadcast(), "{to}"),
         SocketAddr::V6(v6) => assert!(v6.ip().is_multicast() && v6.scope_id() != 0, "{to}"),
