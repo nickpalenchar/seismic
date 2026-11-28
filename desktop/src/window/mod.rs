@@ -78,7 +78,8 @@ impl Own {
   }
 
   /// Whether the window may show `url`: its origin's page, or one the shell bundles.
-  pub fn admits(&self, url: &Url) -> bool {
+  #[cfg(test)]
+  fn admits(&self, url: &Url) -> bool {
     self.admits_at(BUNDLE, url)
   }
 
@@ -199,12 +200,15 @@ fn decide_navigation_with(admitted: bool, handoff: &Handoff, bundle: &str, url: 
 }
 
 fn decide_navigation(own: &Own, handoff: &Handoff, url: &Url, now: Instant) -> Navigation {
-  decide_navigation_with(own.admits(url), handoff, BUNDLE, url, now)
+  decide_navigation_at(own, handoff, BUNDLE, url, now)
 }
 
-#[cfg(test)]
 fn decide_navigation_at(own: &Own, handoff: &Handoff, bundle: &str, url: &Url, now: Instant) -> Navigation {
-  decide_navigation_with(own.admits_at(bundle, url), handoff, bundle, url, now)
+  let admitted = own.admits_at(bundle, url);
+  if matches!(own, Own::Local(None)) && !admitted {
+    return Navigation::Block;
+  }
+  decide_navigation_with(admitted, handoff, bundle, url, now)
 }
 
 /// A file name in `dir` that is not taken yet: `name`, else `name (2)` and so on.
@@ -386,7 +390,8 @@ pub fn build(app: &AppHandle, label: &str, own: Own, placed: Option<&Placed>, ha
     })
     .on_new_window(move |url, _| {
       match &popup {
-        Own::Local(port) => open_outside(*port, &url),
+        Own::Local(Some(port)) => open_outside(Some(*port), &url),
+        Own::Local(None) => {}
         // a remote page in the browser plainly: that browser pairs on its own
         Own::Remote(_) if popup_handoff.may(&url, Instant::now()) => open_in_browser(url.as_str()),
         Own::Remote(_) => {}
@@ -646,13 +651,14 @@ mod tests {
         assert_eq!(nav(url("/status.html?x").as_str()), Navigation::Block);
         assert_eq!(nav(url("/status.html#y").as_str()), Navigation::Block);
         assert_eq!(nav(url("/other.html").as_str()), Navigation::Block);
-        assert_eq!(nav(&format!("{other}/index.html?updating")), if other == BUNDLE_WINDOWS { Navigation::OpenInBrowser } else { Navigation::Block });
-        assert_eq!(nav("https://tauri.localhost/"), Navigation::OpenInBrowser);
-        assert_eq!(nav("https://example.com/"), Navigation::OpenInBrowser);
+        let handoff = || if own.origin().is_some() { Navigation::OpenInBrowser } else { Navigation::Block };
+        assert_eq!(nav(&format!("{other}/index.html?updating")), if other == BUNDLE_WINDOWS { handoff() } else { Navigation::Block });
+        assert_eq!(nav("https://tauri.localhost/"), handoff());
+        assert_eq!(nav("https://example.com/"), handoff());
       }
       assert_eq!(
         decide_navigation_at(&Own::Local(None), &Handoff::default(), bundle, &Url::parse("http://127.0.0.1:4417/").unwrap(), Instant::now()),
-        Navigation::OpenInBrowser,
+        Navigation::Block,
       );
       assert_eq!(
         decide_navigation_at(&Own::Local(Some(4417)), &Handoff::default(), bundle, &Url::parse("http://127.0.0.1:4417/").unwrap(), Instant::now()),
@@ -706,6 +712,9 @@ mod tests {
       let local_page = Url::parse("http://127.0.0.1:4417/lab").unwrap();
       assert_eq!(browser_target_at(bundle, local_page.clone(), &local), Some(local_page));
       assert!(browser_target_at(bundle, bundled_url_at(bundle, "/status.html"), &local).is_none());
+      let refusal = bundled_url_at(bundle, "/index.html?foreign=4417");
+      assert!(browser_target_at(bundle, refusal.clone(), &local).is_none());
+      assert!(browser_target_at(bundle, refusal, &Own::Local(None)).is_none());
     }
     assert_eq!(browser_target(bundled_url("/status.html"), &remote).unwrap().as_str(), "https://[fd7a::2]:4417/");
   }

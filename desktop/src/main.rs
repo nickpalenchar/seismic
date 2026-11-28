@@ -85,11 +85,10 @@ fn key() -> Option<String> {
   Some(key.trim().to_string()).filter(|k| !k.is_empty())
 }
 
-/// A link that signs a browser or webview in and opens `next`; `once`: for one browser, as one that
-/// goes through the system's `open` is seen by other accounts in the process list. The plain address
-/// from an Seismic that has no such link.
-pub(crate) fn login_link(port: u16, next: &str, once: bool) -> String {
-  sign_in_link(port, next, once).unwrap_or_else(|| format!("http://127.0.0.1:{port}{next}"))
+/// A destination for local navigation. On a Mac, a failed peer check also rules out opening
+/// the raw address, since a browser or webview can already hold cookies for loopback.
+fn login_link(port: u16, next: &str, once: bool) -> Option<String> {
+  sign_in_link(port, next, once).or_else(|| (!cfg!(target_os = "macos")).then(|| format!("http://127.0.0.1:{port}{next}")))
 }
 
 /// The server's sign-in link, which only a server that answers at `port` gives.
@@ -345,7 +344,11 @@ pub(crate) fn open_outside(port: Option<u16>, url: &Url) {
   };
   let next = next_of(url);
   // off the main thread: it asks the server first
-  thread::spawn(move || open_in_browser(&login_link(port, &next, true)));
+  thread::spawn(move || {
+    if let Some(link) = login_link(port, &next, true) {
+      open_in_browser(&link);
+    }
+  });
 }
 
 /// Where `url` leads within Seismic, for a link that signs in and leads there.
@@ -675,7 +678,8 @@ fn watch(app: &AppHandle, seismic: &Seismic, home: &Path) -> Started {
 /// Shows the project once it answers, signed in.
 fn navigate(app: &AppHandle, seismic: &Seismic, port: u16, handed_over: bool) -> Result<(), String> {
   let next = seismic.first.lock().unwrap().take().unwrap_or_else(|| "/".into());
-  let page = Url::parse(&login_link(port, &next, false)).map_err(|e| e.to_string())?;
+  let link = login_link(port, &next, false).ok_or("Could not verify the server for sign-in.")?;
+  let page = Url::parse(&link).map_err(|e| e.to_string())?;
   hosts::connect_local(app, port, page, handed_over)
 }
 

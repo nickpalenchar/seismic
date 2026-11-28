@@ -279,7 +279,7 @@ cycling through terminals.
   screen at once. Both show only on this machine's page in the Mac app (not by the selected host's
   platform: they decide what this Mac's app shows, and a remote host's page would change that
   host's home). The screen says no more than that a server the app did not start runs and has to
-  shut down, with its address to open in the browser, signed in; how developers reach the option
+  shut down, with its port; how developers reach the option
   is in `CONTRIBUTING.md`, not on the screen (the owner's call, 2026-11-28). Both live in the home's `settings.json` (`developerMode`, `attachRunningServers`),
   because the shell has to decide before any server answers; developer mode off clears the other.
   Windows and Linux have no such permissions: there the app shows any server on the home, and
@@ -296,7 +296,8 @@ cycling through terminals.
   sending the owner key. Both checks require the process named in the entry or its child
   (`lsof`). A supervisor can outlive its server and another process can take the port between
   requests. The replacement's own startup check recognizes Seismic's sign-in response without
-  sending a key. If the refusal screen cannot get a sign-in link safely, it opens the plain address.
+  sending a key. The refusal screen displays the port as text because a separate browser
+  connection can send existing loopback cookies after the port has changed hands.
   A "Shut down"
   caught by the screen's closing look as the server falls silent counts only if the server accepts
   it, and the app then waits for it to end as for any shutdown; a settings or

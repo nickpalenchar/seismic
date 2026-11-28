@@ -1434,7 +1434,6 @@ const en = {
     foreign: {
       title: 'Seismic is already running',
       why: (port: string) => `A Seismic server not started by this app is already running (port ${port}). To go on, that server has to be shut down.`,
-      view: 'You can see what is running at',
       shutDown: 'Shut down server and continue',
       exit: 'Stop and Exit',
       stopping: 'Shutting down the server … Agents in the middle of a turn pause first.',

@@ -249,24 +249,19 @@ fn home_file(home: &Path, file: &Path) -> bool {
   file == own || fs::canonicalize(file).ok().is_some_and(|f| fs::canonicalize(&own).is_ok_and(|o| o == f))
 }
 
-fn shows_screen(w: &Webview) -> bool {
-  w.url().is_ok_and(|url| window::bundled_page(&url, "/index.html") && url.query().is_some_and(|q| q.starts_with("foreign=")))
+pub(crate) fn is_screen(url: &Url) -> bool {
+  window::bundled_page(url, "/index.html") && url.query().is_some_and(|q| q.starts_with("foreign="))
 }
 
-/// The owner's choice on the screen: `shutDown` or `exit`, refused once that refusal is over; or
-/// `open`, that server in the system's browser, signed in (it serves the same home, so the app's key
-/// is its key too).
+fn shows_screen(w: &Webview) -> bool {
+  w.url().is_ok_and(|url| is_screen(&url))
+}
+
+/// The owner's choice on the screen: `shutDown` or `exit`, refused once that refusal is over.
 #[tauri::command]
 pub fn foreign_server(app: AppHandle, webview: Webview, choice: String) -> Result<(), String> {
   if !shows_screen(&webview) {
     return Err("page".into());
-  }
-  if choice == "open" {
-    let port = webview.url().ok().and_then(|u| u.query_pairs().find(|(k, _)| k == "foreign").and_then(|(_, v)| v.parse::<u16>().ok()));
-    let port = port.ok_or("page")?;
-    // off the main thread: it asks the server first; signed in only where it is that Seismic
-    thread::spawn(move || crate::open_in_browser(&crate::login_link(port, "/", true)));
-    return Ok(());
   }
   let choice = match choice.as_str() {
     "shutDown" => SHUT_DOWN,

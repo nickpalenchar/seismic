@@ -50,9 +50,8 @@ That only holds for a server the app started itself. A server started some other
 example with `bun start` in a terminal, belongs to whatever started it, and so do its agents:
 the permissions you grant Seismic would not reach them. So when the app opens on a Mac and finds
 such a server running on this computer, it does not show it. It shows **Seismic is already
-running** instead (while another host is open, choosing **This Machine** shows it), with that
-server's address, which opens it in your browser, signed in, to see what it is running, and two
-choices:
+running** instead (while another host is open, choosing **This Machine** shows it), with the
+server's port and two choices:
 
 - **Shut down server and continue** stops that server (agents in the middle of a turn pause
   first) and the app starts its own, on the same projects where that server read them from a

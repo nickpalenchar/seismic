@@ -713,11 +713,18 @@ fn mount(app: &AppHandle, target: Destination, turn: u64, mut outgoing: Capture)
     views.next_label += 1;
     (views.next_label, restore)
   };
-  let origin = target.own.origin().ok_or("elsewhere")?;
-  let family = family(&target.host, &origin);
+  let family = if let Some(origin) = target.own.origin() {
+    let family = family(&target.host, &origin);
+    let permissions = if target.host == LOCAL { LOCAL_PAGE } else { &[] };
+    grant(app, &family, &origin, &[PAGE, DRAFTS, permissions])?;
+    family
+  } else if target.host == LOCAL && crate::foreign::is_screen(&target.url) {
+    // The bundled screen already has its own capability and never grants access to the server.
+    "local-refusal".into()
+  } else {
+    return Err("elsewhere".into());
+  };
   let label = format!("{family}-{label}");
-  let permissions = if target.host == LOCAL { LOCAL_PAGE } else { &[] };
-  grant(app, &family, &origin, &[PAGE, DRAFTS, permissions])?;
   let w = window::build(app, &label, target.own.clone(), restore.as_ref(), target.handed_over).map_err(|e| e.to_string())?;
   let mounted = (|| {
     let mut views = state.views.lock().unwrap();
