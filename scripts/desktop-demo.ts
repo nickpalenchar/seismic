@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync 
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { cargoPath } from './common';
-import { addTree, endTree, groupAlive, waitFor } from './process-tree';
+import { ProcessTree, waitFor } from './process-tree';
 
 if (process.platform !== 'darwin') throw new Error('desktop-demo currently builds a macOS app bundle');
 const root = resolve(import.meta.dir, '..');
@@ -18,12 +18,12 @@ const identity = `im.seismic.demo.${takeId}`;
 console.log(`Desktop demo build: ${takeId}\nLauncher PID: ${process.pid}`);
 const bundle = join(take, 'Seismic Demo.app');
 const isolatedBuild = join(root, 'desktop/target/demo', takeId);
-let buildChild: ReturnType<typeof Bun.spawn> | undefined;
+let buildTree: ProcessTree | undefined;
 let buildCancelled = false;
 let buildEnding: Promise<void> | undefined;
 const cancelBuild = () => {
   buildCancelled = true;
-  if (buildChild) buildEnding ??= endTree(buildChild.pid, 'desktop demo build').catch(() => {});
+  if (buildTree) buildEnding ??= buildTree.end('desktop demo build').catch(() => {});
 };
 for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, cancelBuild);
 /** The caller's environment without what would turn the build into a release or checkout build: Seismic's own variables (compiled into the shell), Apple signing and notarization, updater signing. */
@@ -35,15 +35,20 @@ function buildEnv(): Record<string, string | undefined> {
 }
 const buildStep = async (command: string[]) => {
   if (buildCancelled) throw new Error('desktop demo build cancelled');
-  buildChild = Bun.spawn(command, { cwd: root, detached: true, env: buildEnv(), stdout: 'inherit', stderr: 'inherit' });
-  const code = await buildChild.exited;
-  const group = buildChild.pid;
-  buildChild = undefined;
-  await buildEnding;
-  buildEnding = undefined;
-  await endTree(group, 'desktop demo build');
-  if (buildCancelled) throw new Error('desktop demo build cancelled');
-  if (code !== 0) throw new Error(`desktop demo build step failed (${code})`);
+  const child = Bun.spawn(command, { cwd: root, detached: true, env: buildEnv(), stdout: 'inherit', stderr: 'inherit' });
+  const tree = buildTree = new ProcessTree(child.pid);
+  const watch = setInterval(() => { try { tree.refresh(); } catch {} }, 2_000);
+  try {
+    const code = await child.exited;
+    await buildEnding;
+    await tree.end('desktop demo build');
+    if (buildCancelled) throw new Error('desktop demo build cancelled');
+    if (code !== 0) throw new Error(`desktop demo build step failed (${code})`);
+  } finally {
+    clearInterval(watch);
+    buildTree = undefined;
+    buildEnding = undefined;
+  }
 };
 try {
   await buildStep([process.execPath, join(root, 'scripts/build-app.ts'), '--bundles', 'app', '--debug', '--isolated', takeId, '--config', JSON.stringify({ identifier: identity })]);
@@ -91,15 +96,13 @@ const app = (() => {
     throw error;
   }
 })();
-const appTree = new Map<number, string>();
-addTree(app.pid, appTree);
-const watchTree = setInterval(() => { addTree(app.pid, appTree); }, 2_000);
+const appTree = new ProcessTree(app.pid);
+const watchTree = setInterval(() => { try { appTree.refresh(); } catch {} }, 2_000);
 watchTree.unref();
 const shellExited = () => app.exitCode !== null || app.signalCode !== null;
 /** The processes of the shell's group besides the shell: the sidecar's supervisor and the child that serves HTTP and drains workers. */
 function serverProcesses(): number[] {
-  const found = Bun.spawnSync(['pgrep', '-g', String(app.pid)], { stdout: 'pipe', stderr: 'ignore' });
-  return found.stdout.toString().split(/\s+/).filter(Boolean).map(Number).filter((pid) => pid !== app.pid);
+  return appTree.refresh().filter((row) => row.pgid === app.pid && row.pid !== app.pid).map((row) => row.pid);
 }
 const entryPath = join(home, 'server.json');
 let sawServer = existsSync(entryPath);
@@ -110,12 +113,7 @@ function serverRegistered(): boolean {
   let pid: number | undefined;
   try { pid = (JSON.parse(readFileSync(entryPath, 'utf8')) as { pid?: number }).pid; }
   catch (error) { return (error as NodeJS.ErrnoException).code !== 'ENOENT'; }
-  if (!pid) return true;
-  try { process.kill(pid, 0); return true; }
-  catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== 'ESRCH') return true;
-  }
-  if (serverProcesses().length) return true;
+  if (!pid || appTree.runs(pid) || serverProcesses().length) return true;
   rmSync(entryPath, { force: true });
   return false;
 }
@@ -142,7 +140,7 @@ async function stopShell() {
 }
 /** Ends the detached shell and sidecar process group with every descendant seen during the take, worker commands in groups of their own included. */
 async function stopGroup() {
-  await endTree(app.pid, `demo (home ${home})`, appTree);
+  await appTree.end(`demo (home ${home})`);
   await stopShell();
   rmSync(entryPath, { force: true });
 }
@@ -170,7 +168,7 @@ async function close(signal: boolean) {
     if (!sawServer) await stopGroup();
     else if (!await waitFor(() => !serverRegistered(), 10_000)) await stopGroup();
     else {
-      await waitFor(() => !groupAlive(app.pid), 10_000);
+      await waitFor(() => !appTree.refresh().length, 10_000);
       await stopGroup();
     }
   }
