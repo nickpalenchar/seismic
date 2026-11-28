@@ -2,9 +2,9 @@
 // this program, built by scripts/build-app.ts), which the shell starts and stops.
 //
 // - One Seismic per home: when one runs on the home already ($SEISMIC_HOME/server.json, written by the
-//   server), the window opens on it instead of starting a second, if an app started it; one started
-//   elsewhere (`bun start` in a terminal) only with the owner's developer option, else the window
-//   offers to shut it down (foreign.rs). Whoever started the one it shows, it stops when the app
+//   server), the window opens on it instead of starting a second. On a Mac, one started elsewhere
+//   (`bun start` in a terminal) only with the owner's developer option, else the window offers to
+//   shut it down (foreign.rs). Whoever started the one it shows, it stops when the app
 //   quits. A selected remote host stays open when only the local server stops.
 // - The server picks no port of its own: 4417 ($SEISMIC_PORT) when free, else one the system hands out.
 // - Quitting stops the server through `POST /api/stop`, the way Ctrl-C does: workers in the middle
@@ -156,10 +156,30 @@ pub(crate) fn bun() -> std::ffi::OsString {
 
 /// A request to the server; its status code, or none when it does not answer.
 fn http(port: u16, method: &str, path: &str) -> Option<u16> {
-  http_with_header(port, method, path, "")
+  let mut s = request(port, method, path, "")?;
+  let mut head = [0u8; 12];
+  s.read_exact(&mut head).ok()?;
+  std::str::from_utf8(&head[9..12]).ok()?.parse().ok()
 }
 
-fn http_with_header(port: u16, method: &str, path: &str, header: &str) -> Option<u16> {
+/// Asks the server at `port` to stop (`once`: workers in the middle of a turn pause first); whether
+/// it took the request and stops. A refusal (another owner's key, a server that cannot stop itself)
+/// is false, as is no answer.
+fn ask_stop(port: u16, once: bool) -> bool {
+  let Some(mut s) = request(port, "POST", "/api/stop", if once { STOP_ONCE_HEADER } else { "" }) else { return false };
+  let mut answer = String::new();
+  let _ = s.read_to_string(&mut answer);
+  stop_accepted(&answer)
+}
+
+/// Whether a raw HTTP answer to `POST /api/stop` says the server stops.
+fn stop_accepted(answer: &str) -> bool {
+  let ok = answer.get(9..10) == Some("2");
+  let body = answer.split_once("\r\n\r\n").map_or("", |(_, body)| body);
+  ok && serde_json::from_str::<serde_json::Value>(body.trim()).is_ok_and(|v| v["stopping"] == true)
+}
+
+fn request(port: u16, method: &str, path: &str, header: &str) -> Option<TcpStream> {
   let addr = SocketAddr::from(([127, 0, 0, 1], port));
   let mut s = TcpStream::connect_timeout(&addr, Duration::from_millis(500)).ok()?;
   s.set_read_timeout(Some(Duration::from_secs(5))).ok()?;
@@ -169,9 +189,7 @@ fn http_with_header(port: u16, method: &str, path: &str, header: &str) -> Option
     "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{key}{header}Content-Length: 0\r\nConnection: close\r\n\r\n"
   )
   .ok()?;
-  let mut head = [0u8; 12];
-  s.read_exact(&mut head).ok()?;
-  std::str::from_utf8(&head[9..12]).ok()?.parse().ok()
+  Some(s)
 }
 
 /// A JSON request to the server that names the owner's key; its answer, or none when it fails.
@@ -416,7 +434,7 @@ fn serve(app: AppHandle, seismic: Arc<Seismic>, updates: Arc<update::Updates>, h
     seismic.child.store(child, Ordering::SeqCst);
     seismic.port.store(port, Ordering::SeqCst);
     if seismic.stopping.load(Ordering::SeqCst) {
-      http_with_header(port, "POST", "/api/stop", STOP_ONCE_HEADER);
+      ask_stop(port, true);
       return;
     }
     let result = navigate(&app, &seismic, port, handed_over);
@@ -433,7 +451,7 @@ fn serve(app: AppHandle, seismic: Arc<Seismic>, updates: Arc<update::Updates>, h
       return;
     }
     if let Some(port) = running(&home) {
-      if !foreign::attachable_in(&home) {
+      if foreign::refused_in(&home) {
         if foreign::refuse(&app, &seismic, &home, port) {
           continue;
         }
@@ -545,6 +563,11 @@ fn watch(app: &AppHandle, seismic: &Seismic, home: &Path) -> Started {
     // waits for it); a stop ends it for good and gives the entry up
     let entry = fs::read_to_string(home.join("server.json")).ok();
     let stopped = seismic.stopping.load(Ordering::SeqCst) || entry.is_none();
+    // the owner turned "Attach to running servers" off while the window shows a server the app did
+    // not start: it leaves it, and the loop shows why (foreign.rs)
+    if silent == 0 && !stopped && foreign::refused_in(home) {
+      return Started::Retry;
+    }
     if silent > 0 && !stopped && entry.as_ref().is_some_and(|e| e.contains("\"takenOver\"")) {
       return Started::Retry;
     }
@@ -580,11 +603,8 @@ fn quit(app: &AppHandle, seismic: &Seismic) -> bool {
         // the project shows what the stop waits for
         show(app);
       }
-      (if first {
-        http_with_header(port, "POST", "/api/stop", STOP_ONCE_HEADER)
-      } else {
-        http(port, "POST", "/api/stop")
-      }).is_some()
+      // a server that refuses to stop would keep the app waiting for nothing
+      ask_stop(port, first)
     }
   }
 }
@@ -780,7 +800,7 @@ fn main() {
       }
       // Ended without asking (Dock Quit or logout). The server stops once its workers pause.
       if !seismic.stopping.load(Ordering::SeqCst) && !seismic.relaunching.load(Ordering::SeqCst) {
-        http_with_header(seismic.port.load(Ordering::SeqCst), "POST", "/api/stop", STOP_ONCE_HEADER);
+        ask_stop(seismic.port.load(Ordering::SeqCst), true);
       }
     }
     _ => {}

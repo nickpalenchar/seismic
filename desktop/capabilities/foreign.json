@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "foreign",
-  "description": "The bundled startup page (ui/index.html?foreign=<port>), when a Seismic the app did not start runs on the home, may answer what to do about it: shut that server down, or quit (src/foreign.rs). The page shows in the startup webview, or in this machine's webview after an update could not go in.",
-  "webviews": ["startup", "host-*"],
+  "description": "The bundled startup page (ui/index.html?foreign=<port>), when a Seismic the app did not start runs on the home, may answer what to do about it: shut that server down, or quit (src/foreign.rs). The page shows in the startup webview, or in this machine's webview (local-*: after an update could not go in, after the owner turned off attaching to it, or when This Machine is chosen while a remote host was open).",
+  "webviews": ["startup", "local-*"],
   "permissions": ["allow-foreign-server"]
 }

@@ -48,9 +48,10 @@ browser, macOS asks in Seismic's name.
 
 That only holds for a server the app started itself. A server started some other way, for
 example with `bun start` in a terminal, belongs to whatever started it, and so do its agents:
-the permissions you grant Seismic would not reach them. So when the app opens and finds such a
-server running on this computer, it does not show it. It shows **Seismic is already running**
-instead, with two choices:
+the permissions you grant Seismic would not reach them. So when the app opens on a Mac and finds
+such a server running on this computer, it does not show it. It shows **Seismic is already
+running** instead (while another host is open, choosing **This Machine** shows it), with two
+choices:
 
 - **Shut down server and continue** stops that server (agents in the middle of a turn pause
   first) and the app starts its own, on the same projects.
@@ -60,7 +61,11 @@ If you work on Seismic itself and want the app on a server you started with `bun
 **Configuration → Advanced → Enable developer mode**, then **Configuration → Developer → Attach to
 running servers**. The app then shows that server as it is, and the permissions of the server and
 its agents are those of the terminal app you started it from ([below](#seismic-in-a-browser)),
-whatever **OS Permissions** shows for Seismic. Turning developer mode off turns that option off too.
+whatever **OS Permissions** shows for Seismic. Turning the option off, or developer mode, which
+turns it off too, takes effect at once: the app leaves that server and shows the screen above.
+
+On Windows and Linux no permission depends on what started the server, so the app shows any
+Seismic running on the computer, and Settings has no developer mode.
 
 ## Which ones to allow, in the desktop app
 

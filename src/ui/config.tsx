@@ -139,7 +139,7 @@ export function ConfigDialog({ on, usage, onClose, onTalk, onConnect, onProjectS
   const [chosen, setSectionState] = useState<Section>(() => keptSection() ?? 'defaults');
   const [macHost, setMacHost] = useState(false);
   const [developerMode, setDeveloperMode] = useState<DeveloperModeView | null>(null);
-  const sections = SECTIONS.filter((s) => (s !== 'permissions' || macHost) && (s !== 'developer' || !!developerMode?.on));
+  const sections = SECTIONS.filter((s) => (s !== 'permissions' || macHost) && (s !== 'developer' || (macHost && !!developerMode?.on)));
   const section = sections.includes(chosen) ? chosen : 'defaults';
   
   const [addingSite, setAddingSiteState] = useState(() => !!sessionStorage.getItem(ADD_SITE_KEY));
@@ -272,7 +272,7 @@ export function ConfigDialog({ on, usage, onClose, onTalk, onConnect, onProjectS
               <Button size="small" onClick={() => setSetupOn(true)}>{c.reconfigureSetup.relaunch}</Button>
             </section>
             <ProjectExport on={on} />
-            <DeveloperModeBlock view={developerMode} onSaved={setDeveloperMode} />
+            {macHost && <DeveloperModeBlock view={developerMode} onSaved={setDeveloperMode} />}
             <RestartBlock view={developer} />
           </section>
           <section id="cfg-sec-about" role="tabpanel" className={K.cfgSecClass} hidden={section !== 'about'}>

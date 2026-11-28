@@ -264,18 +264,23 @@ cycling through terminals.
   Notifications are not on the list: the desktop plugin needs no macOS permission, and Seismic asks
   for them with its own card. Rejected: asking only when an operation first needs a permission (the
   first version), which left the owner to meet the prompts one by one, in agents' names.
-- **The desktop app shows only a server an app started, unless developer mode says otherwise**
-  (2026-11-28): a server from `bun start` in a terminal, SSH or launchd (no `app` in its
-  `server.json`) runs with the permissions of whatever started it, so the list above would show
+- **On a Mac, the desktop app shows only a server an app started, unless developer mode says
+  otherwise** (2026-11-28): a server from `bun start` in a terminal, SSH or launchd (no `app` in
+  its `server.json`) runs with the permissions of whatever started it, so the list above would show
   grants its agents do not have. On launch, or when such a server appears while nothing local is
   shown, the window shows a full screen instead (`desktop/ui/index.html?foreign=<port>`,
   `desktop/src/foreign.rs`): "Shut down server and continue" stops it as Quit would (workers pause
   first) and the app starts its own; "Stop and Exit" quits and leaves it running. While a remote
-  host fills the window, the app waits instead. For work on Seismic itself, Configuration →
-  Advanced → "Enable developer mode" shows a Developer section (last in the list), whose "Attach to
-  running servers" lets the app show such a server as before, its permissions then those of what
-  started it. Both live in the home's `settings.json` (`developerMode`, `attachRunningServers`),
+  host fills the window, This Machine leads to that screen. For work on Seismic itself,
+  Configuration → Advanced → "Enable developer mode" shows a Developer section (last in the list),
+  whose "Attach to running servers" lets the app show such a server as before, its permissions
+  then those of what started it; turned off while the app shows one, the app leaves it for the
+  screen at once. Both live in the home's `settings.json` (`developerMode`, `attachRunningServers`),
   because the shell has to decide before any server answers; developer mode off clears the other.
+  Windows and Linux have no such permissions: there the app shows any server on the home, and
+  Settings has neither control. A stop the server refuses (`POST /api/stop` not answering
+  `stopping: true`) counts as failed, on the screen and for Quit alike, rather than as a stop to
+  wait for.
   Servers an app started, a crashed app's included (the takeover), are shown as before. Rejected:
   refusing with a dialog only, which left `bun start` developers no way to use the app on their
   server; stopping the foreign server without asking, which could cut a running agent short.

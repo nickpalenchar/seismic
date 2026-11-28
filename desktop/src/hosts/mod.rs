@@ -272,6 +272,9 @@ struct Views {
   hidden_for_capture: HashMap<String, usize>,
   active: Option<HostView>,
   local_port: Option<u16>,
+  /// The port of a server on this machine the window does not show (foreign.rs): selecting This
+  /// Machine shows why, in its place.
+  refused: Option<u16>,
   attaching_local: bool,
   /// Each selection supersedes the last one, including while a health check is running.
   turn: u64,
@@ -401,6 +404,16 @@ impl Shell {
       views.finish(Err("unreachable".into()));
     }
     true
+  }
+
+  /// While the shell refuses the server at `port` (foreign.rs), This Machine has no server port of
+  /// its own and shows the refusal; `None` once that is over.
+  pub fn refuse_local(&self, port: Option<u16>) {
+    let mut views = self.views.lock().unwrap();
+    views.refused = port;
+    if port.is_some() {
+      views.local_port = None;
+    }
   }
 
   pub fn local_port(&self) -> Option<u16> {
@@ -942,7 +955,8 @@ pub fn open(app: &AppHandle, id: &str, handed_over: bool, waiter: Option<OpenWai
       if state.views.lock().unwrap().turn != turn {
         return;
       }
-      let outgoing = if origin.is_none() && state.local_port().is_none() {
+      let refused = state.views.lock().unwrap().refused;
+      let outgoing = if origin.is_none() && state.local_port().is_none() && refused.is_none() {
         Err("unreachable".into())
       } else {
         capture_after(&app, turn, OnBack::Cancel, origin.is_none(), |waited| {
@@ -969,12 +983,12 @@ pub fn open(app: &AppHandle, id: &str, handed_over: bool, waiter: Option<OpenWai
           if !state.hosts.lock().unwrap().get(&id).is_some_and(|d| d.origin == origin) {
             return Err("unknown".to_string());
           }
-          let (port, next) = {
+          let (port, next, refused) = {
             let views = state.views.lock().unwrap();
             if views.turn != turn || views.revision(&id) != revision {
               return Err("superseded".to_string());
             }
-            (views.local_port, views.parked.get(&id).map_or_else(|| "/".into(), |p| p.next.clone()))
+            (views.local_port, views.parked.get(&id).map_or_else(|| "/".into(), |p| p.next.clone()), views.refused)
           };
           let (outgoing, (health, local)) = outgoing?;
           let (own, url, problem) = match origin {
@@ -990,7 +1004,11 @@ pub fn open(app: &AppHandle, id: &str, handed_over: bool, waiter: Option<OpenWai
               if port != asked {
                 return Err("moved".to_string());
               }
-              (Own::Local(asked), Url::parse(&link.ok_or("unreachable")?).map_err(|_| "address")?, None)
+              match (asked, refused) {
+                // no server of its own: why the window does not show the one that runs
+                (None, Some(refused)) => (Own::Local(Some(refused)), crate::foreign::screen_url(refused), None),
+                _ => (Own::Local(asked), Url::parse(&link.ok_or("unreachable")?).map_err(|_| "address")?, None),
+              }
             }
           };
           let target = Destination { host: id, own, url, problem, handed_over };
