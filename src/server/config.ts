@@ -603,7 +603,7 @@ export class Config {
       source: this.o.source,
       projects: this.current(),
       running: this.o.running(),
-      server: { commit: null, ...this.o.server, version: VERSION, restarts: !!this.o.restart },
+      server: { commit: null, ...this.o.server, version: VERSION, restarts: !!this.o.restart, platform: process.platform },
       restarting: this.restarting,
     };
   }

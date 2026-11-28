@@ -1,8 +1,15 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- The reasons macOS shows in its permission prompts: brought up by Grant in Setup's Permissions step
+     and Configuration → OS Permissions, or else the first time something running under the app needs
+     it (docs/site/macos-permissions.md). -->
 <plist version="1.0">
 <dict>
   <key>NSMicrophoneUsageDescription</key>
   <string>Seismic listens while you hold Space or the microphone button, and turns what you say into a command.</string>
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>Seismic connects to Seismic on another machine on your network, and its agents to the devices and servers on your network they work with.</string>
+  <key>NSAppleEventsUsageDescription</key>
+  <string>Seismic opens Terminal for you to log in to an agent or enable Safari's remote automation.</string>
 </dict>
 </plist>

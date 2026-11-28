@@ -234,6 +234,36 @@ cycling through terminals.
 - **A Tauri shell around one compiled Bun binary; the browser stays a way in**; DMG, NSIS, AppImage
   and .deb (2026-10-06); rejected: Flatpak and Snap, whose sandboxes get in the way of git and
   agents.
+- **macOS permissions: a Setup step and Settings → OS Permissions, in the Mac app** (2026-11-28):
+  macOS counts the server, every agent and every command they run as part of the app that started
+  them, so the app's permissions are the agents' too. On this machine's page in the Mac app, Setup
+  has a Permissions step after the recommended features (it never blocks: with permissions
+  missing, its button reads "Proceed without n permissions"), and OS Permissions in Settings lists
+  the same, as one list, all recommended: each permission's mark (✓, ✗, or a yellow ? where macOS
+  does not say), checked again every two seconds, and Grant for the system's prompt or, once asked
+  or refused, its System Settings pane. The shell checks and
+  asks (`desktop/src/permissions/`): AVFoundation for the microphone, CoreGraphics for screen
+  recording, the accessibility API. Local Network has no check: a datagram onto the local network
+  tells (to a neighbour in the IPv4 subnet of each broadcast link, whatever its range and never an address of the Mac's own, which would not leave it, then the all-nodes group of each IPv6 link, so
+  a VPN default route or an IPv6-only LAN does not hide it), and it is what asks, so only the
+  owner's Grant or Check again sends one, never a timer: a refusal cannot be told from a prompt
+  still open, and once the owner resets the permission (TN3179) any later datagram would prompt
+  anew. So after Grant the row offers Check again for the answer, and keeps it once granted; the
+  result stays the page's, and a check that finds nothing drops it (no local network to try, told apart from a try that failed on this Mac: no socket, an error other than a missing link): the row says so, back at Not checked yet, and keeps its button. A failed status check likewise shows no marks rather than the last ones.
+  Focus stays in the list when a granted row's button goes, and each button's accessible name
+  carries its permission's. App Management has
+  neither, only its pane, which its button opens; left off, macOS stops the agent's change and
+  points to that pane itself. A button that fails says so on its row. Settings shows the section
+  where the server reports macOS (its configuration's `server.platform`, not the remote-access
+  view, whose reading refreshes Tailscale), and falls back to Project defaults while it does not.
+  Elsewhere (a remote host, a phone, a browser) the section shows the list with its
+  buttons disabled: permissions are granted in the app on the machine Seismic runs on. The docs
+  (`docs/site/macos-permissions.md`) tie each permission to the operation that needs it, not to a
+  kind of project. Reasons stand in `desktop/Info.plist` where macOS takes one (Microphone, Local
+  Network, Apple events, which only the Terminal logins and `safaridriver --enable` use).
+  Notifications are not on the list: the desktop plugin needs no macOS permission, and Seismic asks
+  for them with its own card. Rejected: asking only when an operation first needs a permission (the
+  first version), which left the owner to meet the prompts one by one, in agents' names.
 - **The data layer on Drizzle ORM, with Seismic's own numbered migrations** (2026-11-08); rejected:
   Drizzle's migrator (a baseline per database, a migrations folder in the binary).
 - **A card says whether its canvas holds it (`canvasVisible`), derived as the server builds the
@@ -402,6 +432,10 @@ Platform quirks:
 - The bundled plugin's namespace must be `seismic`, matching setup cards and worker briefs. Startup
   warns about a missing, damaged or differently named manifest without changing generated skill names.
 - A macOS binary must be signed, ad hoc at least, or it is killed at start.
+- macOS Local Network privacy (macOS 15 on) covers outgoing connections to other machines on the
+  local network; accepting incoming connections, loopback, and programs started from Terminal or
+  over SSH are exempt (Apple TN3179). The app's server and workers need it only to reach other
+  machines, and lose it once the app that started them is gone (`orphaned` in `desktop/src/main.rs`).
 - Claude's SDK hands a queued message over only after the running tool call, so agents never wait
   in long foreground commands.
 - Demo files are read at once, not streamed: streaming stalls whenever the event loop is busy (on

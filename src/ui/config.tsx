@@ -5,7 +5,7 @@ import { parkClones, restoreClones } from './workstationDraft';
 
 
 
-import { Bell, Bot, CpuAi, FastForward, Film, FolderCog, GraduationCap, Info as InfoIcon, Lightbulb, type LucideIcon, Monitor, MonitorSmartphone, Moon, Pause, Speech, Sun, Trash2 } from 'lucide-react';
+import { Bell, Bot, CpuAi, FastForward, Film, FolderCog, GraduationCap, Info as InfoIcon, Lightbulb, type LucideIcon, Monitor, MonitorSmartphone, Moon, Pause, ShieldUser, Speech, Sun, Trash2 } from 'lucide-react';
 import { forwardRef, Fragment, lazy, type ReactNode, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { allowsDemo, HANDOVER_ARTIFACTS } from '../../plugin/skills/demo/lib/artifacts.ts';
 import { DEFAULT_STYLE, QWEN3_SPEAKER, QWEN3_SPEAKERS, qwen3IsClone, qwen3Speaker, STYLED_VOICES } from '../../plugin/skills/demo/lib/voice-choices.ts';
@@ -61,6 +61,7 @@ import { Select, SelectGroup, SelectItem, SelectLabel } from './components/selec
 import { type GithubAdd, GithubSetup, PublishMode } from './githubSite';
 import { cn } from 'cn';
 import * as K from './configClasses';
+import { OsPermissionList } from './osPermissions';
 import type { EntryDraft } from './projectSettings/entry';
 
 declare global {
@@ -87,13 +88,13 @@ declare global {
 type Ask = (text: string, project?: string) => void;
 
 
-type Section = 'defaults' | 'agents' | 'harnesses' | 'voice' | 'demos' | 'notices' | 'devices' | 'hints' | 'advanced' | 'about';
+type Section = 'defaults' | 'agents' | 'harnesses' | 'voice' | 'demos' | 'notices' | 'devices' | 'permissions' | 'hints' | 'advanced' | 'about';
 /** A field of prose in a setting (a voice's style, its sample text): the page's font, not a path's. */
 const proseFieldClass = (hook: string) => `${hook} block w-full max-w-[420px] resize-y text-sm leading-[1.45] py-1.5 px-2`;
 
-const SECTIONS: Section[] = ['defaults', 'agents', 'harnesses', 'voice', 'demos', 'notices', 'devices', 'hints', 'advanced', 'about'];
+const SECTIONS: Section[] = ['defaults', 'agents', 'harnesses', 'voice', 'demos', 'notices', 'devices', 'permissions', 'hints', 'advanced', 'about'];
 
-const SECTION_ICONS: Record<Section, LucideIcon> = { defaults: FolderCog, agents: Bot, harnesses: CpuAi, voice: Speech, demos: Film, notices: Bell, devices: MonitorSmartphone, hints: Lightbulb, advanced: GraduationCap, about: InfoIcon };
+const SECTION_ICONS: Record<Section, LucideIcon> = { defaults: FolderCog, agents: Bot, harnesses: CpuAi, voice: Speech, demos: Film, notices: Bell, devices: MonitorSmartphone, permissions: ShieldUser, hints: Lightbulb, advanced: GraduationCap, about: InfoIcon };
 
 const SECTION_KEY = 'seismic-config-section';
 
@@ -135,7 +136,10 @@ export function ConfigDialog({ on, usage, onClose, onTalk, onConnect, onProjectS
   const [defaults, setDefaults] = useState<ProjectDefaultsView | null>(null);
   const [problems, setProblems] = useState<ConfigProblem[]>([]);
   const [developer, setDeveloper] = useState<DeveloperView | null>(null);
-  const [section, setSectionState] = useState<Section>(() => keptSection() ?? 'defaults');
+  const [chosen, setSectionState] = useState<Section>(() => keptSection() ?? 'defaults');
+  const [macHost, setMacHost] = useState(false);
+  const sections = SECTIONS.filter((s) => s !== 'permissions' || macHost);
+  const section = sections.includes(chosen) ? chosen : 'defaults';
   
   const [addingSite, setAddingSiteState] = useState(() => !!sessionStorage.getItem(ADD_SITE_KEY));
   const setAddingSite = (on: boolean) => {
@@ -166,6 +170,10 @@ export function ConfigDialog({ on, usage, onClose, onTalk, onConnect, onProjectS
     setAddingSiteState(!!sessionStorage.getItem(ADD_SITE_KEY));
     getSetting('projectDefaults').then(setDefaults, console.error);
     api.developer().then(setDeveloper, console.error);
+    getConfiguration().then(
+      (v) => setMacHost(v.server.platform === 'darwin'),
+      (e) => (console.error(e), setMacHost(false)),
+    );
     let active = true;
     setProblems([]);
     void api.configCheck().then(
@@ -199,7 +207,7 @@ export function ConfigDialog({ on, usage, onClose, onTalk, onConnect, onProjectS
           </div>
           <TabsList asChild aria-label={c.title}>
           <ul className={K.cfgNavListClass}>
-            {SECTIONS.map((s) => {
+            {sections.map((s) => {
                 const Icon = SECTION_ICONS[s];
                 return (
                 <li key={s} role="presentation">
@@ -246,6 +254,10 @@ export function ConfigDialog({ on, usage, onClose, onTalk, onConnect, onProjectS
           </section>
           <section id="cfg-sec-devices" role="tabpanel" className={K.cfgSecClass} hidden={section !== 'devices'}>
             <AccessSection on={on && section === 'devices'} onConnect={onConnect} />
+          </section>
+          <section id="cfg-sec-permissions" role="tabpanel" className={K.cfgSecClass} hidden={section !== 'permissions'}>
+            <Head title={c.sections.permissions} hint={t.osPermissions.intro} />
+            {on && section === 'permissions' && <OsPermissionList />}
           </section>
           <section id="cfg-sec-hints" role="tabpanel" className={K.cfgSecClass} hidden={section !== 'hints'}>
             <HintsBlock />

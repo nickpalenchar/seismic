@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-os-permissions"
+description = "Enables the os_permissions command without any pre-configured scope."
+commands.allow = ["os_permissions"]
+
+[[permission]]
+identifier = "deny-os-permissions"
+description = "Denies the os_permissions command without any pre-configured scope."
+commands.deny = ["os_permissions"]

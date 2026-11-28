@@ -104,6 +104,18 @@ export const hosts = {
 
 
 
+export type OsPermission = 'microphone' | 'localNetwork' | 'screenRecording' | 'accessibility' | 'appManagement';
+export type OsPermissionState = 'granted' | 'denied' | 'notAsked' | 'notGranted' | 'unknown';
+
+export const osPermissions = {
+  /** All but Local Network and App Management, which macOS has no check for that asks nothing. */
+  states: () => call<Record<Exclude<OsPermission, 'localNetwork' | 'appManagement'>, OsPermissionState>>('os_permissions'),
+  /** The system's prompt; Local Network answers what its datagram found (or fails `noNetwork`). */
+  ask: (name: OsPermission) => call<OsPermissionState | null>('ask_os_permission', { name }),
+  /** Its pane in System Settings. */
+  open: (name: OsPermission) => call('open_os_permission', { name }),
+};
+
 let shown: HostList | null = null;
 let failed = false;
 let reads = 0;

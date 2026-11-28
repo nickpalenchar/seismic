@@ -11,7 +11,7 @@ use super::{capture_after, changed, list, on_ui, open, open_paired, remote, shel
 use crate::window::Own;
 
 /// Whether this machine's window, at its own origin, called: the one that may change the list.
-fn from_this_machine(app: &AppHandle, webview: &Webview) -> Result<(), String> {
+pub(crate) fn from_this_machine(app: &AppHandle, webview: &Webview) -> Result<(), String> {
   let state = shell(app);
   let here = state.host_of(webview.label()).is_some_and(|(_, own)| {
     matches!(own, Own::Local(Some(port)) if state.local_port() == Some(port)) && webview.url().is_ok_and(|u| own.at(&u))

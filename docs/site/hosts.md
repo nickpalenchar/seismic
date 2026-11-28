@@ -36,7 +36,8 @@ machine, to the first remote one), and the setup goes on where it was the next t
    - **Behind a proxy**: your own reverse proxy on that machine serves Seismic under host names
      you list in Seismic's settings file.
 3. Make sure this machine reaches that address: the same tailnet, VPN or local network. Seismic
-   does not go onto the open internet.
+   does not go onto the open internet. On a Mac, the first connection to an address on your local
+   network asks for **Local Network** access ([macOS permissions](/docs/macos-permissions/)).
 4. Choose **Connect a device**. It shows a QR code, the address and a 6-digit code.
 
 Each device under **Connected devices** has an icon: a smartphone for an iPhone or Android phone, a

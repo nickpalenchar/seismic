@@ -3085,7 +3085,7 @@ export interface ConfigView {
 
 
 
-  server: { port: number; home: string; permissionMode: string; restarts: boolean; version: string; commit: string | null };
+  server: { port: number; home: string; permissionMode: string; restarts: boolean; version: string; commit: string | null; platform: string };
   
   restarting: boolean;
 }

@@ -1,0 +1,360 @@
+// The checks and requests behind permissions/mod.rs, through the system's own calls: AVFoundation
+// for the microphone, CoreGraphics for screen recording, the accessibility API, and a datagram onto
+// the local network (macOS answers "No route to host" while that is not allowed).
+
+use std::{
+  ffi::c_void,
+  net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV6, UdpSocket},
+};
+
+use block2::RcBlock;
+use objc2::{
+  msg_send,
+  runtime::{AnyClass, AnyObject, Bool},
+};
+use serde_json::{json, Value};
+
+#[link(name = "AVFoundation", kind = "framework")]
+extern "C" {
+  static AVMediaTypeAudio: *const AnyObject;
+}
+
+#[link(name = "CoreGraphics", kind = "framework")]
+extern "C" {
+  fn CGPreflightScreenCaptureAccess() -> bool;
+  fn CGRequestScreenCaptureAccess() -> bool;
+}
+
+#[link(name = "ApplicationServices", kind = "framework")]
+extern "C" {
+  fn AXIsProcessTrusted() -> u8;
+  fn AXIsProcessTrustedWithOptions(options: *const c_void) -> u8;
+  static kAXTrustedCheckOptionPrompt: *const c_void;
+}
+
+#[link(name = "CoreFoundation", kind = "framework")]
+extern "C" {
+  static kCFBooleanTrue: *const c_void;
+  static kCFTypeDictionaryKeyCallBacks: c_void;
+  static kCFTypeDictionaryValueCallBacks: c_void;
+  fn CFDictionaryCreate(
+    allocator: *const c_void,
+    keys: *const *const c_void,
+    values: *const *const c_void,
+    count: isize,
+    key_callbacks: *const c_void,
+    value_callbacks: *const c_void,
+  ) -> *const c_void;
+  fn CFRelease(object: *const c_void);
+}
+
+/// EHOSTUNREACH: what a connection to the local network gets while macOS does not allow it.
+const NO_ROUTE: i32 = 65;
+/// The discard port: the datagram asks nothing of the router.
+const DISCARD: u16 = 9;
+
+fn capture_device() -> Option<&'static AnyClass> {
+  AnyClass::get(c"AVCaptureDevice")
+}
+
+/// AVAuthorizationStatus: 0 not determined, 1 restricted, 2 denied, 3 authorized.
+fn microphone() -> &'static str {
+  let Some(class) = capture_device() else { return "unknown" };
+  // SAFETY: a class method of AVFoundation taking the framework's own media type constant
+  let status: isize = unsafe { msg_send![class, authorizationStatusForMediaType: AVMediaTypeAudio] };
+  match status {
+    3 => "granted",
+    0 => "notAsked",
+    _ => "denied",
+  }
+}
+
+fn screen_recording() -> &'static str {
+  // SAFETY: takes nothing, asks nothing
+  if unsafe { CGPreflightScreenCaptureAccess() } {
+    "granted"
+  } else {
+    "notGranted"
+  }
+}
+
+fn accessibility() -> &'static str {
+  // SAFETY: takes nothing, asks nothing
+  if unsafe { AXIsProcessTrusted() } != 0 {
+    "granted"
+  } else {
+    "notGranted"
+  }
+}
+
+/// An address beside `address` in its subnet that is none of this Mac's own (`own`, every
+/// interface's), where the subnet has room for one (a /31 or /32 has none). Any range counts,
+/// shared (100.64/10) and public ones too: macOS takes the subnet of a broadcast link as the local
+/// network whatever its addresses.
+fn neighbour(address: Ipv4Addr, mask: Ipv4Addr, own: &[Ipv4Addr]) -> Option<Ipv4Addr> {
+  if address.is_unspecified() || address.is_loopback() || address.is_multicast() || mask.to_bits().count_zeros() < 2 {
+    return None;
+  }
+  let network = address.to_bits() & mask.to_bits();
+  let broadcast = network | !mask.to_bits();
+  // each own address skips one: one more try than there are finds one where the subnet has room
+  (network + 1..broadcast).take(own.len() + 1).map(Ipv4Addr::from_bits).find(|a| *a != address && !own.contains(a))
+}
+
+/// An address of an interface, as `getifaddrs` lists it.
+struct Entry {
+  flags: i32,
+  address: IpAddr,
+  mask: Option<Ipv4Addr>,
+  link: u32,
+}
+
+impl Entry {
+  /// Up, and neither the loopback nor a tunnel (a VPN's).
+  fn usable(&self) -> bool {
+    self.flags & libc::IFF_UP != 0 && self.flags & libc::IFF_RUNNING != 0 && self.flags & (libc::IFF_LOOPBACK | libc::IFF_POINTOPOINT) == 0
+  }
+}
+
+/// Every interface's addresses.
+fn entries() -> std::io::Result<Vec<Entry>> {
+  let mut found = Vec::new();
+  let mut list: *mut libc::ifaddrs = std::ptr::null_mut();
+  // SAFETY: getifaddrs fills a list that stays valid until freeifaddrs; each entry is read through
+  // the address family it names
+  unsafe {
+    if libc::getifaddrs(&mut list) != 0 {
+      return Err(std::io::Error::last_os_error());
+    }
+    let mut at = list;
+    while let Some(entry) = at.as_ref() {
+      at = entry.ifa_next;
+      let Some(address) = entry.ifa_addr.as_ref() else { continue };
+      let flags = entry.ifa_flags as i32;
+      match address.sa_family as i32 {
+        libc::AF_INET => {
+          let mask = (entry.ifa_netmask as *const libc::sockaddr_in).as_ref().map(|m| Ipv4Addr::from(u32::from_be(m.sin_addr.s_addr)));
+          let address = Ipv4Addr::from(u32::from_be((*(entry.ifa_addr as *const libc::sockaddr_in)).sin_addr.s_addr));
+          found.push(Entry { flags, address: address.into(), mask, link: 0 });
+        }
+        libc::AF_INET6 => {
+          let address = Ipv6Addr::from((*(entry.ifa_addr as *const libc::sockaddr_in6)).sin6_addr.s6_addr);
+          found.push(Entry { flags, address: address.into(), mask: None, link: libc::if_nametoindex(entry.ifa_name) });
+        }
+        _ => {}
+      }
+    }
+    libc::freeifaddrs(list);
+  }
+  Ok(found)
+}
+
+/// Where a datagram reaches the local network from `entries`, one place per usable interface: a
+/// neighbour in the IPv4 subnet of each broadcast link, never an address of this Mac's own (sent
+/// there, it would not leave the Mac), then the all-nodes group of each IPv6 link, so a network
+/// without IPv4 or with a VPN as default route is found too.
+fn targets(entries: &[Entry]) -> Vec<SocketAddr> {
+  let own: Vec<Ipv4Addr> = entries.iter().filter_map(|e| match e.address { IpAddr::V4(a) => Some(a), IpAddr::V6(_) => None }).collect();
+  let mut v4 = Vec::new();
+  let mut v6 = Vec::new();
+  for entry in entries.iter().filter(|e| e.usable()) {
+    match (entry.address, entry.mask) {
+      (IpAddr::V4(address), Some(mask)) if entry.flags & libc::IFF_BROADCAST != 0 => v4.extend(neighbour(address, mask, &own).map(|to| SocketAddr::from((to, DISCARD)))),
+      (IpAddr::V6(address), _) if address.is_unicast_link_local() && entry.link != 0 => {
+        v6.push(SocketAddr::V6(SocketAddrV6::new(Ipv6Addr::new(0xff02, 0, 0, 0, 0, 0, 0, 1), DISCARD, 0, entry.link)));
+      }
+      _ => {}
+    }
+  }
+  v4.extend(v6);
+  let mut seen = Vec::new();
+  v4.retain(|to| {
+    let new = !seen.contains(to);
+    seen.push(*to);
+    new
+  });
+  v4
+}
+
+/// What one datagram to the local network came to.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Sent {
+  /// It went out: the local network is allowed.
+  Out,
+  /// macOS stopped it ("No route to host").
+  Stopped,
+  /// That link is not there after all (down, no address, unreachable).
+  NoLink,
+  /// Seismic could not try it (no socket, no buffers, any other error): says nothing of the network.
+  Failed,
+}
+
+impl Sent {
+  fn of(result: std::io::Result<usize>) -> Self {
+    match result {
+      Ok(_) => Sent::Out,
+      Err(e) => match e.raw_os_error() {
+        Some(NO_ROUTE) => Sent::Stopped,
+        Some(libc::ENETDOWN | libc::ENETUNREACH | libc::EHOSTDOWN | libc::EADDRNOTAVAIL) => Sent::NoLink,
+        _ => Sent::Failed,
+      },
+    }
+  }
+}
+
+/// The answer from every datagram's outcome: `granted` where one went out, `notGranted` where macOS
+/// stopped one; else `probeFailed` where Seismic could not try a link, and `noNetwork` only where
+/// there was no link to try.
+fn verdict(sent: &[Sent]) -> Result<&'static str, String> {
+  if sent.contains(&Sent::Out) {
+    Ok("granted")
+  } else if sent.contains(&Sent::Stopped) {
+    Ok("notGranted")
+  } else if sent.contains(&Sent::Failed) {
+    Err("probeFailed".into())
+  } else {
+    Err("noNetwork".into())
+  }
+}
+
+/// Whether the local network is reachable, by a datagram to each place `targets` finds until one
+/// goes out (`verdict`). The first one asks the owner.
+fn local_network() -> Result<&'static str, String> {
+  let entries = entries().map_err(|e| {
+    eprintln!("seismic: the interfaces could not be listed for the local network check: {e}");
+    "probeFailed".to_string()
+  })?;
+  let mut sent = Vec::new();
+  for to in targets(&entries) {
+    let any: SocketAddr = if to.is_ipv4() { (Ipv4Addr::UNSPECIFIED, 0).into() } else { (Ipv6Addr::UNSPECIFIED, 0).into() };
+    let outcome = match UdpSocket::bind(any) {
+      Ok(socket) => Sent::of(socket.send_to(&[0], to)),
+      Err(e) => {
+        eprintln!("seismic: no socket for the local network check: {e}");
+        Sent::Failed
+      }
+    };
+    if outcome == Sent::Out {
+      return Ok("granted");
+    }
+    sent.push(outcome);
+  }
+  verdict(&sent)
+}
+
+/// `{ microphone, screenRecording, accessibility }`; Local Network has no check that asks nothing.
+pub fn states() -> Value {
+  json!({
+    "microphone": microphone(),
+    "screenRecording": screen_recording(),
+    "accessibility": accessibility(),
+  })
+}
+
+/// Brings up the prompt for `name`. Local Network answers what its datagram found.
+pub fn ask(name: &str) -> Result<Option<&'static str>, String> {
+  match name {
+    "microphone" => {
+      let class = capture_device().ok_or("unknown")?;
+      let done = RcBlock::new(|_: Bool| {});
+      // SAFETY: as above; the block is copied by AVFoundation and called once on any thread
+      let _: () = unsafe { msg_send![class, requestAccessForMediaType: AVMediaTypeAudio, completionHandler: &*done] };
+    }
+    "screenRecording" => {
+      // SAFETY: shows the system's prompt the first time, opens nothing afterwards
+      unsafe { CGRequestScreenCaptureAccess() };
+    }
+    "accessibility" => {
+      // SAFETY: a one-entry dictionary of the framework's own key and CoreFoundation's true,
+      // released after the call
+      unsafe {
+        let keys = [kAXTrustedCheckOptionPrompt];
+        let values = [kCFBooleanTrue];
+        let options = CFDictionaryCreate(
+          std::ptr::null(),
+          keys.as_ptr(),
+          values.as_ptr(),
+          1,
+          &kCFTypeDictionaryKeyCallBacks as *const c_void,
+          &kCFTypeDictionaryValueCallBacks as *const c_void,
+        );
+        AXIsProcessTrustedWithOptions(options);
+        CFRelease(options);
+      }
+    }
+    "localNetwork" => return local_network().map(Some),
+    _ => return Err("unknown".into()),
+  }
+  Ok(None)
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn finds_a_neighbour_in_the_subnet_of_the_link() {
+    let at = |a: [u8; 4], m: [u8; 4]| neighbour(Ipv4Addr::from(a), Ipv4Addr::from(m), &[Ipv4Addr::from(a)]);
+    assert_eq!(at([192, 168, 1, 23], [255, 255, 255, 0]), Some(Ipv4Addr::new(192, 168, 1, 1)));
+    assert_eq!(at([10, 0, 0, 1], [255, 0, 0, 0]), Some(Ipv4Addr::new(10, 0, 0, 2)));
+    assert_eq!(at([169, 254, 7, 9], [255, 255, 0, 0]), Some(Ipv4Addr::new(169, 254, 0, 1)));
+    // shared and public ranges on a link are its local network too
+    assert_eq!(at([100, 64, 3, 7], [255, 192, 0, 0]), Some(Ipv4Addr::new(100, 64, 0, 1)));
+    assert_eq!(at([203, 0, 113, 1], [255, 255, 255, 0]), Some(Ipv4Addr::new(203, 0, 113, 2)));
+    // the loopback is no link, a /31 or /32 has no neighbour to try
+    assert_eq!(at([127, 0, 0, 1], [255, 0, 0, 0]), None);
+    assert_eq!(at([192, 168, 1, 23], [255, 255, 255, 255]), None);
+    assert_eq!(at([192, 168, 1, 22], [255, 255, 255, 254]), None);
+  }
+
+  #[test]
+  fn never_aims_at_an_address_of_this_macs_own() {
+    let v4 = |a: [u8; 4], m: [u8; 4]| Entry { flags: libc::IFF_UP | libc::IFF_RUNNING | libc::IFF_BROADCAST, address: Ipv4Addr::from(a).into(), mask: Some(Ipv4Addr::from(m)), link: 0 };
+    let mask = [255, 255, 255, 0];
+    // one interface holding .1 and .2: each entry skips both
+    let both = [v4([192, 168, 1, 1], mask), v4([192, 168, 1, 2], mask)];
+    assert_eq!(targets(&both), vec![SocketAddr::from(([192, 168, 1, 3], DISCARD))]);
+    // an address on another interface (a down one too) is this Mac's as well
+    let mut elsewhere = Entry { flags: 0, ..v4([10, 0, 0, 1], [255, 0, 0, 0]) };
+    elsewhere.address = Ipv4Addr::new(192, 168, 1, 1).into();
+    assert_eq!(targets(&[v4([192, 168, 1, 7], mask), elsewhere]), vec![SocketAddr::from(([192, 168, 1, 2], DISCARD))]);
+    // a /30 whose two hosts are both this Mac's has no neighbour
+    assert_eq!(targets(&[v4([10, 1, 1, 1], [255, 255, 255, 252]), v4([10, 1, 1, 2], [255, 255, 255, 252])]), vec![]);
+  }
+
+  #[test]
+  fn tells_a_failed_try_from_a_missing_network() {
+    let os = |code: i32| Sent::of(Err(std::io::Error::from_raw_os_error(code)));
+    assert_eq!(Sent::of(Ok(1)), Sent::Out);
+    assert_eq!(os(65), Sent::Stopped);
+    assert_eq!(os(libc::ENETDOWN), Sent::NoLink);
+    assert_eq!(os(libc::EMFILE), Sent::Failed);
+    assert_eq!(os(libc::ENOBUFS), Sent::Failed);
+    assert_eq!(verdict(&[Sent::NoLink, Sent::Out]), Ok("granted"));
+    assert_eq!(verdict(&[Sent::Failed, Sent::Stopped]), Ok("notGranted"));
+    // a link was there but could not be tried: no word of joining a network
+    assert_eq!(verdict(&[Sent::NoLink, Sent::Failed]), Err("probeFailed".into()));
+    assert_eq!(verdict(&[Sent::NoLink]), Err("noNetwork".into()));
+    assert_eq!(verdict(&[]), Err("noNetwork".into()));
+  }
+
+  #[test]
+  fn sends_only_onto_the_local_network() {
+    for to in targets(&entries().unwrap()) {
+      match to {
+        SocketAddr::V4(v4) => assert!(!v4.ip().is_loopback() && !v4.ip().is_unspecified() && !v4.ip().is_broadcast(), "{to}"),
+        SocketAddr::V6(v6) => assert!(v6.ip().is_multicast() && v6.scope_id() != 0, "{to}"),
+      }
+    }
+  }
+
+  #[test]
+  fn checks_without_touching_the_network() {
+    let states = states();
+    assert!(states.get("localNetwork").is_none());
+    for name in ["microphone", "screenRecording", "accessibility"] {
+      assert!(["granted", "denied", "notAsked", "notGranted", "unknown"].contains(&states[name].as_str().unwrap()), "{name}: {}", states[name]);
+    }
+    assert_eq!(ask("camera"), Err("unknown".into()));
+  }
+}

@@ -27,6 +27,7 @@ import { Spinner } from '../../components/spinner';
 import { SeismicAgentStep } from './seismicAgent';
 import { askAgain, ExitSetup, FirstStart, HowStep, setUpHereChosen } from './how';
 import { inApp, onThisMachine, useHosts } from '../../hosts/shell';
+import { OsPermissionList, useCanGrantOsPermissions } from '../../osPermissions';
 import { Callout, CalloutDescription, type CalloutKind, CalloutTitle } from '../../components/callout';
 import { Check, CircleCheck, Info, TriangleAlert } from 'lucide-react';
 import { Input } from '../../components/input';
@@ -273,14 +274,16 @@ const merged = (was: MachineView | null, found: MachineView, asked: readonly Mac
 
 const LOGIN_POLL_MS = 15000;
 
-type Step = 'agents' | 'seismic' | 'recommended' | 'first';
+type Step = 'agents' | 'seismic' | 'recommended' | 'permissions' | 'first';
+
+const STEP_COLUMNS: Record<number, string> = { 3: 'grid-cols-3', 4: 'grid-cols-4', 5: 'grid-cols-5' };
 
 /** The steps as a bar of segments, one per step, filled up to the current one; a step reached before is a click away. */
 function Steps({ steps, at, furthest, onPick }: { steps: readonly Step[]; at: Step; furthest: number; onPick: (s: Step) => void }) {
   const s = t.setup;
   const now = steps.indexOf(at);
   return (
-    <ol aria-label={s.step(now + 1, steps.length)} className={cn('setup-steps grid gap-3 mt-4 mb-1 mx-0 p-0 list-none', steps.length === 4 ? 'grid-cols-4' : 'grid-cols-3')}>
+    <ol aria-label={s.step(now + 1, steps.length)} className={cn('setup-steps grid gap-3 mt-4 mb-1 mx-0 p-0 list-none', STEP_COLUMNS[steps.length])}>
       {steps.map((step, i) => (
         <li key={step}>
           <button
@@ -326,6 +329,7 @@ export function Setup({ first, onClose, wizard, notice }: { first?: boolean; onC
   const [status, setStatus] = useState('');
   const [terminal, setTerminal] = useState<string | null>(null);
   const [step, setStep] = useState<Step>('agents');
+  const [withoutPermissions, setWithoutPermissions] = useState(0);
   const [furthest, setFurthest] = useState(0);
   
   const [touched, setTouched] = useState<Partial<Record<Agent, boolean>>>({});
@@ -339,6 +343,7 @@ export function Setup({ first, onClose, wizard, notice }: { first?: boolean; onC
   const [asking, setAsking] = useState(() => !!first && inApp() && !setUpHereChosen());
   
   const here = onThisMachine(useHosts());
+  const permissions = useCanGrantOsPermissions() && !wizard;
   useEffect(() => {
     if (!reopened) return;
     let revision = 0;
@@ -529,10 +534,10 @@ export function Setup({ first, onClose, wizard, notice }: { first?: boolean; onC
   
   const gated = !configured.length;
   
-  const reached = gated ? 0 : step === 'agents' || step === 'seismic' ? Math.min(furthest, 1) : furthest;
   const recommended = view?.sections.filter((x) => RECOMMENDED_SECTIONS.includes(x.id)) ?? [];
   const open = recommended.filter((x) => !ready(x.items));
-  const steps: Step[] = first ? ['agents', 'seismic', 'recommended', 'first'] : ['agents', 'seismic', 'recommended'];
+  const steps: Step[] = ['agents', 'seismic', 'recommended', ...(permissions ? ['permissions' as const] : []), ...(first ? ['first' as const] : [])];
+  const reached = gated ? 0 : step === 'agents' || step === 'seismic' ? Math.min(furthest, 1) : furthest;
   const top = useRef<HTMLElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const go = (to: Step) => {
@@ -726,8 +731,8 @@ export function Setup({ first, onClose, wizard, notice }: { first?: boolean; onC
         <div ref={body} className={cn('setup-body', !first && 'flex-[1_1_auto] min-h-0 overflow-y-auto pt-0 pr-7 pb-6 pl-0')}>
           {notice}
           <Steps steps={steps} at={step} furthest={reached} onPick={go} />
-          <p className="setup-intro text-muted-foreground text-sm leading-normal mt-3.5 mb-1 mx-0">{first ? s.introFirst : s.intro}</p>
-          {view && step !== 'first' && <p className="hint">{s.platform(platformName(view))}</p>}
+          <p className="setup-intro text-muted-foreground text-sm leading-normal mt-3.5 mb-1 mx-0">{first ? s.introFirst(permissions) : s.intro}</p>
+          {view && step !== 'first' && step !== 'permissions' && <p className="hint">{s.platform(platformName(view))}</p>}
           {step === 'agents' && (
             <>
               {picker}
@@ -791,8 +796,8 @@ export function Setup({ first, onClose, wizard, notice }: { first?: boolean; onC
                 <Button size="small" onClick={() => go('seismic')}>
                   {s.back}
                 </Button>
-                {first ? (
-                  <Button variant="primary" disabled={gated} onClick={() => go('first')}>
+                {permissions || first ? (
+                  <Button variant="primary" disabled={gated} onClick={() => go(permissions ? 'permissions' : 'first')}>
                     {s.next}
                   </Button>
                 ) : (
@@ -805,12 +810,33 @@ export function Setup({ first, onClose, wizard, notice }: { first?: boolean; onC
               </StepFooter>
             </>
           )}
+          {step === 'permissions' && !gated && (
+            <>
+              <section className={cn(projectClass, 'setup-permissions')}>
+                <div className={sectionHeadClass}>
+                  <b>{t.osPermissions.title}</b>
+                </div>
+                <p className="hint mt-0.5 mb-1">{t.osPermissions.intro}</p>
+                <OsPermissionList onMissing={setWithoutPermissions} />
+              </section>
+              <StepFooter callout="info" text={t.osPermissions.stepFooter}>
+                <Button size="small" onClick={() => go('recommended')}>
+                  {s.back}
+                </Button>
+                {first || onClose ? (
+                  <Button variant="primary" onClick={() => (first ? go('first') : onClose?.())}>
+                    {withoutPermissions ? t.osPermissions.proceedWithout(withoutPermissions) : first ? s.next : s.done}
+                  </Button>
+                ) : null}
+              </StepFooter>
+            </>
+          )}
           {step === 'first' && first && view && (
             <>
               <FirstProject view={view} ready={configured.length > 0} agents={configured} onView={update} />
               <div className={actionsClass}>
                 <ExitSetup />
-                <Button size="small" onClick={() => go('recommended')}>
+                <Button size="small" onClick={() => go(permissions ? 'permissions' : 'recommended')}>
                   {s.back}
                 </Button>
               </div>

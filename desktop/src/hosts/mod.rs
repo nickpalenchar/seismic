@@ -40,8 +40,12 @@ const PAGE: &[&str] = &[
   "allow-open-desk",
 ];
 
-/// What this machine's page may besides: change the list.
-const LOCAL_PAGE: &[&str] = &["allow-add-host", "allow-rename-host", "allow-pair-host", "allow-remove-host"];
+/// What this machine's page may besides: change the list, and check and ask for the app's macOS
+/// permissions (permissions/).
+const LOCAL_PAGE: &[&str] = &[
+  "allow-add-host", "allow-rename-host", "allow-pair-host", "allow-remove-host",
+  "allow-os-permissions", "allow-ask-os-permission", "allow-open-os-permission",
+];
 #[cfg(not(target_os = "linux"))]
 const DRAFTS: &[&str] = &["allow-host-draft-checkpoint", "allow-host-restore-drafts"];
 #[cfg(target_os = "linux")]

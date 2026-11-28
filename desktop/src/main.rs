@@ -45,6 +45,7 @@
 
 mod hosts;
 mod menu;
+mod permissions;
 mod update;
 mod window;
 
@@ -665,6 +666,9 @@ fn main() {
       window::host_toggle_maximize,
       window::drafts::host_draft_checkpoint,
       window::drafts::host_restore_drafts,
+      permissions::os_permissions,
+      permissions::ask_os_permission,
+      permissions::open_os_permission,
     ])
     .setup(move |app| {
       let handle = app.handle().clone();
