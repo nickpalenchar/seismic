@@ -2968,9 +2968,10 @@ export function ConfigurationProblems({ problems, retried }: { problems: ConfigP
 /**
  * A problem of the configuration: what is wrong, the technical detail folded away where it says
  * what to fix, and a button that has the Koordinator create a task that fixes it (with the detail, which it reads).
- * What did not start as saved tries again with "Try again", where `retried` is given (called after it).
+ * What did not start as saved tries again with "Try again", where `retried` is given (called after it);
+ * with `retryAny` every problem does, as on the page where no project runs and any fix is made outside.
  */
-export function Problem({ problem, where, ask, retried, onShow }: { problem: ConfigProblem; where: string; ask?: (text: string) => void; retried?: () => void;  onShow?: (() => void) | undefined }) {
+export function Problem({ problem, where, ask, retried, retryAny, onShow }: { problem: ConfigProblem; where: string; ask?: (text: string) => void; retried?: () => void; retryAny?: boolean;  onShow?: (() => void) | undefined }) {
   const [asked, setAsked] = useState(false);
   const [retrying, setRetrying] = useState(false);
   const [error, setError] = useState('');
@@ -3010,7 +3011,7 @@ export function Problem({ problem, where, ask, retried, onShow }: { problem: Con
           </CollapsibleContent>
         </Collapsible>
       )}
-      {retried && (problem.code === 'invalid' || START_FAILED.includes(problem.code)) && (
+      {retried && (retryAny || problem.code === 'invalid' || START_FAILED.includes(problem.code)) && (
         <Button size="small" disabled={retrying} onClick={() => void retry()}>
           {t.config.retry}
         </Button>
