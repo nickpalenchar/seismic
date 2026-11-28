@@ -244,7 +244,7 @@ cycling through terminals.
   or refused, its System Settings pane. The shell checks and
   asks (`desktop/src/permissions/`): AVFoundation for the microphone, CoreGraphics for screen
   recording, the accessibility API. Local Network has no check: a datagram onto the local network
-  tells (to a neighbour in the IPv4 subnet of each broadcast link, whatever its range and never an address of the Mac's own, which would not leave it, then the all-nodes group of each IPv6 link, so
+  tells (to a neighbour in the IPv4 subnet of each broadcast link, the peer on a /31, whatever its range and never an address of the Mac's own, which would not leave it, then the all-nodes group of each IPv6 link, so
   a VPN default route or an IPv6-only LAN does not hide it; each datagram is bound to the interface
   its target came from, IP_BOUND_IF or IPV6_BOUND_IF, since a VPN's more specific route would
   otherwise carry it through the tunnel past Local Network privacy and read as granted), and it is what asks, so only the

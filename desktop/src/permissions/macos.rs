@@ -89,12 +89,17 @@ fn accessibility() -> &'static str {
 }
 
 /// An address beside `address` in its subnet that is none of this Mac's own (`own`, every
-/// interface's), where the subnet has room for one (a /31 or /32 has none). Any range counts,
+/// interface's), where the subnet has room for one: on a /31 (RFC 3021) the other address is the
+/// peer, a /32 has none. Any range counts,
 /// shared (100.64/10) and public ones too: macOS takes the subnet of a broadcast link as the local
 /// network whatever its addresses.
 fn neighbour(address: Ipv4Addr, mask: Ipv4Addr, own: &[Ipv4Addr]) -> Option<Ipv4Addr> {
-  if address.is_unspecified() || address.is_loopback() || address.is_multicast() || mask.to_bits().count_zeros() < 2 {
+  if address.is_unspecified() || address.is_loopback() || address.is_multicast() || mask.to_bits().count_zeros() == 0 {
     return None;
+  }
+  if mask.to_bits().count_zeros() == 1 {
+    // a point-to-point /31 has no network or broadcast address: both are hosts
+    return Some(Ipv4Addr::from_bits(address.to_bits() ^ 1)).filter(|peer| !own.contains(peer));
   }
   let network = address.to_bits() & mask.to_bits();
   let broadcast = network | !mask.to_bits();
@@ -345,10 +350,15 @@ mod tests {
     // shared and public ranges on a link are its local network too
     assert_eq!(at([100, 64, 3, 7], [255, 192, 0, 0]), Some(Ipv4Addr::new(100, 64, 0, 1)));
     assert_eq!(at([203, 0, 113, 1], [255, 255, 255, 0]), Some(Ipv4Addr::new(203, 0, 113, 2)));
-    // the loopback is no link, a /31 or /32 has no neighbour to try
+    // a /31 is a point-to-point link: the other address is the peer, from either end
+    assert_eq!(at([192, 168, 1, 22], [255, 255, 255, 254]), Some(Ipv4Addr::new(192, 168, 1, 23)));
+    assert_eq!(at([192, 168, 1, 23], [255, 255, 255, 254]), Some(Ipv4Addr::new(192, 168, 1, 22)));
+    // unless this Mac holds the peer's address too
+    let both = [Ipv4Addr::new(10, 0, 0, 0), Ipv4Addr::new(10, 0, 0, 1)];
+    assert_eq!(neighbour(both[0], Ipv4Addr::new(255, 255, 255, 254), &both), None);
+    // the loopback is no link, a /32 has no neighbour to try
     assert_eq!(at([127, 0, 0, 1], [255, 0, 0, 0]), None);
     assert_eq!(at([192, 168, 1, 23], [255, 255, 255, 255]), None);
-    assert_eq!(at([192, 168, 1, 22], [255, 255, 255, 254]), None);
   }
 
   #[test]
