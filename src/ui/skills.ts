@@ -5,7 +5,7 @@
 
 import { useEffect, useSyncExternalStore } from 'react';
 import type { Skill } from '../core/types';
-import { api } from './api';
+import { getCardSkills } from './clients/seismic';
 
 
 const FRESH_MS = 60_000;
@@ -23,8 +23,7 @@ function ask(cardId: string) {
   const kept = lists.get(cardId);
   if (kept && Date.now() - kept.at < FRESH_MS) return;
   lists.set(cardId, { skills: kept?.skills, at: Date.now() });
-  api
-    .skills(cardId)
+  getCardSkills(cardId)
     .then((skills) => lists.set(cardId, { skills, at: Date.now() }))
     
     .catch(() => lists.set(cardId, { skills: kept?.skills ?? [], at: 0 }))

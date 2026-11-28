@@ -14,7 +14,7 @@ import { mockPage } from '../core/frame';
 import { mmss } from '../../plugin/skills/demo/lib/timeline.ts';
 import { answers, answerText, OTHER, toggleOther } from './answer';
 import { ApiError, api, projectOf, cardAt, type Field, holdRestart, onCardEvent, onCardEventGone, onCardRefresh, onReconnect, refreshCard, useCardRefreshFailed } from './api';
-import { actCard, sendCardMessage, archiveCard, pauseCard, resumeCard, setShareOnApproval, unarchiveCard } from './clients/seismic';
+import { actCard, getCardEvents, sendCardMessage, archiveCard, pauseCard, resumeCard, setShareOnApproval, unarchiveCard } from './clients/seismic';
 import { cardPath } from './address';
 import { Naming, smartLink } from './cardLink';
 import { DuplicateMergePreview, MergeButton, MergeView } from './merge';
@@ -4213,7 +4213,7 @@ export function useEvents(cardId: string): CardEvent[] | null {
     const load = () => {
       const now = { early: [] as CardEvent[], gone: new Set<number>() };
       loading = now;
-      return api.events(cardId).then(
+      return getCardEvents(cardId).then(
         (list) => {
           if (!alive || loading !== now) return;
           loading = null;

@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react';
 import { type CardDiff, diffSize, shownChanges } from '../core/diff';
 import { changeRows } from '../core/files';
 import type { CardAction, Item } from '../core/types';
-import { api } from './api';
+import { getCardDiff } from './clients/seismic';
 import { useCopy } from './copy';
 import type { ActDone } from './detail';
 import { cn } from 'cn';
@@ -28,7 +28,7 @@ export function useFolderDiff(item: Item, on: boolean): { diff: CardDiff | null;
   useEffect(() => {
     if (!on) return;
     let gone = false;
-    const look = () => api.diff(item.id).then((d) => !gone && setDiff(d), () => {});
+    const look = () => getCardDiff(item.id).then((d) => !gone && setDiff(d), () => {});
     void look();
     const timer = item.state === 'working' ? setInterval(look, LOOK_MS) : undefined;
     return () => {

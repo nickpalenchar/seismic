@@ -90,8 +90,9 @@ for (const scenario of ['running', 'fixing', 'verifying', 'unsent', 'unsentDurin
           await workers.approve(id, { direct: !!direct });
           return Response.json({ card: board.item(id) });
         }
-        if (path.endsWith('/events') || path.endsWith('/skills')) return Response.json([]);
-        if (path.endsWith('/diff')) return Response.json(null);
+        if (path.endsWith('/events')) return Response.json({ events: [] });
+        if (path.endsWith('/skills')) return Response.json({ skills: [] });
+        if (path.endsWith('/diff')) return Response.json({ diff: null });
         if (path.endsWith('/app')) return Response.json({ up: false });
         return new Response('<p>Export ready.</p>', { headers: { 'content-type': 'text/html' } });
       } });

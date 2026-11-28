@@ -341,7 +341,7 @@ describe("a card's app", () => {
     const app = Bun.serve({ port: 0, fetch: () => new Response('Shop') });
     try {
       board.work(c.id, { state: 'waiting', need: 'review', workstation: join(dir, 'ws'), app: `http://localhost:${app.port}/` });
-      expect(await (await fetch(new URL(api(`/cards/${c.id}/app`), server.url))).json()).toEqual({ up: true });
+      expect(await (await fetch(new URL(`/api/v1/cards/${c.id}/app`, server.url))).json()).toEqual({ up: true });
       const there = await open();
       expect(there.status).toBe(302);
       expect(there.headers.get('location')).toBe(`http://localhost:${app.port}/`);
@@ -490,8 +490,8 @@ describe('plan docs', () => {
     writeFileSync(join(read, 'docs', 'plan', 'export.md'), md);
     board.docsChanged();
     const plan = board.snapshot().items.find((i) => i.kind === 'plan')!;
-    const get = (id: string) => fetch(new URL(api(`/cards/${id}/plan`), server.url));
-    expect(await (await get(plan.id)).json()).toEqual({ file: 'docs/plan/export.md', markdown: md });
+    const get = (id: string) => fetch(new URL(`/api/v1/cards/${id}/plan`, server.url));
+    expect(await (await get(plan.id)).json()).toEqual({ plan: { file: 'docs/plan/export.md', markdown: md } });
     expect(await codeOf(get(card().id))).toBe('invalid');
     expect(await codeOf(get('nope'))).toBe('unknownCard');
   });

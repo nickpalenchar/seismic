@@ -12,6 +12,7 @@ import type { Item } from '../core/types';
 import { barTrigger, DiffTreeLayout, StatusBadge } from './diffTree';
 import { treeOrder } from './diffTreeEntries';
 import { api, cardFile } from './api';
+import { getCardDiff } from './clients/seismic';
 import { addedClass, ChangeNote, DiffStyleSwitch, DiffView, diffSizeClass, FileDiff, Lines, MARK, removedClass } from './diff';
 import { Doc, DocImages, SettlingImage } from './markdown';
 import { useReportedHeight } from './message';
@@ -46,7 +47,7 @@ function useChange(item: Item, given: CardDiff | null | undefined): CardDiff | n
   useEffect(() => {
     if (!own) return;
     let gone = false;
-    api.diff(item.id).then((d) => !gone && setDiff(d), () => {});
+    getCardDiff(item.id).then((d) => !gone && setDiff(d), () => {});
     return () => {
       gone = true;
     };
@@ -620,7 +621,7 @@ function PdfFrame({ url, title }: { url: string; title: string }) {
 
 /** The card's whole change, file by file: read from the server and split once. */
 async function readWholeChange(card: string): Promise<DiffPart[] | 'failed'> {
-  const d = await api.diff(card, true);
+  const d = await getCardDiff(card, true);
   return d ? splitDiff(d.patch ?? '') : 'failed';
 }
 

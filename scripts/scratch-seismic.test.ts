@@ -75,7 +75,7 @@ test('stages a scratch Seismic with its cards in the states the stage file gives
   expect(card('D').from).toBe(staged.cards.C!);
   const created = Bun.spawnSync(['sqlite3', join(dir, 'home/seismic.db'), `SELECT created_at FROM cards WHERE id = '${staged.cards.A}'`]).stdout.toString();
   expect(Date.now() - Date.parse(created.trim())).toBeGreaterThan(7000_000);
-  const events = (await (await fetch(`http://127.0.0.1:${port}/api/c/${staged.project}/cards/${staged.cards.B}/events`, { headers })).json()) as { text: string }[];
+  const { events } = (await (await fetch(`http://127.0.0.1:${port}/api/v1/cards/${staged.cards.B}/events`, { headers })).json()) as { events: { text: string }[] };
   expect(events.map((e) => e.text)).toContain('wartet');
 }, 20_000);
 
@@ -89,7 +89,7 @@ test("--say and --artifact act as a staged card's agent, through the server", as
   expect(say.stderr.toString()).toBe('');
   expect(run('--say', String(port), 'A', 'report', 'Writing tests').stdout.toString()).toContain('Shown on the card.');
   expect(run('--say', String(port), 'A', 'talk', 'Done with the parser.').stdout.toString()).toContain('Shown to the owner.');
-  const events = await api<{ kind: string; author: string; text: string }[]>(`/cards/${staged.cards.A}/events`);
+  const events = (await (await fetch(`http://127.0.0.1:${port}/api/v1/cards/${staged.cards.A}/events`, { headers })).json() as { events: { kind: string; author: string; text: string }[] }).events;
   expect(events.filter((e) => e.author === 'worker').map((e) => [e.kind, e.text])).toEqual([
     ['say', 'Reading the parser first.'],
     ['report', 'Writing tests'],
@@ -109,7 +109,7 @@ test("--say and --artifact act as a staged card's agent, through the server", as
   expect(after).toMatchObject({ state: 'waiting', need: 'demo' });
   expect(readFileSync(join(dir, 'artifacts/H/index.html'), 'utf8')).toBe('<h1>Second draft</h1>');
   expect(readFileSync(join(artifact, 'index.html'), 'utf8')).toBe('<h1>First draft</h1>');
-  const review = (await api<{ kind: string; text: string }[]>(`/cards/${staged.cards.H}/events`)).at(-1)!;
+  const review = ((await (await fetch(`http://127.0.0.1:${port}/api/v1/cards/${staged.cards.H}/events`, { headers })).json()) as { events: { kind: string; text: string }[] }).events.at(-1)!;
   expect(review).toMatchObject({ kind: 'review', text: 'The second draft.' });
 }, 20_000);
 

@@ -12,7 +12,7 @@ import { agentFailed, type AppUpdate, type ProjectInfo, type ClonePool, finished
 import { CardMore } from './canvases';
 import { PlanTalk } from './koordinator';
 import { api } from './api';
-import { actCard, dequeueCard, pauseCard, resumeCard } from './clients/seismic';
+import { actCard, getPlanDoc, getPlanHistory, dequeueCard, pauseCard, resumeCard } from './clients/seismic';
 import type { Cam, Sides } from './camera';
 import type { Shape } from './groups';
 import { Doc, Inline, plain } from './markdown';
@@ -1311,7 +1311,7 @@ export function Sheet({
     if (!id || !on) return;
     let current = true;
     const n = opening.n;
-    api.history(id).then((h) => current && setLoaded({ id, h, opening: n }), console.error);
+    getPlanHistory(id).then((h) => current && setLoaded({ id, h, opening: n }), console.error);
     return () => void (current = false);
   }, [id, on, version]);
   
@@ -1326,7 +1326,7 @@ export function Sheet({
     if (!reading || !planCard) return;
     let current = true;
     setFailed(false);
-    api.planDoc(planCard.id).then(
+    getPlanDoc(planCard.id).then(
       (d) => current && setDoc({ id: planCard.id, markdown: d.markdown }),
       () => current && setFailed(true),
     );

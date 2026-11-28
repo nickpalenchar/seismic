@@ -3,7 +3,8 @@
 
 
 
-import type { AgentSetting, Canvas, CardAction, Group, ManualAnchor, CardPatch, ChatElsewhere, ModelInfo, ConfigSaved, ConfigView, Item, OwnerSetting, OwnerSettingChanges, OwnerSettingViews, ProjectConfig } from '../../core/types';
+import type { CardDiff } from '../../core/diff';
+import type { AgentSetting, Canvas, CardAction, CardEvent, Feedback, FeedbackAnswer, PlanHistory, Skill, Group, ManualAnchor, CardPatch, ChatElsewhere, ModelInfo, ConfigSaved, ConfigView, Item, OwnerSetting, OwnerSettingChanges, OwnerSettingViews, ProjectConfig } from '../../core/types';
 import { agentSettingsSaved, call, cardBack, cardRemoved, cardSaved, projectOf, shownProject, snapshotsOf } from '../api';
 
 
@@ -143,6 +144,40 @@ export const stopWaiting = async (chat: number, exchange: number, card: string):
 /** The chat the owner talked in last on the project, and when; `null` while nothing was said in any. */
 export const getRecentChat = async (project: string): Promise<{ id: number; at: string } | null> =>
   (await call<{ chat: { id: number; at: string } | null }>('GET', `/api/v1/chats/recent?project=${encodeURIComponent(project)}`, undefined, false, TIMEOUT_MS)).chat;
+
+/** The card's events, oldest first. */
+export const getCardEvents = async (id: string): Promise<CardEvent[]> => (await call<{ events: CardEvent[] }>('GET', `${getCardById(id)}/events`, undefined, false, TIMEOUT_MS)).events;
+
+/** The owner's response on the card's approved work at `handover`; given again, it replaces the answer. */
+export const giveFeedback = async (id: string, handover: number, answer: FeedbackAnswer): Promise<Feedback> =>
+  (await call<{ feedback: Feedback }>('POST', `${getCardById(id)}/feedback`, { handover, answer }, false, TIMEOUT_MS)).feedback;
+
+/** The skills the owner can ask the card's agent for by `/name`. */
+export const getCardSkills = async (id: string): Promise<Skill[]> => (await call<{ skills: Skill[] }>('GET', `${getCardById(id)}/skills`, undefined, false, TIMEOUT_MS)).skills;
+
+/** Whether the app in the card's workstation answers now. */
+export const getCardAppUp = async (id: string): Promise<boolean> => (await call<{ up: boolean }>('GET', `${getCardById(id)}/app`, undefined, false, TIMEOUT_MS)).up;
+
+/** What the card's work changes (null: nothing to read, no workstation and not landed); `full`: with the diff itself. */
+export const getCardDiff = async (id: string, full = false): Promise<CardDiff | null> =>
+  (await call<{ diff: CardDiff | null }>('GET', `${getCardById(id)}/diff${full ? '?full' : ''}`, undefined, false, TIMEOUT_MS)).diff;
+
+/** One file of the card's change as it was and as it is (null where none is to show), for a diff to expand the lines around its hunks. */
+export const getCardFileVersions = async (id: string, path: string): Promise<{ old: string | null; new: string | null } | null> =>
+  (await call<{ versions: { old: string | null; new: string | null } | null }>('GET', `${getCardById(id)}/versions?path=${encodeURIComponent(path)}`, undefined, false, TIMEOUT_MS)).versions;
+
+/** Whether both versions of a changed file are there to show, without carrying them. */
+export async function hasCardFileVersions(id: string, path: string): Promise<boolean> {
+  const { versions } = await call<{ versions: { old: boolean; new: boolean } | null }>('GET', `${getCardById(id)}/versions?probe&path=${encodeURIComponent(path)}`, undefined, false, TIMEOUT_MS);
+  return !!versions && versions.old && versions.new;
+}
+
+/** A plan's plan doc as written. */
+export const getPlanDoc = async (id: string): Promise<{ file: string; markdown: string }> =>
+  (await call<{ plan: { file: string; markdown: string } }>('GET', `${getCardById(id)}/plan`, undefined, false, TIMEOUT_MS)).plan;
+
+/** A plan's decisions and the idea it came from. */
+export const getPlanHistory = async (id: string): Promise<PlanHistory> => (await call<{ history: PlanHistory }>('GET', `${getCardById(id)}/history`, undefined, false, TIMEOUT_MS)).history;
 
 /** A new group with the cards in it (a name a group has already puts them into that one); `hue` the colour. */
 export const createGroup = async (name: string, cards: string[], hue?: number): Promise<Group> =>

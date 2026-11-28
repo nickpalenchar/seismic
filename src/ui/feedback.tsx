@@ -6,6 +6,7 @@
 import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { FeedbackAnswer, Item } from '../core/types';
 import { api } from './api';
+import { giveFeedback } from './clients/seismic';
 import { dropDraft, rateDraft, updateDraft, useDraft } from './draft';
 import { plain } from './markdown';
 import { OpenPerformance } from './performance';
@@ -49,7 +50,7 @@ export function Rate({ item, prompt, onClose }: { item: Item; prompt?: boolean; 
     setBusy(true);
     setError('');
     try {
-      await api.giveFeedback(item.id, rate.handover, answer);
+      await giveFeedback(item.id, rate.handover, answer);
       setThanked(true);
       return true;
     } catch (e) {

@@ -755,15 +755,6 @@ export function serve(
       
       '/api/c/:project/archive': { GET: on((c) => c.board.archived()), POST: on((c) => ({ ids: c.board.archiveDone() })) },
       '/api/c/:project/cards/:id/stand-in': { POST: on(async (c, req) => ({ result: await c.standIn(req.params.id!, (await req.json()) as Parameters<typeof c.standIn>[1]) })) },
-      '/api/c/:project/cards/:id/events': { GET: on((c, req) => c.board.events(req.params.id!)) },
-      
-      '/api/c/:project/cards/:id/feedback': {
-        GET: on((c, req) => c.board.feedback(req.params.id!)),
-        POST: on(async (c, req) => c.board.giveFeedback(req.params.id!, await req.json().catch(() => null))),
-      },
-      
-      '/api/c/:project/cards/:id/skills': { GET: on((c, req) => c.skillsOf(req.params.id!)) },
-      
       '/api/c/:project/images': {
         POST: on(async (c, req) => ({ id: c.images.save(new Uint8Array(await req.arrayBuffer()), req.headers.get('content-type') ?? '') })),
       },
@@ -793,18 +784,6 @@ export function serve(
         },
       },
       
-      '/api/c/:project/cards/:id/diff': { GET: on((c, req) => c.diff(req.params.id!, new URL(req.url).searchParams.has('full'))) },
-      
-      '/api/c/:project/cards/:id/versions': {
-        GET: on(async (c, req) => {
-          const q = new URL(req.url).searchParams;
-          const v = await c.cardFileVersions(req.params.id!, q.get('path') ?? '');
-          
-          return v && q.has('probe') ? { old: v.old !== null, new: v.new !== null } : v;
-        }),
-      },
-      
-      '/api/c/:project/cards/:id/app': { GET: on((c, req) => c.appUp(req.params.id!)) },
       '/api/c/:project/cards/:id/app/open': {
         GET: async (req) => {
           const c = byId.get(req.params.project);
@@ -818,9 +797,7 @@ export function serve(
           return url ? Response.redirect(url, 302) : new Response(c.board.t.worker.appGone, { status: 404, headers: { 'content-type': 'text/plain; charset=utf-8' } });
         },
       },
-      '/api/c/:project/cards/:id/plan': { GET: on((c, req) => c.board.planDoc(req.params.id!)) },
       
-      '/api/c/:project/cards/:id/history': { GET: on((c, req) => c.board.planHistory(req.params.id!)) },
       
       '/api/mock-frame': { GET: () => serveMockFrame() },
       

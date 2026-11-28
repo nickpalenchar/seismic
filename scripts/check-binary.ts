@@ -248,7 +248,7 @@ if (args.includes('--worker')) {
     await check("worker: the artifact is shared on the repository's demo site", async () => {
       await api(`/api/v1/cards/${card}/share`, { json: {} });
       const events = await until('the page is shared', 120_000, async () => {
-        const ev = (await json(`/api/c/${project}/cards/${card}/events`)) as { text?: string }[];
+        const ev = ((await json(`/api/v1/cards/${card}/events`)) as { events: { text?: string }[] }).events;
         return ev.some((e) => (e.text ?? '').includes(siteUrl)) && ev;
       });
       const url = (await json(`/api/c/${project}/project`)).items.find((i: { id: string }) => i.id === card)?.demo?.share?.url;

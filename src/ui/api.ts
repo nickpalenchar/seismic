@@ -9,9 +9,8 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { afterAttachments } from './attachmentSwitch';
 import { prepareSessionHandOver, sessionWithDrafts } from './draftSession';
-import type { CardDiff } from '../core/diff';
 import { type Place, placeParam } from '../core/layout';
-import type { ProjectReposView, RepoConfig, AccessView, AwayView, ActivityPage, Pairing, RemoteSetting, Harness, HarnessAvailability, CloudPreset, ProjectConfig, ProjectInfo, ProjectSnapshot, ClientMessage, ConfigSaved, ConfigChecked, DemoSettings, DemoSettingsView, DemoVoiceCheck, ProjectDemoSiteState, DemoSitesView, GithubRepoList, GithubRepoView, TagProposalJob, PageTags, NarrationLanguage, FirstProject, GitSetupPreview, MachineItem, MachineSectionId, MachineView, SetupCheck, SetupFolder, SetupRepoCheck, VoiceSetupView, CardEvent, Item, NewCard, Notice, OwnerHold, PendingRestart, PlanHistory, RepoTrust, ServerMessage, SettingsShared, Skill, SourceUpdate, SpotInput, TalkRef, AppUpdate, Usage, Waiting, Feedback, FeedbackAnswer, ProjectSettings, ProjectSettingsView, DeveloperView } from '../core/types';
+import type { ProjectReposView, RepoConfig, AccessView, AwayView, ActivityPage, Pairing, RemoteSetting, Harness, HarnessAvailability, CloudPreset, ProjectConfig, ProjectInfo, ProjectSnapshot, ClientMessage, ConfigSaved, ConfigChecked, DemoSettings, DemoSettingsView, DemoVoiceCheck, ProjectDemoSiteState, DemoSitesView, GithubRepoList, GithubRepoView, TagProposalJob, PageTags, NarrationLanguage, FirstProject, GitSetupPreview, MachineItem, MachineSectionId, MachineView, SetupCheck, SetupFolder, SetupRepoCheck, VoiceSetupView, CardEvent, Item, NewCard, Notice, OwnerHold, PendingRestart, RepoTrust, ServerMessage, SettingsShared, SourceUpdate, SpotInput, TalkRef, AppUpdate, Usage, Waiting, Feedback, ProjectSettings, ProjectSettingsView, DeveloperView } from '../core/types';
 import type { Wish } from '../core/wish';
 import { sameJson } from './sameJson';
 import { noteMessage, watchPageStalls } from './stalls';
@@ -335,28 +334,8 @@ export const api = {
     const blob = await res.blob();
     return new File([blob], path.split(/[\\/]/).at(-1)!, { type: blob.type });
   },
-  events: (id: string) => call<CardEvent[]>('GET', cardAt(id, '/events')),
-  /** The owner's response on the card's approved work at `handover`; given again, it replaces the answer. */
-  giveFeedback: (id: string, handover: number, answer: FeedbackAnswer) => call<Feedback>('POST', cardAt(id, '/feedback'), { handover, answer }),
-  /** The skills the owner can ask the card's agent for by `/name`. */
-  skills: (id: string) => call<Skill[]>('GET', cardAt(id, '/skills')),
-  /** Whether the app in the card's workstation answers now. */
-  appUp: async (id: string) => (await call<{ up: boolean }>('GET', cardAt(id, '/app'))).up,
   /** Where the owner's browser opens the card's app: through Seismic, which keeps it running a while after. */
   appOpen: (id: string) => cardAt(id, '/app/open'),
-  /** What the card's work changes (null: nothing to read, no workstation and not landed); `full`: with the diff itself. */
-  diff: async (id: string, full = false) => (await call<CardDiff | undefined>('GET', cardAt(id, `/diff${full ? '?full' : ''}`))) ?? null,
-  /** One file of the card's change as it was and as it is (null where none is to show), for a diff to expand the lines around its hunks. */
-  versions: async (id: string, path: string) => (await call<{ old: string | null; new: string | null } | undefined>('GET', cardAt(id, `/versions?path=${encodeURIComponent(path)}`))) ?? null,
-  /** Whether both versions of a changed file are there to show, without carrying them. */
-  hasVersions: async (id: string, path: string) => {
-    const v = await call<{ old: boolean; new: boolean } | undefined>('GET', cardAt(id, `/versions?probe&path=${encodeURIComponent(path)}`));
-    return !!v && v.old && v.new;
-  },
-  /** A plan's plan doc as written. */
-  planDoc: (id: string) => call<{ file: string; markdown: string }>('GET', cardAt(id, '/plan')),
-  /** A plan's decisions and the idea it came from. */
-  history: (id: string) => call<PlanHistory>('GET', cardAt(id, '/history')),
   /**
    * What the owner said about the card or plan in view, with the screenshots shown with it;
    * `replyTo`: in reply to that message of the card's conversation, or of the sheet; `text`: typed in the field

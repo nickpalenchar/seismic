@@ -9,6 +9,7 @@ import { diffRows } from '../core/files';
 import { DiffTreeLayout } from './diffTree';
 import type { Item } from '../core/types';
 import { api } from './api';
+import { getCardAppUp, getCardDiff } from './clients/seismic';
 import { useCopy } from './copy';
 import { useDiffStyle } from './diffStyle';
 import { plain } from './markdown';
@@ -40,7 +41,7 @@ export function Branch({ item, sizeBelow }: { item: Item; sizeBelow?: boolean })
   
   useEffect(() => {
     let gone = false;
-    api.diff(item.id).then((d) => !gone && setDiff(d), () => {});
+    getCardDiff(item.id).then((d) => !gone && setDiff(d), () => {});
     return () => {
       gone = true;
     };
@@ -87,7 +88,7 @@ function AppLink({ item }: { item: Item }) {
     setUp(false);
     if (!app) return;
     let alive = true;
-    const look = () => api.appUp(item.id).then((u) => alive && setUp(u), () => {});
+    const look = () => getCardAppUp(item.id).then((u) => alive && setUp(u), () => {});
     void look();
     const timer = setInterval(look, APP_LOOK_MS);
     return () => {
@@ -132,7 +133,7 @@ export function DiffView({ item, file, onClose, onRead }: { item: Item; file?: s
   const [only, setOnly] = useState(file);
   useEffect(() => {
     let gone = false;
-    api.diff(item.id, true).then(
+    getCardDiff(item.id, true).then(
       (d) => {
         if (gone) return;
         setDiff(d ?? 'failed');

@@ -5,7 +5,7 @@
 
 import { type ReactNode, useEffect, useMemo, useRef, useState } from 'react';
 import type { DiffPart } from '../core/diff';
-import { api } from './api';
+import { getCardFileVersions, hasCardFileVersions } from './clients/seismic';
 import { LinkButton } from './components/button';
 import { CodeBlock, CodeBlockContent, CodeBlockLine, CodeBlockSplitRow } from './components/codeBlock';
 import { contextLines, type DiffLine, endsFile, gap, type Hunk, parseHunks, splitLines, splitRows } from './diffLines';
@@ -63,7 +63,7 @@ export default function CodeDiff({ part, card, style, versions }: { part: DiffPa
       ([e]) => {
         if (!e?.isIntersecting) return;
         look.disconnect();
-        api.hasVersions(card, file).then(
+        hasCardFileVersions(card, file).then(
           (ok) => !gone && setProbe({ key, value: ok }),
           () => {},
         );
@@ -88,7 +88,7 @@ export default function CodeDiff({ part, card, style, versions }: { part: DiffPa
     setWholeFor({ key: asked, value: 'loading' });
     
     const settle = (value: Whole) => setWholeFor((w) => (w?.key === asked ? { key: asked, value } : w));
-    api.versions(card, file).then(
+    getCardFileVersions(card, file).then(
       (v) => settle(v && v.old !== null && v.new !== null ? { old: splitLines(v.old), new: splitLines(v.new) } : 'failed'),
       () => settle('failed'),
     );

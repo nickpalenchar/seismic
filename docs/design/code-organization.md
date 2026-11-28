@@ -152,6 +152,10 @@ Represents endpoints that are registered to the server, which can be called in a
     `POST /api/v1/canvases` (`{ project, name }`), `PATCH` and `DELETE /canvases/:canvasId` and `POST
     /canvases/:canvasId/cards`. The owner's arrows are `POST /cards/:cardId/dependencies` (`{ to }`) and
     `DELETE /cards/:cardId/dependencies/:toCardId`. The UI calls them through `seismic.ts`.
+  - What the page reads of a card is a `GET` under it, answered under its own key: `events`, `skills`,
+    `diff` (`?full`), `versions` (`?path=`, `?probe`), `app` (whether it answers), `plan` (the plan doc),
+    `history` and `feedback` (`POST` gives one). The UI calls them through `seismic.ts`. Not moved yet: the
+    servers of a card's files and demos, `export`, `open`, `app/open` (a redirect), `stand-in`, `demo-rebuilt`.
   - Params name what they stand for (`:cardId`), never a bare `:id`.
   - A card's URL names the card alone, not its project: the server finds the project from the card
     (`CardService.getProjectRuntimeForCard`), so a call can't go to the wrong project when the page shows another.
