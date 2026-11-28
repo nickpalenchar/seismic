@@ -46,7 +46,7 @@ import { ConfirmDialog, Dialog, DialogContent, DialogTitle } from './components/
 import { Checkbox } from './components/checkbox';
 import { CheckLabel } from './components/checkLabel';
 import { SavingSwitch } from './components/savingSwitch';
-import { getAgentModels, getConfiguration, getSetting, saveSetting } from './clients/seismic';
+import { getAgentModels, getConfiguration, getConfigurationCheck, getSetting, retryConfiguration, saveSetting, shareSettings, trustCommands } from './clients/seismic';
 import { Switch } from './components/switch';
 import { RadioGroup, RadioOption } from './components/radio';
 import { SegmentedControl } from './components/segmented';
@@ -176,7 +176,7 @@ export function ConfigDialog({ on, usage, onClose, onTalk, onConnect, onProjectS
     );
     let active = true;
     setProblems([]);
-    void api.configCheck().then(
+    void getConfigurationCheck().then(
       (checked) => { if (active) setProblems(checked.problems.filter((p) => p.project === undefined)); },
       console.error,
     );
@@ -2772,7 +2772,7 @@ export function ShareSettings({ repo, values, branch, shareTo, shareDirect, sett
     try {
       
       if (!saved && !(await prepare?.())) return setBusy(false);
-      const r = await api.shareSettings(repo.path, direct);
+      const r = await shareSettings(repo.path, direct);
       setDone(r);
       setConfirming(false);
       if ('committed' in r) await onReload();
@@ -2982,7 +2982,7 @@ export function Problem({ problem, where, ask, retried, retryAny, onShow }: { pr
     setRetrying(true);
     setError('');
     try {
-      await api.retryStart();
+      await retryConfiguration();
       retried?.();
     } catch (e) {
       setError(failText(e));
@@ -3049,7 +3049,7 @@ export function TrustCommands({ path, trust, onDone }: { path: string; trust: Re
     setBusy(true);
     setError('');
     try {
-      await api.trustCommands(path, trust);
+      await trustCommands(path, trust);
       await onDone();
     } catch (e) {
       setError(failText(e));

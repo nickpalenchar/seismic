@@ -15,6 +15,7 @@ import { OwnerSettings } from './ownerSettings';
 import { provide, resetSingletons } from './lib/singleton';
 import { ProjectRegistry } from './projectRegistry';
 import { ConfigurationService } from './services/configurationService';
+import { MachineService } from './services/machineService';
 import { type Dropped, findDropped, localImage } from './files';
 import type { ProjectRuntime } from './project';
 import { SiteSetup } from './siteSetup';
@@ -477,6 +478,7 @@ export function serve(
     if (extensionRoutes[path]) throw new Error(`duplicate extension route: ${path}`);
     extensionRoutes[path] = Object.fromEntries(Object.entries(methods).map(([method, handler]) => [method, (req: Request) => handler(req, extensionContext)]));
   }
+  provide(MachineService, new MachineService(machine));
   provide(ConfigurationService, new ConfigurationService(config, ownerSettings, config ? async (harness) => (offersCatalog(config, harness, machine) ? (harness === 'codex' ? codexModels() : agyModels()) : []) : undefined));
   const options = {
     port,
@@ -619,12 +621,6 @@ export function serve(
           }),
       },
       
-      '/api/feedback': { GET: () => handle(() => projects.all()[0]?.board.allFeedback() ?? []) },
-      '/api/agents/harnesses': { GET: needs(machine, (m) => m.harnessAvailability()) },
-      '/api/harnesses': {
-        GET: needs(machine, (m) => m.harnesses()),
-        PUT: needs(machine, async (m, req) => m.setHarness(await req.json())),
-      },
       
       
       '/api/demo-sites': {
@@ -704,16 +700,9 @@ export function serve(
       
       '/api/narration/clip': { POST: narration ? clipRoute(narration) : notFound },
       
-      '/api/config/share-settings': { POST: needs(config, async (c, req) => c.shareSettings(await req.json())) },
-      
-      '/api/config/trust': { POST: needs(config, async (c, req) => (c.trust(await req.json()), {})) },
       
       
-      '/api/config/retry': { POST: needs(config, (c) => c.retry()) },
-      '/api/config/check': {
-        GET: needs(config, (c) => c.checkSaved()),
-        POST: needs(config, async (c, req) => c.check(await req.json())),
-      },
+      
       '/api/c/:project/project': { GET: on((c) => c.board.snapshot()) },
       '/api/c/:project/cards': { POST: on(async (c, req) => c.board.create((await req.json()) as NewCard, undefined, 'owner')) },
       

@@ -1,4 +1,4 @@
-import type { ProjectInfo } from '../../core/types';
+import type { Feedback, ProjectInfo } from '../../core/types';
 import { singleton } from '../lib/singleton';
 import { NotFound } from '../notFound';
 import type { ProjectRuntime } from '../project';
@@ -21,6 +21,11 @@ export class ProjectService {
   /** What each running project shows of itself (`ProjectInfo`: name, icon, whether its agents are paused, …), as the page lists them. */
   async getProjectInfos(): Promise<ProjectInfo[]> {
     return this.projectRegistry.all().map((project) => project.board.project);
+  }
+
+  /** Every response the owner gave on agents' work, on every project: kept with the first project's data. */
+  async getAllFeedback(): Promise<Feedback[]> {
+    return this.projectRegistry.all()[0]?.board.allFeedback() ?? [];
   }
 
   /** The project with this id (a `?project=` or a body field); none sent, or an unknown one, is refused. */

@@ -13,7 +13,7 @@ import { type AgentsView, CLOUD_PRESETS, CLOUD_VOICES, type CloudPreset, firstPr
 import { HARNESSES, HARNESS_SECTION, type Harness } from '../../../core/types';
 import { LANGUAGES } from '../../../core/locale';
 import { api, onAgentSettingsChange, reload } from '../../api';
-import { getSetting, saveSetting } from '../../clients/seismic';
+import { getHarnesses, getSetting, saveSetting, setHarness } from '../../clients/seismic';
 import { useCopy } from '../../copy';
 import { Sign } from '../../logo';
 import { failText, fileSize, t } from '../../strings';
@@ -350,7 +350,7 @@ export function Setup({ first, onClose, wizard, notice }: { first?: boolean; onC
     const refresh = () => {
       const at = ++revision;
       setConnectionsError('');
-      api.harnesses().then(
+      getHarnesses().then(
         (saved) => { if (at === revision) setConnected(saved); },
         (error) => { if (at === revision) setConnectionsError(failText(error)); },
       );
@@ -656,7 +656,7 @@ export function Setup({ first, onClose, wizard, notice }: { first?: boolean; onC
       setConfirming(true);
       setStatus('');
       try {
-        const saved = await api.setHarness(currentHarness, true);
+        const saved = await setHarness(currentHarness, true);
         const next = pending.slice(1).filter((h) => !saved.includes(h));
         setPending(next);
         if (next[0]) void recheck([checkOf(HARNESS_SECTION[next[0]]), checkOf('git')]);

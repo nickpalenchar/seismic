@@ -132,7 +132,7 @@ await check('the settings show the version and no checkout; the repository has i
   expect(view.server.version === pkg.version, `version ${view.server.version}`);
   expect(view.server.commit === null, `commit ${view.server.commit}`);
   expect(view.server.restarts, 'not supervised');
-  const checked = await json('/api/config/check');
+  const { checked } = await json('/api/v1/configuration/check');
   const run = checked.resolved[0]?.repos[0]?.values.app.run;
   expect(run?.source === 'repository', `app.run ${JSON.stringify(run)} (${JSON.stringify(checked.problems)})`);
   return `version ${view.server.version}, app.run from the repository`;

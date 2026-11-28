@@ -1,7 +1,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { HARNESSES, type Harness, type Usage } from '../../../core/types';
-import { api } from '../../api';
+import { getHarnesses, setHarness } from '../../clients/seismic';
 import { Button } from '../../components/button';
 import { ConfirmDialog } from '../../components/dialog';
 import { failText, t } from '../../strings';
@@ -22,7 +22,7 @@ export function Harnesses({ usage }: { usage: Usage[] }) {
   const names = t.config.agents.harnesses;
   useEffect(() => {
     let active = true;
-    api.harnesses().then(
+    getHarnesses().then(
       (saved) => { if (active) setConfigured(saved); },
       (error) => { if (active) setError(failText(error)); },
     );
@@ -40,7 +40,7 @@ export function Harnesses({ usage }: { usage: Usage[] }) {
     setBusy(true);
     setError('');
     try {
-      setConfigured(await api.setHarness(harness, false));
+      setConfigured(await setHarness(harness, false));
       requestAnimationFrame(() => addButton.current?.focus());
     } catch (error) {
       setError(failText(error, { detail: ['invalid'] }));

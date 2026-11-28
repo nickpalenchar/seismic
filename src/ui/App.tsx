@@ -25,7 +25,7 @@ import { type ActDone, Detail, type Pending } from './detail';
 import { Cards, KoordinatorAgent } from './message';
 import { motionMs, reducedMotion, sizeSettled } from './motion';
 import type { Heard, Where } from './api';
-import { actCard, archiveCard, archiveDoneCards, getArchivedCards, assignCards, createGroup, endGroup, dequeueCard, getAgentModels, moveToCanvas, patchCard, removeCard, restoreCard, setDependency, startCardAgent, unarchiveCard } from './clients/seismic';
+import { getConfigurationCheck, actCard, archiveCard, archiveDoneCards, getArchivedCards, assignCards, createGroup, endGroup, dequeueCard, getAgentModels, moveToCanvas, patchCard, removeCard, restoreCard, setDependency, startCardAgent, unarchiveCard } from './clients/seismic';
 import { replyOn, setReply } from './reply';
 import { ArchiveView } from './archive';
 import { CardSearch } from './cardSearch';
@@ -197,7 +197,7 @@ function NoSuchProject({ name, projects }: { name: string; projects: ProjectInfo
  */
 function NoProject() {
   const [problems, setProblems] = useState<ConfigProblem[] | null>(null);
-  const read = () => api.configCheck().then((c) => setProblems(c.problems), () => setProblems([]));
+  const read = () => getConfigurationCheck().then((c) => setProblems(c.problems), () => setProblems([]));
   useEffect(() => void read(), []);
   if (!problems) return <Splash offline={false} />;
   const down = problems.filter((p) => p.project !== undefined);

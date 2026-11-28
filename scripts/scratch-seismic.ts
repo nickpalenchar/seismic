@@ -665,12 +665,12 @@ const patchCard = async (id: string, patch: Record<string, unknown>) => {
 
 
 if (stage.trusted) {
-  const checked = (await (await fetch(`${base}/api/config/check`, { headers: owner })).json()) as ConfigChecked;
+  const checked = ((await (await fetch(`${base}/api/v1/configuration/check`, { headers: owner })).json()) as { checked: ConfigChecked }).checked;
   for (const [i, c] of checked.projects.entries())
     for (const [j, r] of c.repos.entries()) {
       const trust = checked.resolved[i]?.repos[j]?.trust;
       if (!trust) continue;
-      const t = await fetch(`${base}/api/config/trust`, { method: 'POST', headers: { ...owner, 'content-type': 'application/json' }, body: JSON.stringify({ path: r.path, seen: trust.now, held: trust.held }) });
+      const t = await fetch(`${base}/api/v1/configuration/trust`, { method: 'POST', headers: { ...owner, 'content-type': 'application/json' }, body: JSON.stringify({ path: r.path, seen: trust.now, held: trust.held }) });
       if (!t.ok) fail(`trusting ${r.path}: ${t.status} ${await t.text()}`);
     }
 }

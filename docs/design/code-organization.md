@@ -178,6 +178,10 @@ Represents endpoints that are registered to the server, which can be called in a
   - `GET /api/v1/projects` lists the running projects as `{ projects }` of `ProjectInfo`, read from memory (the
     `projects` table holds only each project's name, as an anchor for foreign keys). It is also the guarded
     route the tests and scripts ask to see whether the server answers; the desktop app asks `/api/v1/health`.
+  - The configuration's own actions are under `/api/v1/configuration`: `check` (`GET` the saved one, `POST` a
+    candidate; `{ checked }`), `retry`, `trust` and `share-settings` (`{ shared }`). The agent harnesses are
+    `/api/v1/harnesses` (`GET`, `PUT { harness, connected }`) and `/harnesses/availability`, through
+    `MachineService`; the owner's feedback on every project is `GET /api/v1/feedback`.
   - What the owner does to a whole project is under `/api/v1/projects/:projectId`: `pause`, `resume`, `restart`,
     `archive` (leave the configuration), `cards/archive` (`GET` its archive, `POST` archives the finished cards)
     and `reshare` (`POST`, `DELETE`, and `reshare/stop`).

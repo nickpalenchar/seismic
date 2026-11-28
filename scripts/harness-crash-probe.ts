@@ -116,9 +116,9 @@ async function run(harness: Harness, kind: Case) {
     db = new Database(join(home, 'seismic.db'), { readonly: true });
     const id = s.cards.probe!;
     const card = () => db!.query('select state, need, hold, workstation, detail, session_id from cards where id = ?').get(id) as Record<string, string | null> | null;
-    const check = await api('/api/config/check', undefined, 'GET');
+    const { checked: check } = await api('/api/v1/configuration/check', undefined, 'GET');
     const repo = check.resolved[0].repos[0];
-    await api('/api/config/trust', { path: join(s.dir, 'repo'), seen: repo.trust.now, held: repo.trust.held });
+    await api('/api/v1/configuration/trust', { path: join(s.dir, 'repo'), seen: repo.trust.now, held: repo.trust.held });
     const worker = harness === 'codex' ? { model: 'default', effort: 'low', harness: 'codex', codex: { model: 'default', effort: 'low' } } : { model: 'sonnet', effort: 'low' };
     await api('/api/v1/settings/agents', { worker }, 'PUT');
     await api(`/api/v1/cards/${id}/start`, {});

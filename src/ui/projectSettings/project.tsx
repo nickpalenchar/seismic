@@ -7,8 +7,7 @@
 
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import { blockingProblems, type ConfigChecked, type ConfigView, type FilledClones, type ProjectConfig, restartsAgents, withClones } from '../../core/types';
-import { api } from '../api';
-import { getConfiguration, getSetting, saveConfiguration } from '../clients/seismic';
+import { checkConfiguration, getConfiguration, getConfigurationCheck, getSetting, saveConfiguration } from '../clients/seismic';
 import { projectPath, goTo } from '../address';
 import { Problem, ProjectBlock, SHEET_PROBLEMS } from '../config';
 import { failText, t } from '../strings';
@@ -59,7 +58,7 @@ function useProjectEntry(project: string | null, on: boolean) {
       setEntry(entry);
       return;
     }
-    const saved = await api.configCheck();
+    const saved = await getConfigurationCheck();
     const at = saved.resolved.findIndex((r) => r?.id === project);
     if (at < 0) return false;
     const original = saved.projects[at]!;
@@ -98,7 +97,7 @@ function useProjectEntry(project: string | null, on: boolean) {
       const { projects } = await getConfiguration();
       return { projects, at: projects.length };
     }
-    const { projects, resolved } = await api.configCheck();
+    const { projects, resolved } = await getConfigurationCheck();
     const at = resolved.findIndex((r) => r?.id === project);
     return at < 0 ? null : { projects, at };
   };
@@ -117,7 +116,7 @@ function useProjectEntry(project: string | null, on: boolean) {
         return;
       }
       const candidate = mergedEntry(draft, now.projects[now.at]);
-      const result = await api.checkConfig(withEntry(now.projects, now.at, candidate));
+      const result = await checkConfiguration(withEntry(now.projects, now.at, candidate));
       if (n !== seq.current) return;
       setChecked({ result, at: now.at });
       setCheckedOf(of);
@@ -170,7 +169,7 @@ function useProjectEntry(project: string | null, on: boolean) {
       }
       const list = withEntry(now.projects, now.at, mergedEntry(entry, now.projects[now.at]));
       
-      const c = await api.checkConfig(list);
+      const c = await checkConfiguration(list);
       validating = false;
       ++seq.current;
       setChecked({ result: c, at: now.at });

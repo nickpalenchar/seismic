@@ -10,7 +10,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { afterAttachments } from './attachmentSwitch';
 import { prepareSessionHandOver, sessionWithDrafts } from './draftSession';
 import { type Place, placeParam } from '../core/layout';
-import type { ProjectReposView, RepoConfig, ActivityPage, Harness, HarnessAvailability, CloudPreset, ProjectConfig, ProjectInfo, ProjectSnapshot, ClientMessage, ConfigChecked, DemoSettings, DemoSettingsView, DemoVoiceCheck, ProjectDemoSiteState, DemoSitesView, GithubRepoList, GithubRepoView, TagProposalJob, PageTags, NarrationLanguage, FirstProject, GitSetupPreview, MachineItem, MachineSectionId, MachineView, SetupCheck, SetupFolder, SetupRepoCheck, VoiceSetupView, CardEvent, Item, NewCard, Notice, OwnerHold, PendingRestart, RepoTrust, ServerMessage, SettingsShared, SourceUpdate, SpotInput, TalkRef, AppUpdate, Usage, Waiting, Feedback, ProjectSettings, ProjectSettingsView, DeveloperView } from '../core/types';
+import type { ProjectReposView, RepoConfig, ActivityPage, CloudPreset, ProjectInfo, ProjectSnapshot, ClientMessage, DemoSettings, DemoSettingsView, DemoVoiceCheck, ProjectDemoSiteState, DemoSitesView, GithubRepoList, GithubRepoView, TagProposalJob, PageTags, NarrationLanguage, FirstProject, GitSetupPreview, MachineItem, MachineSectionId, MachineView, SetupCheck, SetupFolder, SetupRepoCheck, VoiceSetupView, CardEvent, Item, NewCard, Notice, OwnerHold, PendingRestart, ServerMessage, SourceUpdate, SpotInput, TalkRef, AppUpdate, Usage, Waiting, ProjectSettings, ProjectSettingsView, DeveloperView } from '../core/types';
 import type { Wish } from '../core/wish';
 import { sameJson } from './sameJson';
 import { noteMessage, watchPageStalls } from './stalls';
@@ -193,21 +193,11 @@ export const api = {
   activity: (project: string, all: boolean, before?: number) => call<ActivityPage>('GET', `/api/activity?project=${encodeURIComponent(project)}${all ? '&all=1' : ''}${before ? `&before=${before}` : ''}`),
   project: (id: string) => call<ProjectSnapshot>('GET', `/api/c/${encodeURIComponent(id)}/project`),
   
-  /** What the configuration as saved amounts to, and what is wrong with it: it reads every repository, so it comes after `config`. */
-  configCheck: () => call<ConfigChecked>('GET', '/api/config/check'),
-  checkConfig: (projects: ProjectConfig[]) => call<ConfigChecked>('POST', '/api/config/check', projects),
-  retryStart: () => call<{}>('POST', '/api/config/retry'),
   
-  /** "Take over into the repository for everyone": the repository's settings for this machine into its settings file (`.seismic/settings.json`, else `.obeya/`). */
-  shareSettings: (path: string, direct = false) => call<SettingsShared>('POST', '/api/config/share-settings', { path, direct }),
-  /** The owner confirms the repository's commands the dialog showed them (the groups `held` of `now`): they count from now on. */
-  trustCommands: (path: string, trust: RepoTrust) => call<object>('POST', '/api/config/trust', { path, seen: trust.now, held: trust.held }),
   
   /** Seismic's key for pushes, and whether this device gets them. */
   push: () => call<{ key: string; on: boolean }>('GET', '/api/push'),
   subscribe: (subscription: PushSubscriptionJSON) => call<void>('PUT', '/api/push', subscription),
-  /** Every response the owner gave on agents' work, on every project. */
-  allFeedback: () => call<Feedback[]>('GET', '/api/feedback'),
   /** A project's own settings, and Configuration's models they fall back on. */
   projectSettings: (project: string) => call<ProjectSettingsView>('GET', `/api/c/${encodeURIComponent(project)}/settings`),
   /** Saves some of a project's own settings (`{ agents }`, `{ suggest }` …) into the configuration. */
@@ -218,9 +208,6 @@ export const api = {
   saveProjectRepo: (project: string, repo: RepoConfig) => call<ProjectReposView>('PUT', `/api/c/${encodeURIComponent(project)}/repos`, repo),
   /** The settings of the shown project, with Configuration's models as the base of its own. */
   shownProjectSettings: () => call<ProjectSettingsView>('GET', at('/settings')),
-  harnessAvailability: () => call<HarnessAvailability>('GET', '/api/agents/harnesses'),
-  harnesses: () => call<Harness[]>('GET', '/api/harnesses'),
-  setHarness: (harness: Harness, connected: boolean) => saveAgentSettings<Harness[]>('/api/harnesses', { harness, connected }),
   /** The setup assistant's list: what Seismic needs on this machine; `sections`: only those, all where left out. */
   setup: (sections?: readonly MachineSectionId[]) => call<MachineView>('GET', `/api/setup${sections ? `?sections=${sections.join(',')}` : ''}`),
   setupInstall: (section: MachineSectionId, id: MachineItem['id']) => call<MachineView>('POST', '/api/setup/install', { section, id }),
