@@ -291,9 +291,13 @@ cycling through terminals.
   server it starts finds the entry stale); should it answer while the app's server holds the
   home (watched from its claim on, not from when the window shows it), the app asks it to stop as
   "Shut down" would (both would run agents on one home), and before that claim it is refused again
-  once it answers. The owner's key goes to the refused port only while what listens there is the
-  process its entry names or that process's child (`lsof`): a supervisor can outlive its server,
-  and another program can take the port; elsewhere the address opens unsigned. A "Shut down"
+  once it answers. On macOS the shell checks the IPv4 loopback listener (a wildcard only when
+  there is no exact binding), then checks who accepted the particular TCP connection before
+  sending the owner key. Both checks require the process named in the entry or its child
+  (`lsof`). A supervisor can outlive its server and another process can take the port between
+  requests. The replacement's own startup check recognizes Seismic's sign-in response without
+  sending a key. If the refusal screen cannot get a sign-in link safely, it opens the plain address.
+  A "Shut down"
   caught by the screen's closing look as the server falls silent counts only if the server accepts
   it, and the app then waits for it to end as for any shutdown; a settings or
   entry file met half written (the server writes them in place) changes no decision. After a shutdown the app's server starts with that

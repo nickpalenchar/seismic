@@ -157,45 +157,73 @@ pub(crate) fn bun() -> std::ffi::OsString {
     .unwrap_or_else(|| "bun".into())
 }
 
-/// A request to the server; its status code, or none when it does not answer.
-fn http(port: u16, method: &str, path: &str) -> Option<u16> {
-  let mut s = request(port, method, path, "")?;
-  let mut head = [0u8; 12];
-  s.read_exact(&mut head).ok()?;
-  std::str::from_utf8(&head[9..12]).ok()?.parse().ok()
-}
-
 /// Asks the server at `port` to stop (`once`: workers in the middle of a turn pause first); whether
 /// it took the request and stops. A refusal (another owner's key, a server that cannot stop itself)
 /// is false, as is no answer.
 fn ask_stop(port: u16, once: bool) -> bool {
-  let Some(mut s) = request(port, "POST", "/api/stop", if once { STOP_ONCE_HEADER } else { "" }) else { return false };
-  let mut answer = String::new();
-  let _ = s.read_to_string(&mut answer);
-  stop_accepted(&answer)
+  ask_stop_at(port, local_pid(port), once)
 }
 
-/// Whether a raw HTTP answer to `POST /api/stop` says the server stops.
-fn stop_accepted(answer: &str) -> bool {
-  let ok = answer.get(9..10) == Some("2");
-  let body = answer.split_once("\r\n\r\n").map_or("", |(_, body)| body);
-  ok && serde_json::from_str::<serde_json::Value>(body.trim()).is_ok_and(|v| v["stopping"] == true)
+fn ask_stop_at(port: u16, pid: Option<i64>, once: bool) -> bool {
+  local_json(port, pid, "POST", "/api/stop", if once { STOP_ONCE_HEADER } else { "" }, "")
+    .is_some_and(|v| v["stopping"] == true)
 }
 
-fn request(port: u16, method: &str, path: &str, header: &str) -> Option<TcpStream> {
+fn local_pid(port: u16) -> Option<i64> {
+  HOME.get().and_then(|home| foreign::pid_at(home, port))
+}
+
+/// A local HTTP request. On a Mac, authenticate only on the socket accepted by the named server
+/// or its supervisor's child. No reconnect or redirect can forward the credential.
+fn request(port: u16, _pid: Option<i64>, method: &str, path: &str, header: &str, body: &str) -> Option<TcpStream> {
+  #[cfg(target_os = "macos")]
+  let pid = _pid.filter(|&pid| foreign::serves(port, pid))?;
   let addr = SocketAddr::from(([127, 0, 0, 1], port));
   let mut s = TcpStream::connect_timeout(&addr, Duration::from_millis(500)).ok()?;
+  #[cfg(target_os = "macos")]
+  {
+    // connect can finish before the server accepts. Wait briefly for this connection's peer.
+    let deadline = Instant::now() + Duration::from_millis(500);
+    loop {
+      match foreign::accepted_by(&s, port, pid) {
+        Some(true) => break,
+        None if Instant::now() < deadline => thread::sleep(Duration::from_millis(25)),
+        _ => return None,
+      }
+    }
+  }
   s.set_read_timeout(Some(Duration::from_secs(5))).ok()?;
+  s.set_write_timeout(Some(Duration::from_secs(2))).ok()?;
   let key = key().map(|k| format!("{KEY_HEADER}: {k}\r\n")).unwrap_or_default();
   write!(
     s,
-    "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{key}{header}Content-Length: 0\r\nConnection: close\r\n\r\n"
+    "{method} {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n{key}{header}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
+    body.len()
   )
   .ok()?;
   Some(s)
 }
 
+fn local_json(port: u16, pid: Option<i64>, method: &str, path: &str, header: &str, body: &str) -> Option<serde_json::Value> {
+  let mut stream = request(port, pid, method, path, header, body)?;
+  let mut answer = String::new();
+  stream.read_to_string(&mut answer).ok()?;
+  json_answer(&answer)
+}
+
+fn json_answer(answer: &str) -> Option<serde_json::Value> {
+  let (head, body) = answer.split_once("\r\n\r\n")?;
+  let status: u16 = head.split_ascii_whitespace().nth(1)?.parse().ok()?;
+  (200..300).contains(&status).then(|| serde_json::from_str(body).ok()).flatten()
+}
+
 /// A JSON request to the server that names the owner's key; its answer, or none when it fails.
+#[cfg(target_os = "macos")]
+pub(crate) fn post(port: u16, path: &str, body: &serde_json::Value) -> Option<serde_json::Value> {
+  local_json(port, local_pid(port), "POST", path, "Content-Type: application/json\r\n", &body.to_string())
+}
+
+#[cfg(not(target_os = "macos"))]
 pub(crate) fn post(port: u16, path: &str, body: &serde_json::Value) -> Option<serde_json::Value> {
   let req = ureq::post(&format!("http://127.0.0.1:{port}{path}")).timeout(Duration::from_secs(2));
   let req = match key() {
@@ -207,7 +235,13 @@ pub(crate) fn post(port: u16, path: &str, body: &serde_json::Value) -> Option<se
 }
 
 fn answers(port: u16) -> bool {
-  http(port, "GET", "/api/projects") == Some(200)
+  answers_at(port, local_pid(port))
+}
+
+fn answers_at(port: u16, pid: Option<i64>) -> bool {
+  let Some(mut stream) = request(port, pid, "GET", "/api/projects", "", "") else { return false };
+  let mut head = [0u8; 12];
+  stream.read_exact(&mut head).is_ok() && &head[9..12] == b"200"
 }
 
 pub(crate) fn home() -> PathBuf {
@@ -222,14 +256,15 @@ pub(crate) fn home() -> PathBuf {
 }
 
 /// The home's entry of the Seismic that runs on it (src/server/instance.ts).
+#[cfg(target_os = "macos")]
 fn entry(home: &Path) -> Option<serde_json::Value> {
   serde_json::from_str(&fs::read_to_string(home.join("server.json")).ok()?).ok()
 }
 
 /// The port of the Seismic that runs on `home`.
 fn running(home: &Path) -> Option<u16> {
-  let port = u16::try_from(entry(home)?["port"].as_u64()?).ok()?;
-  answers(port).then_some(port)
+  let (port, pid) = foreign::holder(home)?;
+  answers_at(port, pid).then_some(port)
 }
 
 /// Whether the Seismic that runs on `home` runs without the app that started it. On a Mac the system
@@ -463,16 +498,17 @@ fn serve(app: AppHandle, seismic: Arc<Seismic>, updates: Arc<update::Updates>, h
     }
     // a server the window may not show holds the home while its process runs, even through a
     // moment it does not answer; one given up as silent (its entry unchanged) only once it answers
-    let answering = running(&home);
+    let refused = foreign::refused_server(&home);
+    let answering = if refused.is_none() || refused == given_up { running(&home) } else { None };
     if given_up.is_some() && (given_up != foreign::holder(&home) || answering.is_some()) {
       given_up = None;
     }
-    if let Some(port) = foreign::refused_port(&home).filter(|_| given_up.is_none()) {
-      match foreign::refuse(&app, &seismic, &home, port) {
+    if let Some((port, pid)) = refused.filter(|_| given_up.is_none()) {
+      match foreign::refuse(&app, &seismic, &home, port, pid) {
         foreign::Refusal::Exit => return,
         foreign::Refusal::Over => continue,
         foreign::Refusal::Silent => {
-          given_up = foreign::holder(&home);
+          given_up = Some((port, pid));
           asleep = given_up;
           continue;
         }
@@ -539,7 +575,7 @@ fn start(
     });
   }
   let started = Instant::now();
-  while !answers(port) {
+  while !answers_at(port, Some(i64::from(child.id()))) {
     if let Ok(Some(status)) = child.try_wait() {
       if running(home).is_some() {
         return Started::Retry;

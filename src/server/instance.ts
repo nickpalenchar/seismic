@@ -83,13 +83,25 @@ const answers = async (url: string, home: string) => {
   }
 };
 
+/** The Mac desktop verifies the peer itself before using the owner key. Its child only checks
+ * whether a server already answers, and can recognize Seismic's sign-in requirement without a key. */
+export async function answersWithoutKey(url: string) {
+  try {
+    const res = await fetch(new URL('/api/projects', url), { redirect: 'error', signal: AbortSignal.timeout(1000) });
+    if (res.ok) return res.headers.get('x-seismic') === 'projects';
+    return res.status === 401 && (await res.json() as { code?: string }).code === 'notOwner';
+  } catch {
+    return false;
+  }
+}
+
 /**
  * The Seismic that runs on `home`, if one does: its process is alive and its URL answers. A process
  * that is alive but does not answer may be restarting, so it is given `graceMs` to come back
  * (`restartGraceMs` when its entry says so); one that stays silent is another program that got
  * the pid, and the entry is stale.
  */
-export async function running(home: string, self = process.pid, graceMs = 5000, restartGraceMs = RESTART_GRACE_MS): Promise<Instance | null> {
+export async function running(home: string, self = process.pid, graceMs = 5000, restartGraceMs = RESTART_GRACE_MS, probe = answers): Promise<Instance | null> {
   const first = recorded(home);
   if (!first || first.pid === self || !alive(first.pid)) return null;
   const start = Date.now();
@@ -97,7 +109,7 @@ export async function running(home: string, self = process.pid, graceMs = 5000, 
     
     const i = recorded(home);
     if (!i || i.pid !== first.pid || !alive(i.pid)) return null;
-    if (await answers(i.url, home)) return i;
+    if (await probe(i.url, home)) return i;
     if (Date.now() - start > (i.restarting ? restartGraceMs : graceMs)) return null;
     await new Promise((r) => setTimeout(r, 250));
   }

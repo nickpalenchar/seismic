@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { serverDir } from './helpers/paths';
-import { claim, INSTANCE_FILE, recorded, release, restarting, running, takenOver } from '../instance';
+import { answersWithoutKey, claim, INSTANCE_FILE, recorded, release, restarting, running, takenOver } from '../instance';
 import { ownerHeaders } from '../owner';
 import { gitRepo, until } from './helpers/testing';
 
@@ -14,6 +14,23 @@ beforeEach(() => {
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 const entry = (pid: number, port: number) => ({ pid, port, url: `http://127.0.0.1:${port}`, version: '0.1.0' });
+
+test('the Mac replacement startup probe carries no owner credential and requires a Seismic response', async () => {
+  let response = () => new Response('unrelated listener');
+  const requests: Request[] = [];
+  const server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch(req) { requests.push(req); return response(); } });
+  try {
+    expect(await answersWithoutKey(server.url.href)).toBe(false);
+    response = () => Response.json({ code: 'notOwner' }, { status: 401 });
+    expect(await answersWithoutKey(server.url.href)).toBe(true);
+    response = () => Response.json([], { headers: { 'x-seismic': 'projects' } });
+    expect(await answersWithoutKey(server.url.href)).toBe(true);
+    expect(requests).toHaveLength(3);
+    expect(requests.every((req) => !req.headers.has('x-seismic-key') && !req.headers.has('cookie'))).toBe(true);
+  } finally {
+    server.stop(true);
+  }
+});
 
 test('an entry is given up only by the process that wrote it', () => {
   claim(dir, entry(4242, 4417));

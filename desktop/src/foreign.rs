@@ -22,6 +22,9 @@ use std::{
 use serde_json::Value;
 use tauri::{AppHandle, Manager, Url, Webview};
 
+#[cfg(target_os = "macos")]
+use std::net::TcpStream;
+
 use crate::{hosts, window, Seismic};
 
 /// What the owner chose on the screen, until the shell takes it; `CLOSED` while no refusal runs, so
@@ -98,12 +101,12 @@ fn refused_at(home: &Path, mac: bool) -> Option<bool> {
   }
 }
 
-/// The port of a Seismic the window may not show that holds `home`: its entry is there and names a
+/// The Seismic the window may not show that holds `home`: its entry is there and names a
 /// process that still runs, whether or not it answers this moment (it may be busy, or restarting).
-pub(crate) fn refused_port(home: &Path) -> Option<u16> {
+pub(crate) fn refused_server(home: &Path) -> Option<(u16, Option<i64>)> {
   let (port, pid) = holder(home)?;
   let runs = pid.is_none_or(alive);
-  (runs && refused_in(home) != Some(false)).then_some(port)
+  (runs && refused_in(home) != Some(false)).then_some((port, pid))
 }
 
 /// The port and process the home's entry names.
@@ -121,42 +124,83 @@ pub(crate) fn still_watched(given_up: (u16, Option<i64>)) -> bool {
   if !pid.is_none_or(alive) {
     return false;
   }
-  !(serves(port, pid) && crate::answers(port) && crate::ask_stop(port, true))
+  !crate::ask_stop_at(port, pid, true)
 }
 
 /// Whether what listens on `port` is the Seismic process `pid` an entry names (the server itself, or
-/// the supervisor whose child it is): only then may it get the owner's key. A supervisor can outlive
-/// its server, and another program can take the port it gave up.
-fn serves(port: u16, pid: Option<i64>) -> bool {
-  let Some(pid) = pid else { return false };
-  let listeners = listening(port);
-  !listeners.is_empty() && listeners.iter().all(|&l| l == pid || parent(l) == Some(pid))
+/// the supervisor whose child it is). Only listeners that could receive a connection to IPv4
+/// loopback count. The exact binding takes precedence over a wildcard binding.
+#[cfg(target_os = "macos")]
+pub(crate) fn serves(port: u16, pid: i64) -> bool {
+  let sockets = tcp_sockets(port, "LISTEN");
+  owned_by(loopback_listeners(&sockets, port), pid)
 }
 
-/// The processes listening on TCP `port` on this machine.
-fn listening(port: u16) -> Vec<i64> {
-  let out = std::process::Command::new("lsof").args(["-nP", &format!("-iTCP:{port}"), "-sTCP:LISTEN", "-t"]).output();
-  out.map(|o| String::from_utf8_lossy(&o.stdout).split_whitespace().filter_map(|p| p.parse().ok()).collect()).unwrap_or_default()
+/// Check the accepted socket, in the server-to-client direction, before writing to this stream.
+/// A listener snapshot alone cannot authorize a request: the port can change hands before connect.
+#[cfg(target_os = "macos")]
+pub(crate) fn accepted_by(stream: &TcpStream, port: u16, pid: i64) -> Option<bool> {
+  let client = stream.local_addr().ok()?;
+  let peer = format!("127.0.0.1:{port}->{client}");
+  let owners = socket_owners(&tcp_sockets(port, "ESTABLISHED"), &peer);
+  (!owners.is_empty()).then(|| owned_by(owners, pid))
+}
+
+#[cfg(target_os = "macos")]
+fn tcp_sockets(port: u16, state: &str) -> String {
+  std::process::Command::new("/usr/sbin/lsof")
+    .args(["-nP", "-a", &format!("-iTCP:{port}"), &format!("-sTCP:{state}"), "-Fpn"])
+    .output()
+    .ok()
+    .filter(|out| out.status.success())
+    .and_then(|out| String::from_utf8(out.stdout).ok())
+    .unwrap_or_default()
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn socket_owners(sockets: &str, address: &str) -> Vec<i64> {
+  let mut pid: Option<i64> = None;
+  let mut owners = Vec::new();
+  for line in sockets.lines() {
+    if let Some(process) = line.strip_prefix('p') {
+      pid = process.parse().ok();
+    } else if line.strip_prefix('n') == Some(address) {
+      owners.extend(pid);
+    }
+  }
+  owners
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn loopback_listeners(sockets: &str, port: u16) -> Vec<i64> {
+  let exact = socket_owners(sockets, &format!("127.0.0.1:{port}"));
+  if exact.is_empty() { socket_owners(sockets, &format!("*:{port}")) } else { exact }
+}
+
+#[cfg(target_os = "macos")]
+fn owned_by(owners: Vec<i64>, pid: i64) -> bool {
+  !owners.is_empty() && owners.into_iter().all(|owner| owner == pid || parent(owner) == Some(pid))
 }
 
 /// The parent of process `pid`.
+#[cfg(target_os = "macos")]
 fn parent(pid: i64) -> Option<i64> {
-  let out = std::process::Command::new("ps").args(["-o", "ppid=", "-p", &pid.to_string()]).output().ok()?;
+  let out = std::process::Command::new("/bin/ps").args(["-o", "ppid=", "-p", &pid.to_string()]).output().ok()?;
   String::from_utf8_lossy(&out.stdout).trim().parse().ok()
 }
 
 /// The process of the entry while it names `port`.
-fn pid_at(home: &Path, port: u16) -> Option<i64> {
+pub(crate) fn pid_at(home: &Path, port: u16) -> Option<i64> {
   holder(home).filter(|(p, _)| *p == port).and_then(|(_, pid)| pid)
 }
 
 /// Whether the refused server at `port` still holds the home: its entry names it and its process
 /// runs, or the entry is being written this moment.
-fn holds(home: &Path, port: u16) -> bool {
+fn holds(home: &Path, port: u16, pid: Option<i64>) -> bool {
   match read_file(&home.join("server.json")) {
     Read::Missing => false,
     Read::Unreadable => true,
-    Read::Json(_) => refused_port(home) == Some(port),
+    Read::Json(_) => refused_server(home) == Some((port, pid)),
   }
 }
 
@@ -184,14 +228,9 @@ pub(crate) fn screen_url(port: u16) -> Url {
 
 /// Where the projects of the server at `port` come from: `Some(file)` for a projects file, `None`
 /// for repositories on its command line; `Err` where it does not tell.
-fn projects_of(port: u16) -> Result<Option<PathBuf>, ()> {
-  let req = ureq::get(&format!("http://127.0.0.1:{port}/api/v1/configuration")).timeout(Duration::from_secs(3));
-  let req = match crate::key() {
-    Some(key) => req.set(crate::KEY_HEADER, &key),
-    None => req,
-  };
-  let text = req.call().map_err(|_| ())?.into_string().map_err(|_| ())?;
-  projects_in(&serde_json::from_str(&text).map_err(|_| ())?)
+fn projects_of(port: u16, pid: Option<i64>) -> Result<Option<PathBuf>, ()> {
+  let answer = crate::local_json(port, pid, "GET", "/api/v1/configuration", "", "").ok_or(())?;
+  projects_in(&answer)
 }
 
 /// `projects_of` from the answer of `GET /api/v1/configuration`.
@@ -226,10 +265,7 @@ pub fn foreign_server(app: AppHandle, webview: Webview, choice: String) -> Resul
     let port = webview.url().ok().and_then(|u| u.query_pairs().find(|(k, _)| k == "foreign").and_then(|(_, v)| v.parse::<u16>().ok()));
     let port = port.ok_or("page")?;
     // off the main thread: it asks the server first; signed in only where it is that Seismic
-    thread::spawn(move || {
-      let link = if serves(port, pid_at(&crate::home(), port)) { crate::login_link(port, "/", true) } else { format!("http://127.0.0.1:{port}/") };
-      crate::open_in_browser(&link);
-    });
+    thread::spawn(move || crate::open_in_browser(&crate::login_link(port, "/", true)));
     return Ok(());
   }
   let choice = match choice.as_str() {
@@ -250,11 +286,10 @@ pub fn foreign_server(app: AppHandle, webview: Webview, choice: String) -> Resul
 
 /// Shows why the window does not show the server at `port`, and waits for the owner or for that
 /// server to go.
-pub(crate) fn refuse(app: &AppHandle, seismic: &Seismic, home: &Path, port: u16) -> Refusal {
+pub(crate) fn refuse(app: &AppHandle, seismic: &Seismic, home: &Path, port: u16, pid: Option<i64>) -> Refusal {
   // a projects file carried over from an earlier refusal belongs to that one
   *seismic.config.lock().unwrap() = None;
-  let pid = pid_at(home, port);
-  let projects = if serves(port, pid) { projects_of(port) } else { Err(()) };
+  let projects = projects_of(port, pid);
   let shell = hosts::shell(app);
   shell.refuse_local(Some(port));
   seismic.foreign.0.store(NONE, Ordering::SeqCst);
@@ -270,7 +305,7 @@ pub(crate) fn refuse(app: &AppHandle, seismic: &Seismic, home: &Path, port: u16)
   // a shutdown chosen in the last moment, while the server fell silent: taken as one chosen before,
   // the app waiting for that server to end; one gone already needs none
   if last == SHUT_DOWN && matches!(outcome, Refusal::Silent) && shut_down(seismic, home, port, pid, &projects) {
-    while holds(home, port) {
+    while holds(home, port, pid) {
       if seismic.stopping.load(Ordering::SeqCst) {
         return Refusal::Exit;
       }
@@ -290,11 +325,8 @@ pub(crate) fn refuse(app: &AppHandle, seismic: &Seismic, home: &Path, port: u16)
 /// a file of its own rather than the home's: asked again now, as the server may not have answered
 /// when the screen came up.
 fn shut_down(seismic: &Seismic, home: &Path, port: u16, pid: Option<i64>, earlier: &Result<Option<PathBuf>, ()>) -> bool {
-  if !serves(port, pid) {
-    return false;
-  }
-  let projects = projects_of(port).or_else(|()| earlier.clone());
-  if !crate::ask_stop(port, true) {
+  let projects = projects_of(port, pid).or_else(|()| earlier.clone());
+  if !crate::ask_stop_at(port, pid, true) {
     return false;
   }
   if let Ok(Some(file)) = projects {
@@ -335,12 +367,12 @@ fn wait(app: &AppHandle, seismic: &Seismic, home: &Path, port: u16, pid: Option<
         let _ = w.eval("window.seismicForeign?.('failed')");
       }
     }
-    if serves(port, pid) && crate::answers(port) {
+    if crate::answers_at(port, pid) {
       answered = Instant::now();
     }
     // gone: its entry is (it gave it up, or its process ended), or it may be shown now; a moment
     // without an answer is not enough
-    if !holds(home, port) {
+    if !holds(home, port, pid) {
       return Refusal::Over;
     }
     if !shutting_down && answered.elapsed() > patience(home) {
@@ -356,18 +388,41 @@ mod tests {
   use serde_json::json;
 
   #[test]
-  fn the_owner_key_goes_only_to_the_process_the_entry_names() {
+  fn the_loopback_binding_takes_precedence_over_other_listeners() {
+    let other = "p7\nf4\nn[::1]:4417\np8\nf5\nn192.168.1.1:4417\n";
+    assert!(loopback_listeners(other, 4417).is_empty());
+    let wildcard = format!("{other}p9\nf6\nn*:4417\np10\nf7\nn*:4417\n");
+    assert_eq!(loopback_listeners(&wildcard, 4417), [9, 10]);
+    let exact = format!("{wildcard}p11\nf8\nn127.0.0.1:4417\n");
+    assert_eq!(loopback_listeners(&exact, 4417), [11]);
+    let established = format!("{exact}p12\nf9\nn127.0.0.1:51000->127.0.0.1:4417\np13\nf10\nn127.0.0.1:4417->127.0.0.1:51000\n");
+    assert_eq!(socket_owners(&established, "127.0.0.1:4417->127.0.0.1:51000"), [13]);
+  }
+
+  #[cfg(target_os = "macos")]
+  #[test]
+  fn only_the_named_process_or_its_child_owns_the_connection() {
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     let me = i64::from(std::process::id());
-    assert!(serves(port, Some(me)));
+    assert!(serves(port, me));
     // the supervisor of the process that listens counts as the server
-    assert!(serves(port, parent(me)));
-    assert!(!serves(port, Some(me + 100_000)));
-    assert!(!serves(port, None));
+    let supervisor = parent(me).unwrap();
+    assert!(serves(port, supervisor));
+    assert!(!serves(port, me + 100_000));
+    let stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    assert_eq!(accepted_by(&stream, port, me), None);
+    let (accepted, _) = listener.accept().unwrap();
+    assert_eq!(accepted_by(&stream, port, me), Some(true));
+    assert_eq!(accepted_by(&stream, port, supervisor), Some(true));
+    assert_eq!(accepted_by(&stream, port, me + 100_000), Some(false));
+    let awaiting_accept = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    assert_eq!(accepted_by(&awaiting_accept, port, me), None);
     drop(listener);
-    // nobody listens: nothing to send the key to
-    assert!(!serves(port, Some(me)));
+    assert!(!serves(port, me));
+    assert_eq!(accepted_by(&stream, port, me), Some(true));
+    drop(accepted);
+    assert_eq!(accepted_by(&stream, port, me), None);
   }
 
   #[test]
@@ -390,12 +445,13 @@ mod tests {
 
   #[test]
   fn shutting_down_counts_only_when_the_server_says_it_stops() {
+    let stopping = |answer: &str| crate::json_answer(answer).is_some_and(|v| v["stopping"] == true);
     let answer = |status: &str, body: &str| format!("HTTP/1.1 {status}\r\ncontent-type: application/json\r\n\r\n{body}");
-    assert!(crate::stop_accepted(&answer("200 OK", r#"{"stopping":true}"#)));
-    assert!(!crate::stop_accepted(&answer("200 OK", r#"{"stopping":false}"#)));
-    assert!(!crate::stop_accepted(&answer("401 Unauthorized", r#"{"code":"notOwner"}"#)));
-    assert!(!crate::stop_accepted(&answer("500 Internal Server Error", r#"{"stopping":true}"#)));
-    assert!(!crate::stop_accepted(""));
+    assert!(stopping(&answer("200 OK", r#"{"stopping":true}"#)));
+    assert!(!stopping(&answer("200 OK", r#"{"stopping":false}"#)));
+    assert!(!stopping(&answer("401 Unauthorized", r#"{"code":"notOwner"}"#)));
+    assert!(!stopping(&answer("500 Internal Server Error", r#"{"stopping":true}"#)));
+    assert!(!stopping(""));
   }
 
   #[test]
@@ -416,12 +472,12 @@ mod tests {
   fn a_refused_server_holds_the_home_while_its_process_runs() {
     let home = std::env::temp_dir().join(format!("seismic-foreign-{}", uuid::Uuid::new_v4()));
     fs::create_dir_all(&home).unwrap();
-    assert_eq!(refused_port(&home), None);
+    assert_eq!(refused_server(&home), None);
     // this process stands in for one that runs but does not answer
     fs::write(home.join("server.json"), json!({ "port": 4417, "pid": std::process::id() }).to_string()).unwrap();
-    assert_eq!(refused_port(&home), cfg!(target_os = "macos").then_some(4417));
+    assert_eq!(refused_server(&home), cfg!(target_os = "macos").then_some((4417, Some(i64::from(std::process::id())))));
     fs::write(home.join("server.json"), json!({ "port": 4417, "pid": i32::MAX }).to_string()).unwrap();
-    assert_eq!(refused_port(&home), None);
+    assert_eq!(refused_server(&home), None);
     let _ = fs::remove_dir_all(&home);
   }
 
@@ -451,13 +507,13 @@ mod tests {
     // so is an entry met half written
     fs::write(home.join("server.json"), r#"{"port":44"#).unwrap();
     assert_eq!(refused_at(&home, true), None);
-    assert!(holds(&home, 4417));
+    assert!(holds(&home, 4417, Some(1)));
     fs::write(home.join("server.json"), r#"{"port":4417,"pid":1,"app":true}"#).unwrap();
     fs::remove_file(home.join("settings.json")).unwrap();
     assert_eq!(refused_at(&home, true), Some(false));
-    assert!(!holds(&home, 4417));
+    assert!(!holds(&home, 4417, Some(1)));
     fs::remove_file(home.join("server.json")).unwrap();
-    assert!(!holds(&home, 4417));
+    assert!(!holds(&home, 4417, Some(1)));
     let _ = fs::remove_dir_all(&home);
   }
 }

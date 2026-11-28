@@ -1043,7 +1043,7 @@ pub fn open(app: &AppHandle, id: &str, handed_over: bool, waiter: Option<OpenWai
               }
               match (asked, refused) {
                 // no server of its own: why the window does not show the one that runs
-                (None, Some(refused)) => (Own::Local(Some(refused)), crate::foreign::screen_url(refused), None),
+                (None, Some(refused)) => (Own::Local(None), crate::foreign::screen_url(refused), None),
                 _ => (Own::Local(asked), Url::parse(&link.ok_or("unreachable")?).map_err(|_| "address")?, None),
               }
             }

@@ -61,7 +61,7 @@ import { claudeExecutable, sdkRuntime } from './llms/harnesses/claude';
 import { HarnessCheck, harnessRuntime } from './llms/harnesses';
 import { catalogs } from './llms/harnesses/catalog';
 import { AGY_BRIDGE_FLAG, runAgyMcpBridge } from './llms/harnesses/agyMcp';
-import { claim, release, restarting, running, takenOver } from './instance';
+import { answersWithoutKey, claim, release, restarting, running, takenOver } from './instance';
 import { recordingRuntime, replayRuntime } from './replay';
 import { MachineSetup, welcome } from './machine';
 import { addToPath, extendPath } from './path';
@@ -145,10 +145,11 @@ if (!values.config) adoptOldConfig(home);
 const configFile = values.config ? resolve(expandHome(values.config)) : join(home, CONFIG_FILE);
 
 if (!seismicEnv('SUPERVISED')) {
-  const other = await running(home);
+  const macApp = process.platform === 'darwin' && seismicEnv('FROM_APP') === '1';
+  const other = await running(home, undefined, undefined, undefined, macApp ? answersWithoutKey : undefined);
   if (other) {
     
-    const link = await loginLink(other.url, home);
+    const link = macApp ? null : await loginLink(other.url, home);
     console.error(`Seismic already runs on ${home}, at ${other.url} (pid ${other.pid}); one home serves one Seismic${link ? `\nOpen it signed in: ${link}` : ''}`);
     process.exit(1);
   }
