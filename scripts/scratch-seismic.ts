@@ -1371,7 +1371,7 @@ async function stagedCard(port: number, key: string): Promise<Item> {
 /** The card's agent says or does `act`, through the server (`WorkerSupervisor.standIn`); returns what the agent would have read back. */
 async function standIn(port: number, key: string, act: { say: string } | { tool: string; args: Record<string, unknown> } | { end: true } | { step: unknown }): Promise<string> {
   const { base, headers, id } = cardOf(port, key);
-  const r = await fetch(`${base}/cards/${id}/stand-in`, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(act) }).catch(() =>
+  const r = await fetch(`${new URL(base).origin}/api/v1/cards/${id}/stand-in`, { method: 'POST', headers: { ...headers, 'content-type': 'application/json' }, body: JSON.stringify(act) }).catch(() =>
     fail(`no scratch Seismic answers on port ${port}`),
   );
   const body = (await r.json()) as { result?: string; error?: string };

@@ -91,21 +91,13 @@ if (command === 'list') {
 } else {
   const instance = recorded(home);
   if (!instance) throw new Error(`no Seismic runs on ${home}`);
-  const post = async (path: string, body?: unknown) => {
-    const res = await fetch(`${instance.url}/api/c/${project}${path}`, {
-      method: 'POST',
-      headers: { ...ownerHeaders(home), 'content-type': 'application/json' },
-      ...(body ? { body: JSON.stringify(body) } : {}),
-    });
-    if (!res.ok) throw new Error(`${path}: ${res.status} ${await res.text()}`);
-  };
   const byId = new Map(candidates().map((r) => [r.id, r]));
   for (const id of ids) {
     const r = byId.get(id);
     if (!r) throw new Error(`${id} is no card among the ${count} latest approved on ${project} whose demo kept its frames`);
     const now = standing(r.dir, false);
     if (now !== 'revoiced' && now !== 'as is') throw new Error(`${id}: its demo is not re-voiced in ${language} (${r.dir})`);
-    if (now === 'revoiced') await post(`/cards/${id}/demo-rebuilt`);
+    if (now === 'revoiced') await fetch(`${instance.url}/api/v1/cards/${id}/demo-rebuilt`, { method: 'POST', headers: ownerHeaders(home) }).then((res) => res.ok || Promise.reject(new Error(`demo-rebuilt: ${res.status}`)));
     
     const shared = await fetch(`${instance.url}/api/v1/cards/${id}/share`, { method: 'POST', headers: { ...ownerHeaders(home), 'content-type': 'application/json' }, body: '{}' }).then(
       async (res) => {

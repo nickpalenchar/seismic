@@ -63,6 +63,8 @@ import { App } from './cards/_cardId/app';
 import { Plan } from './cards/_cardId/plan';
 import { History } from './cards/_cardId/history';
 import { FeedbackRoute } from './cards/_cardId/feedback';
+import { StandIn } from './cards/_cardId/stand-in';
+import { DemoRebuilt } from './cards/_cardId/demo-rebuilt';
 import { Restore } from './cards/_cardId/restore';
 import { Resume } from './cards/_cardId/resume';
 import { Share } from './cards/_cardId/share';
@@ -103,7 +105,7 @@ interface V1Services {
 
 /** The routes, each given the services it names in its own constructor. */
 export function v1Routes({ cardService, projectService, hintsService, configurationService }: V1Services): HttpRoute[] {
-  const withCards = [Card, Undo, Name, Arrange, TakeWorkstation, KeepWorkstation, AsIdea, Release, Reorder, Unsay, Ask, Consult, PageTags, Unaccept, DismissDuplicate, ApproveMerge, Separate, Dismiss, Keep, Unbuild, StayHere, SplitOff, PlanDoc, Park, Unpark, Drop, Discard, Accept, Merge, Revise, Discuss, Build, Prototype, BuildPrototype, CodeReview, ReopenReviewItem, SkipCodeReview, StopCodeReview, EditHeld, Fold, HandOff, KeepMain, PushChanges, PushMain, Answer, Approve, Message, Pause, Resume, Snooze, StartAt, Wake, Archive, Dequeue, Restore, Share, Start, Stop, Unarchive, Dependencies, Dependency, Ungroup, Groups, Events, Skills, Diff, Versions, App, Plan, History, FeedbackRoute].map((Route) => new Route(cardService));
+  const withCards = [Card, Undo, Name, Arrange, TakeWorkstation, KeepWorkstation, AsIdea, Release, Reorder, Unsay, Ask, Consult, PageTags, Unaccept, DismissDuplicate, ApproveMerge, Separate, Dismiss, Keep, Unbuild, StayHere, SplitOff, PlanDoc, Park, Unpark, Drop, Discard, Accept, Merge, Revise, Discuss, Build, Prototype, BuildPrototype, CodeReview, ReopenReviewItem, SkipCodeReview, StopCodeReview, EditHeld, Fold, HandOff, KeepMain, PushChanges, PushMain, Answer, Approve, Message, Pause, Resume, Snooze, StartAt, Wake, Archive, Dequeue, Restore, Share, Start, Stop, Unarchive, Dependencies, Dependency, Ungroup, Groups, Events, Skills, Diff, Versions, App, Plan, History, FeedbackRoute, StandIn, DemoRebuilt].map((Route) => new Route(cardService));
   const withProjects = [Chats, Chat, Open, Read, Unwait, RecentChat, Canvases, CanvasById, CanvasCards, GroupById, GroupCards].map((Route) => new Route(projectService));
   const withHints = [HintsRoute, HintSeen].map((Route) => new Route(hintsService));
   const withConfiguration = [Configuration, Settings, Setting, Agents].map((Route) => new Route(configurationService));

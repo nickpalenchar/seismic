@@ -754,7 +754,6 @@ export function serve(
       
       
       '/api/c/:project/archive': { GET: on((c) => c.board.archived()), POST: on((c) => ({ ids: c.board.archiveDone() })) },
-      '/api/c/:project/cards/:id/stand-in': { POST: on(async (c, req) => ({ result: await c.standIn(req.params.id!, (await req.json()) as Parameters<typeof c.standIn>[1]) })) },
       '/api/c/:project/images': {
         POST: on(async (c, req) => ({ id: c.images.save(new Uint8Array(await req.arrayBuffer()), req.headers.get('content-type') ?? '') })),
       },
@@ -1062,7 +1061,6 @@ export function serve(
       },
       '/api/c/:project/reshare/stop': { POST: on((c) => c.sharing.stopResharing()) },
       
-      '/api/c/:project/cards/:id/demo-rebuilt': { POST: on((c, req) => c.sharing.rebuilt(req.params.id!)) },
       
       '/api/c/:project/talk/read': {
         POST: on(async (c, req) => {
