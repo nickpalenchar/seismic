@@ -1433,15 +1433,12 @@ const en = {
     },
     foreign: {
       title: 'Seismic is already running',
-      why: (port: string) => `A Seismic server that this app did not start is running on this computer (port ${port}), for example one started with “bun start” in a terminal. The app only shows a server it started itself: macOS counts a server and its agents as part of whatever started it, so the permissions you grant Seismic would not reach them.`,
-      what: 'Shut that server down and the app starts its own on the same projects. Agents in the middle of a turn pause first and carry on afterwards.',
-      whatArgs: 'Shut that server down and the app starts its own with the projects saved in Seismic’s settings, not the repositories that server was started with. Agents in the middle of a turn pause first and carry on afterwards.',
-      whatHome: 'Shut that server down and the app starts its own with the projects saved in Seismic’s settings. Agents in the middle of a turn pause first and carry on afterwards.',
+      why: (port: string) => `A Seismic server not started by this app is already running (port ${port}). To go on, that server has to be shut down.`,
+      view: 'You can see what is running at',
       shutDown: 'Shut down server and continue',
       exit: 'Stop and Exit',
       stopping: 'Shutting down the server … Agents in the middle of a turn pause first.',
       stopFailed: 'The server did not answer. Try again, or stop it where it was started.',
-      developer: 'Working on Seismic itself? Shut the server down, then in the app turn on Configuration → Advanced → Enable developer mode and Developer → Attach to running servers. Quit the app and start your server again: the app then attaches to it.',
     },
   },
   quick: {

@@ -151,15 +151,9 @@ fn alive(_: i64) -> bool {
   true
 }
 
-/// What the app's own server would run on after shutting the refused one down: `same` projects (the
-/// home's file, or the other file that server ran with, which the app's server then starts with),
-/// the `home`'s where that server had its repositories from its command line (`args`), or the
-/// `home`'s where it could not be asked.
-static PROJECTS: std::sync::Mutex<&'static str> = std::sync::Mutex::new("home");
-
 /// The screen for the server at `port`.
 pub(crate) fn screen_url(port: u16) -> Url {
-  window::bundled_url(&format!("/index.html?foreign={port}&projects={}", PROJECTS.lock().unwrap()))
+  window::bundled_url(&format!("/index.html?foreign={port}"))
 }
 
 /// Where the projects of the server at `port` come from: `Some(file)` for a projects file, `None`
@@ -194,11 +188,20 @@ fn shows_screen(w: &Webview) -> bool {
   w.url().is_ok_and(|url| window::bundled_page(&url, "/index.html") && url.query().is_some_and(|q| q.starts_with("foreign=")))
 }
 
-/// The owner's choice on the screen: `shutDown` or `exit`; refused once that refusal is over.
+/// The owner's choice on the screen: `shutDown` or `exit`, refused once that refusal is over; or
+/// `open`, that server in the system's browser, signed in (it serves the same home, so the app's key
+/// is its key too).
 #[tauri::command]
 pub fn foreign_server(app: AppHandle, webview: Webview, choice: String) -> Result<(), String> {
   if !shows_screen(&webview) {
     return Err("page".into());
+  }
+  if choice == "open" {
+    let port = webview.url().ok().and_then(|u| u.query_pairs().find(|(k, _)| k == "foreign").and_then(|(_, v)| v.parse::<u16>().ok()));
+    let port = port.ok_or("page")?;
+    // off the main thread: it asks the server first
+    thread::spawn(move || crate::open_in_browser(&crate::login_link(port, "/", true)));
+    return Ok(());
   }
   let choice = match choice.as_str() {
     "shutDown" => SHUT_DOWN,
@@ -220,11 +223,6 @@ pub fn foreign_server(app: AppHandle, webview: Webview, choice: String) -> Resul
 /// server to go.
 pub(crate) fn refuse(app: &AppHandle, seismic: &Seismic, home: &Path, port: u16) -> Refusal {
   let projects = projects_of(port);
-  *PROJECTS.lock().unwrap() = match &projects {
-    Ok(Some(_)) => "same",
-    Ok(None) => "args",
-    Err(()) => "home",
-  };
   let shell = hosts::shell(app);
   shell.refuse_local(Some(port));
   seismic.foreign.0.store(NONE, Ordering::SeqCst);

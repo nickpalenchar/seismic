@@ -22,7 +22,7 @@
       button:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
       .spinner { width: 14px; height: 14px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: spin .8s linear infinite; }
       @keyframes spin { to { transform: rotate(360deg); } }
-      #developer { font-size: 13px; }
+      #address { color: var(--link); cursor: pointer; text-underline-offset: 2px; }
       [data-tauri-drag-region] { position: fixed; inset: 0 0 auto; height: 50px; }
     </style>
   </head>
@@ -53,13 +53,12 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 2h13a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-5" /><path d="M10 10 2.5 2.5C2 2 2 2.5 2 5v3a2 2 0 0 0 2 2h6z" /><path d="M22 17v-1a2 2 0 0 0-2-2h-1" /><path d="M4 14a2 2 0 0 0-2 2v4a2 2 0 0 0 2 2h16.5l1-.5.5.5-8-8H4z" /><path d="M6 18h.01" /><path d="m2 2 20 20" /></svg>
       <h1 id="title"></h1>
       <p id="why"></p>
-      <p id="next"></p>
+      <p id="view"><span id="view-text"></span> <a id="address" href="#"></a>.</p>
       <div class="row">
         <button id="shut-down" class="primary" type="button"></button>
         <button id="exit" type="button"></button>
       </div>
       <p id="result" role="status"></p>
-      <p id="developer"></p>
     </main>
     <script>
       // ?updating: the shell installs an update (src/update.rs) and then starts the app again
@@ -77,10 +76,14 @@
         $('foreign').hidden = false;
         $('title').textContent = f.title;
         $('why').textContent = window.fillString(f.why, port);
-        // what the app's own server runs on (src/foreign.rs): that server's projects, or the saved ones
-        const projects = query.get('projects');
-        $('next').textContent = projects === 'same' ? f.what : projects === 'args' ? f.whatArgs : f.whatHome;
-        $('developer').textContent = f.developer;
+        $('view-text').textContent = f.view;
+        const address = $('address');
+        address.textContent = `http://127.0.0.1:${port}`;
+        // in the system's browser, signed in (src/foreign.rs): the window itself stays on this screen
+        address.onclick = (e) => {
+          e.preventDefault();
+          invoke('foreign_server', { choice: 'open' }).catch(() => {});
+        };
         const shutDown = $('shut-down');
         const exit = $('exit');
         const idle = () => {

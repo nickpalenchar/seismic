@@ -278,8 +278,9 @@ cycling through terminals.
   then those of what started it; turned off while the app shows one, the app leaves it for the
   screen at once. Both show only on this machine's page in the Mac app (not by the selected host's
   platform: they decide what this Mac's app shows, and a remote host's page would change that
-  host's home); the screen itself, keeping Configuration out of reach, says to shut the server
-  down first, turn them on, and start the server again. Both live in the home's `settings.json` (`developerMode`, `attachRunningServers`),
+  host's home). The screen says no more than that a server the app did not start runs and has to
+  shut down, with its address to open in the browser, signed in; how developers reach the option
+  is in `CONTRIBUTING.md`, not on the screen (the owner's call, 2026-11-28). Both live in the home's `settings.json` (`developerMode`, `attachRunningServers`),
   because the shell has to decide before any server answers; developer mode off clears the other.
   Windows and Linux have no such permissions: there the app shows any server on the home, and
   Settings has neither control. A stop the server refuses (`POST /api/stop` not answering
@@ -292,8 +293,8 @@ cycling through terminals.
   before that claim it is refused again once it answers; a settings or
   entry file met half written (the server writes them in place) changes no decision. After a shutdown the app's server starts with that
   server's projects file (`--config`, from its `GET /api/v1/configuration`) where it was not the
-  home's; one with repositories from its command line has none, and the screen says the saved
-  projects come instead. Leaving a server page for the screen goes through the attachment
+  home's; one with repositories from its command line has none, and the saved projects come
+  instead. Leaving a server page for the screen goes through the attachment
   decision, as a host switch does.
   Servers an app started, a crashed app's included (the takeover), are shown as before. Rejected:
   refusing with a dialog only, which left `bun start` developers no way to use the app on their

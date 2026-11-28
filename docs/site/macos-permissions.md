@@ -50,28 +50,23 @@ That only holds for a server the app started itself. A server started some other
 example with `bun start` in a terminal, belongs to whatever started it, and so do its agents:
 the permissions you grant Seismic would not reach them. So when the app opens on a Mac and finds
 such a server running on this computer, it does not show it. It shows **Seismic is already
-running** instead (while another host is open, choosing **This Machine** shows it), with two
+running** instead (while another host is open, choosing **This Machine** shows it), with that
+server's address, which opens it in your browser, signed in, to see what it is running, and two
 choices:
 
 - **Shut down server and continue** stops that server (agents in the middle of a turn pause
   first) and the app starts its own, on the same projects where that server read them from a
   file (`--config`, or the home's own). A server started with repositories on its command line
-  had no file: the app then starts with the projects saved in Seismic's settings, and the screen
-  says so.
+  had no file: the app then starts with the projects saved in Seismic's settings.
 - **Stop and Exit** quits the app and leaves that server running.
 
 If a server the screen shows stops answering for good while its process still runs, the app
 starts its own after a while; should that server answer again later, the app asks it to stop, as
 **Shut down server and continue** would, since one home serves one Seismic.
 
-If you work on Seismic itself and want the app on a server you started with `bun start`:
-
-1. On the screen, choose **Shut down server and continue**. The settings are in the app's own
-   Seismic, which the screen keeps you from.
-2. Turn on **Configuration → Advanced → Enable developer mode**, then **Configuration → Developer →
-   Attach to running servers**. Both are only in the Mac app, on this computer's Seismic.
-3. Quit the app, start your server with `bun start`, and open the app again: it shows that server.
-
+People who work on Seismic itself can let the app show a server started with `bun start`: its
+**Configuration → Advanced → Enable developer mode** and **Developer → Attach to running
+servers** ([CONTRIBUTING.md](https://github.com/nickpalenchar/seismic/blob/main/CONTRIBUTING.md)).
 The app then shows that server as it is. What the server and its agents do (Screen Recording,
 Accessibility, App Management, Automation, Files & Folders) is asked in the name of the terminal
 app you started it from ([below](#seismic-in-a-browser)), whatever **OS Permissions** shows for

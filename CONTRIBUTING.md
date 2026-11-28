@@ -56,6 +56,20 @@ second. Demo videos and voice recordings never go into git.
   (`.obeya/adapter/` in the repository).
 - [`CLAUDE.md`](CLAUDE.md) holds the conventions for coding agents; they hold for people too.
 
+## The Mac app beside `bun start`
+
+On a Mac, the desktop app does not show a Seismic server it did not start (one from `bun start`,
+say): it shows **Seismic is already running** instead, since macOS would give that server and its
+agents the terminal's permissions rather than the app's. To use the app on your own dev server:
+
+1. Open the app and choose **Shut down server and continue** if that screen shows, so the app runs
+   its own server.
+2. Turn on **Configuration → Advanced → Enable developer mode**, then **Configuration → Developer →
+   Attach to running servers**. Both are only in the Mac app, on this computer's Seismic.
+3. Quit the app, start your server with `bun start`, and open the app again: it shows that server.
+
+Turning either off takes effect at once: the app leaves your server and shows the screen again.
+
 ## From outside
 
 Issues and pull requests against `main` are welcome. A pull request that changes behaviour
