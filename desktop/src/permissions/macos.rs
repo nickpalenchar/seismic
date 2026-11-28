@@ -89,25 +89,41 @@ fn accessibility() -> &'static str {
 }
 
 /// An address beside `address` in its subnet that is none of this Mac's own (`own`, every
-/// interface's), where the subnet has room for one: on a /31 (RFC 3021) the other address is the
-/// peer, a /32 or a noncontiguous mask has none. Any range counts,
-/// shared (100.64/10) and public ones too: macOS takes the subnet of a broadcast link as the local
-/// network whatever its addresses.
+/// interface's), where the subnet has room for one: with a single host bit (a /31, RFC 3021) the
+/// other address is the peer, with none (a /32) there is no neighbour. The host bits need not be
+/// the low ones in a row: macOS takes a noncontiguous mask as given, so the neighbours are what
+/// those bits span. Any range counts, shared (100.64/10) and public ones too: macOS takes the
+/// subnet of a broadcast link as the local network whatever its addresses.
 fn neighbour(address: Ipv4Addr, mask: Ipv4Addr, own: &[Ipv4Addr]) -> Option<Ipv4Addr> {
   let host = !mask.to_bits();
-  // the host bits of a real prefix are the low ones in a row: a noncontiguous mask has none of
-  // the subnet arithmetic below, and a /32 has no host beside this one
-  if address.is_unspecified() || address.is_loopback() || address.is_multicast() || host & host.wrapping_add(1) != 0 || host == 0 {
+  if address.is_unspecified() || address.is_loopback() || address.is_multicast() || host == 0 {
     return None;
   }
-  if host == 1 {
-    // a point-to-point /31 has no network or broadcast address: both are hosts
-    return Some(Ipv4Addr::from_bits(address.to_bits() ^ 1)).filter(|peer| !own.contains(peer));
+  if host.count_ones() == 1 {
+    // a point-to-point link has no network or broadcast address: both are hosts
+    return Some(Ipv4Addr::from_bits(address.to_bits() ^ host)).filter(|peer| !own.contains(peer));
   }
   let network = address.to_bits() & mask.to_bits();
-  let broadcast = network | !mask.to_bits();
-  // each own address skips one: one more try than there are finds one where the subnet has room
-  (network + 1..broadcast).take(own.len() + 1).map(Ipv4Addr::from_bits).find(|a| *a != address && !own.contains(a))
+  // host numbers 1 up to the last but one: neither the network address nor the broadcast;
+  // each own address skips one, so one more try than there are finds one where the subnet has room
+  let hosts = (1u64 << host.count_ones()) - 1;
+  (1..hosts).take(own.len() + 1).map(|n| Ipv4Addr::from_bits(network | spread(n as u32, host))).find(|a| *a != address && !own.contains(a))
+}
+
+/// `n` with its bits laid, lowest first, into the set bits of `host`: the `n`th address of a
+/// subnet whose host bits are `host`, contiguous or not.
+fn spread(mut n: u32, host: u32) -> u32 {
+  let mut out = 0;
+  let mut bits = host;
+  while bits != 0 && n != 0 {
+    let lowest = bits & bits.wrapping_neg();
+    if n & 1 != 0 {
+      out |= lowest;
+    }
+    n >>= 1;
+    bits &= bits - 1;
+  }
+  out
 }
 
 /// An address of an interface, as `getifaddrs` lists it.
@@ -254,6 +270,11 @@ fn socket_on(to: &SocketAddr, link: u32) -> std::io::Result<UdpSocket> {
   if set != 0 {
     return Err(std::io::Error::last_os_error());
   }
+  // macOS counts the ends of a /31 on a broadcast link as its subnet's broadcast and network
+  // address, and refuses a datagram to either without SO_BROADCAST (EACCES), granted or not
+  if to.is_ipv4() {
+    socket.set_broadcast(true)?;
+  }
   Ok(socket)
 }
 
@@ -359,9 +380,16 @@ mod tests {
     // unless this Mac holds the peer's address too
     let both = [Ipv4Addr::new(10, 0, 0, 0), Ipv4Addr::new(10, 0, 0, 1)];
     assert_eq!(neighbour(both[0], Ipv4Addr::new(255, 255, 255, 254), &both), None);
-    // a noncontiguous mask is no subnet to pick from, with one host bit or more
-    assert_eq!(at([192, 168, 1, 22], [255, 255, 254, 255]), None);
-    assert_eq!(at([192, 168, 1, 22], [255, 255, 0, 255]), None);
+    // a noncontiguous mask spans the addresses its host bits make, never one outside it
+    assert_eq!(at([192, 168, 0, 22], [255, 255, 254, 255]), Some(Ipv4Addr::new(192, 168, 1, 22)));
+    assert_eq!(at([192, 168, 0, 22], [255, 255, 0, 255]), Some(Ipv4Addr::new(192, 168, 1, 22)));
+    assert_eq!(at([192, 168, 0, 22], [255, 255, 254, 252]), Some(Ipv4Addr::new(192, 168, 0, 21)));
+    assert_eq!(at([192, 168, 0, 21], [255, 255, 254, 252]), Some(Ipv4Addr::new(192, 168, 0, 22)));
+    // past .0.21 to .0.23 the next host is .1.20, not .0.24 outside the subnet
+    let mine: Vec<Ipv4Addr> = [21, 22, 23].map(|h| Ipv4Addr::new(192, 168, 0, h)).into();
+    assert_eq!(neighbour(mine[0], Ipv4Addr::new(255, 255, 254, 252), &mine), Some(Ipv4Addr::new(192, 168, 1, 20)));
+    // its network address and broadcast (.0.20 and .1.23) are no neighbours
+    assert_eq!(spread(7, !u32::from(Ipv4Addr::new(255, 255, 254, 252))), u32::from(Ipv4Addr::new(0, 0, 1, 3)));
     // the loopback is no link, a /32 has no neighbour to try
     assert_eq!(at([127, 0, 0, 1], [255, 0, 0, 0]), None);
     assert_eq!(at([192, 168, 1, 23], [255, 255, 255, 255]), None);
@@ -402,6 +430,10 @@ mod tests {
     assert_eq!(verdict(&[probe(unknown_neighbour, 0)]), Err("probeFailed".into()));
     assert_eq!(bound_if(&SocketAddr::from(([192, 168, 1, 1], DISCARD))), (libc::IPPROTO_IP, libc::IP_BOUND_IF));
     assert_eq!(bound_if(&all_nodes), (libc::IPPROTO_IPV6, libc::IPV6_BOUND_IF));
+    // an IPv4 datagram may go to what macOS counts as a broadcast, the ends of a /31
+    // SAFETY: a NUL-terminated name, read during the call
+    let loopback = unsafe { libc::if_nametoindex(c"lo0".as_ptr()) };
+    assert!(socket_on(&unknown_neighbour, loopback).unwrap().broadcast().unwrap());
   }
 
   #[test]

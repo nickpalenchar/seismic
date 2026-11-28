@@ -247,7 +247,8 @@ cycling through terminals.
   tells (to a neighbour in the IPv4 subnet of each broadcast link, the peer on a /31, whatever its range and never an address of the Mac's own, which would not leave it, then the all-nodes group of each IPv6 link, so
   a VPN default route or an IPv6-only LAN does not hide it; each datagram is bound to the interface
   its target came from, IP_BOUND_IF or IPV6_BOUND_IF, since a VPN's more specific route would
-  otherwise carry it through the tunnel past Local Network privacy and read as granted), and it is what asks, so only the
+  otherwise carry it through the tunnel past Local Network privacy and read as granted; IPv4 ones
+  with SO_BROADCAST, since macOS counts both ends of a /31 as a broadcast and refuses them without it), and it is what asks, so only the
   owner's Grant or Check again sends one, never a timer: a refusal cannot be told from a prompt
   still open, and once the owner resets the permission (TN3179) any later datagram would prompt
   anew. So after Grant the row offers Check again for the answer, and keeps it once granted; the
