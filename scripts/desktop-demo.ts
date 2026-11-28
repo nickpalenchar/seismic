@@ -96,6 +96,19 @@ const entryPath = join(home, 'server.json');
 let sawServer = existsSync(entryPath);
 const observeServer = setInterval(() => { sawServer ||= existsSync(entryPath); }, 100);
 observeServer.unref();
+/** Whether the server's entry names a live process; an entry whose process has died (a crash after registering) is removed as stale. */
+function serverRegistered(): boolean {
+  let pid: number | undefined;
+  try { pid = (JSON.parse(readFileSync(entryPath, 'utf8')) as { pid?: number }).pid; }
+  catch (error) { return (error as NodeJS.ErrnoException).code !== 'ENOENT'; }
+  if (!pid) return true;
+  try { process.kill(pid, 0); return true; }
+  catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== 'ESRCH') return true;
+    rmSync(entryPath, { force: true });
+    return false;
+  }
+}
 let closing: Promise<void> | undefined;
 let shutdownError: unknown;
 async function stopServer(): Promise<boolean> {
@@ -142,8 +155,8 @@ async function close(signal: boolean) {
   let unresponsive = false;
   let drainTimedOut = false;
   while (true) {
-    const entry = existsSync(entryPath);
-    sawServer ||= entry;
+    sawServer ||= existsSync(entryPath);
+    const entry = serverRegistered();
     if (entry && !asked) {
       asked = await stopServer();
       if (asked) drainDeadline = Date.now() + 17 * 60_000;
@@ -157,7 +170,8 @@ async function close(signal: boolean) {
   else {
     await stopShell();
     if (!sawServer) await stopGroup();
-    else if (!await waitFor(() => !existsSync(entryPath), 10_000)) await stopGroup();
+    else if (!await waitFor(() => !serverRegistered(), 10_000)) await stopGroup();
+    else if (!await waitFor(() => !groupAlive(), 10_000)) await stopGroup();
   }
   if (drainTimedOut) throw new Error(`demo server did not finish its workers in time and was terminated; its home is ${home}`);
 }
@@ -177,7 +191,7 @@ try {
 } finally {
   clearInterval(observeServer);
   rmSync(portLock, { recursive: true, force: true });
-  if (!existsSync(entryPath)) rmSync(bundle, { recursive: true, force: true });
+  if (!serverRegistered()) rmSync(bundle, { recursive: true, force: true });
 }
 if (shutdownError) throw shutdownError;
 process.exit(code);
