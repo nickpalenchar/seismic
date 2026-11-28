@@ -604,7 +604,7 @@ const expectStatusCopy = (report: (typeof reports)[number]) => {
   expectEqual('recovery document title', report.documentTitle, title);
   expectEqual('recovery reason', report.why, reason(host.origin));
   expectEqual('recovery help text', report.help, strings.help);
-  expectEqual('recovery help URL', report.helpHref, 'https://seismic.im/docs/install/');
+  expectEqual('recovery help URL', report.helpHref, 'https://seismic.im/docs/start/install/');
 };
 const report = async (kind: string, after = 0, timeout = 60_000) => {
   const result = await until(`the ${kind} webview to report to ${new URL('result', harness.url)}`, timeout, () =>
