@@ -626,6 +626,12 @@ pub(crate) fn relaunch(app: &AppHandle, seismic: &Seismic, _placed: &[placed::Pl
 }
 
 fn main() {
+  // A check app started once its scratch run ended (a relaunch the system had still queued) leaves
+  // before the single-instance plugin runs: that would take the guard, and the next run's launch.
+  #[cfg(debug_assertions)]
+  if seismic_env("APP_CHECK").is_some() && seismic_env("APP_CHECK_LEASE").is_some_and(|lease| !Path::new(&lease).is_file()) {
+    std::process::exit(0);
+  }
   let seismic = Arc::new(Seismic::default());
   let for_setup = seismic.clone();
   let builder = tauri::Builder::default();
@@ -665,7 +671,7 @@ fn main() {
       if seismic_env("APP_CHECK").is_some() {
         if let Some(lease) = seismic_env("APP_CHECK_LEASE").map(PathBuf::from) {
           // A relaunched check app may have a different parent. It still belongs to the
-          // same scratch run and exits even if setup finishes after that run ended.
+          // same scratch run and exits even if the run ended after main() checked the lease.
           if !lease.is_file() {
             std::process::exit(0);
           }

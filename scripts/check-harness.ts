@@ -221,12 +221,23 @@ export function appLease(dir: string) {
   return { file, pidFile: `${file}.pid` };
 }
 
+/** When the process `pid` started, in ms to the second (what `ps` and Windows tell alike); null when it does not run. */
+function startOf(pid: number): number | null {
+  const listing = process.platform === 'win32'
+    ? Bun.spawnSync(['powershell', '-NoProfile', '-Command', `(Get-Process -Id ${pid} -ErrorAction SilentlyContinue).StartTime.ToUniversalTime().ToString('o')`])
+    : Bun.spawnSync(['ps', '-o', 'lstart=', '-p', String(pid)], { env: { ...process.env, LC_ALL: 'C' } });
+  const started = Date.parse(listing.stdout.toString().trim());
+  return Number.isNaN(started) ? null : Math.floor(started / 1000) * 1000;
+}
+
 /**
- * Ends the app instances of one check run: removes its lease, waits for every instance it started
- * (the spawned `child`, each pid its lease recorded, and on Linux, where a release build ignores the
- * lease, each process of `program` running in the run's own `home`) to exit, and signals only those
- * that do not within `ms`. It waits for a quiet spell besides, so a relaunch still queued when the
- * lease went has started and ended too. Throws when one is still running at the end.
+ * Ends the app instances of one check run: removes its lease, waits for every instance it started to
+ * exit, and signals only those that do not within `ms`. Its instances are the spawned `child` while it
+ * is not reaped, each process that wrote the lease's pid file after it had started, and on Linux,
+ * where a release build ignores the lease, each process of `program` running in the run's own `home`.
+ * Each is known by pid and start time from then on, so a later process given the same pid is never
+ * taken for it. It waits for a quiet spell besides, so a relaunch still queued when the lease went
+ * has started and left too. Throws when one is still running at the end.
  */
 export async function endCheckApps({ lease, program, home, child, ms }: {
   lease: ReturnType<typeof appLease>;
@@ -236,15 +247,25 @@ export async function endCheckApps({ lease, program, home, child, ms }: {
   ms: number;
 }) {
   rmSync(lease.file, { force: true });
-  const started = new Set<number>(child ? [child.pid] : []);
-  const living = () => {
+  const known = new Map<number, number>();
+  const recorded = () => {
     try {
       const pid = Number(readFileSync(lease.pidFile, 'utf8').trim());
-      if (Number.isSafeInteger(pid) && pid > 0) started.add(pid);
-    } catch {}
+      return Number.isSafeInteger(pid) && pid > 0 ? { pid, at: statSync(lease.pidFile).mtimeMs } : null;
+    } catch {
+      return null;
+    }
+  };
+  const living = () => {
+    const wrote = recorded();
     return programInstances(program).filter((pid) => {
-      if (runsInHome(pid, home)) started.add(pid);
-      return started.has(pid);
+      const started = startOf(pid);
+      if (started === null) return false;
+      if (known.has(pid)) return known.get(pid) === started;
+      const ours = (child?.pid === pid && child.exitCode === null && child.signalCode === null) ||
+        (wrote?.pid === pid && started <= wrote.at) || runsInHome(pid, home);
+      if (ours) known.set(pid, started);
+      return ours;
     });
   };
   const QUIET = 3_000;
