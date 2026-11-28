@@ -183,7 +183,8 @@ enum Sent {
   Out,
   /// macOS stopped it ("No route to host").
   Stopped,
-  /// That link is not there after all (down, no address, unreachable).
+  /// That link is not there after all (down, no address, unreachable). A neighbour that is down
+  /// (`EHOSTDOWN`) is not: the link is, so that counts as `Failed`.
   NoLink,
   /// Seismic could not try it (no socket, no buffers, any other error): says nothing of the network.
   Failed,
@@ -195,7 +196,7 @@ impl Sent {
       Ok(_) => Sent::Out,
       Err(e) => match e.raw_os_error() {
         Some(NO_ROUTE) => Sent::Stopped,
-        Some(libc::ENETDOWN | libc::ENETUNREACH | libc::EHOSTDOWN | libc::EADDRNOTAVAIL) => Sent::NoLink,
+        Some(libc::ENETDOWN | libc::ENETUNREACH | libc::EADDRNOTAVAIL) => Sent::NoLink,
         _ => Sent::Failed,
       },
     }
@@ -328,6 +329,7 @@ mod tests {
     assert_eq!(Sent::of(Ok(1)), Sent::Out);
     assert_eq!(os(65), Sent::Stopped);
     assert_eq!(os(libc::ENETDOWN), Sent::NoLink);
+    assert_eq!(os(libc::EHOSTDOWN), Sent::Failed);
     assert_eq!(os(libc::EMFILE), Sent::Failed);
     assert_eq!(os(libc::ENOBUFS), Sent::Failed);
     assert_eq!(verdict(&[Sent::NoLink, Sent::Out]), Ok("granted"));

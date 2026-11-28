@@ -192,11 +192,14 @@ export function OsPermissionList({ onMissing }: { onMissing?: (n: number) => voi
       <ul ref={focus.list} onFocus={focus.onFocus} className="m-0 p-0 list-none grid gap-px rounded-lg border border-border overflow-hidden">
         {rows.map(({ name, mark, action, also, label }) => (
           <li key={name} data-permission={name} data-mark={mark} tabIndex={-1} className="os-permission grid grid-cols-[16px_1fr_auto] items-center gap-x-2.5 py-2.5 px-3 bg-card outline-none focus-visible:ring-2 focus-visible:ring-ring">
-            <span className={cn('c-mark font-bold text-center self-start', MARKS[mark][1])} aria-label={p.marks[mark]}>
+            <span className={cn('c-mark font-bold text-center self-start', MARKS[mark][1])} aria-hidden>
               {MARKS[mark][0]}
             </span>
             <div className="grid gap-0.5 min-w-0">
-              <b className="text-sm">{p.names[name]}</b>
+              <b className="text-sm">
+                {p.names[name]}
+                <span className="os-permission-status sr-only">: {p.marks[mark]}</span>
+              </b>
               <span className="hint">{p.hints[name]}</span>
               {canGrant && name === 'screenRecording' && asked.includes(name) && mark !== 'granted' && <span className="hint">{p.reopen}</span>}
               {name === 'localNetwork' && mark === 'missing' && <span className="hint">{p.networkAnswer}</span>}
@@ -207,7 +210,7 @@ export function OsPermissionList({ onMissing }: { onMissing?: (n: number) => voi
               )}
             </div>
             <div className="flex items-center gap-2">
-              {action === null && <span className="os-permission-granted text-xs text-approved">{p.granted}</span>}
+              {action === null && <span className="os-permission-granted text-xs text-approved" aria-hidden>{p.granted}</span>}
               {label && <span className="os-permission-state text-xs text-muted-foreground">{label}</span>}
               {also && button(name, also, false)}
               {action && button(name, action, true)}
