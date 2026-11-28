@@ -20,7 +20,7 @@ import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node
 import { join, resolve } from 'node:path';
 import { messageOf } from '../src/core/text';
 import { ownerHeaders } from '../src/server/owner';
-import { bad, check, createScratch, exited, expect, expectEqual, failed, initScratchRepo, request, requireAppProgram, serverReady, startChecked, until } from './check-harness';
+import { appLease, bad, check, createScratch, endCheckApps, exited, expect, expectEqual, failed, initScratchRepo, refuseRunningProgram, request, requireAppProgram, serverReady, startChecked, until } from './check-harness';
 
 const args = process.argv.slice(2);
 const keep = args.includes('--keep');
@@ -31,6 +31,7 @@ if (!programArg) {
 }
 const program = resolve(programArg);
 requireAppProgram(program);
+refuseRunningProgram(program);
 const ROOT = resolve(import.meta.dir, '..');
 
 const { dir, prepare } = createScratch('restart-drafts', 'seismic-restart-drafts-check-', keep);
@@ -139,10 +140,9 @@ const writeDraft = (draft: string) => run(`(() => {
 
 const port = prepare(free);
 const local = `http://127.0.0.1:${port}`;
-const lease = join(dir, 'app-lease');
-const leasePidFile = `${lease}.pid`;
+const lease = prepare(() => appLease(dir));
+const leasePidFile = lease.pidFile;
 const rebuildTrigger = join(home, 'check-queue-rebuild');
-prepare(() => writeFileSync(lease, ''));
 
 
 const preload = join(dir, 'gate.js');
@@ -169,7 +169,8 @@ const env: Record<string, string> = {
   ...(Object.fromEntries(Object.entries(process.env).filter(([k]) => !/^(SEISMIC|OBEYA)_SUPERVISED$/.test(k))) as Record<string, string>),
   SEISMIC_HOME: home,
   SEISMIC_APP_CHECK: `${harness.url.href}check.js`,
-  SEISMIC_APP_CHECK_LEASE: lease,
+  SEISMIC_APP_CHECK_LEASE: lease.file,
+  SEISMIC_APP_CHECK_EARLY: '1',
   SEISMIC_PORT: String(prepare(free)),
   
   SEISMIC_CHECKOUT: ROOT,
@@ -323,10 +324,11 @@ try {
 } catch (error) {
   bad('restart-drafts check could not run', messageOf(error));
 } finally {
-  
-  rmSync(lease, { force: true });
-  if (app && (await exited(app, 5_000)) === null) app.kill();
-  
+  try {
+    await endCheckApps({ lease, program, home, child: app, ms: 20_000 });
+  } catch (error) {
+    bad('restart-drafts cleanup ended the app instances of this run', messageOf(error));
+  }
   if (terminal) {
     terminal.kill();
     await exited(terminal, 5_000);

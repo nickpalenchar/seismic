@@ -5,7 +5,7 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { messageOf } from '../src/core/text';
 import { ownerHeaders } from '../src/server/owner';
 import { t } from '../src/ui/strings';
-import { bad, check, createScratch, endProgramInstances, exited, expect, expectEqual, failed, initScratchRepo, programInstances, request, requireAppProgram, serverReady, sleep, startChecked, until, within } from './check-harness';
+import { appLease, bad, check, createScratch, endCheckApps, exited, expect, expectEqual, failed, initScratchRepo, refuseRunningProgram, request, requireAppProgram, serverReady, sleep, startChecked, until, within } from './check-harness';
 
 const args = process.argv.slice(2);
 const keep = args.includes('--keep');
@@ -16,11 +16,7 @@ if (!programArg) {
 }
 const program = resolve(programArg);
 requireAppProgram(program);
-const leftover = programInstances(program);
-if (leftover.length) {
-  console.error(`${program} is already running (pid ${leftover.join(', ')}), and its single-instance guard would take this run's start. Quit it before running the check.`);
-  process.exit(1);
-}
+refuseRunningProgram(program);
 const ROOT = resolve(import.meta.dir, '..');
 const debugFailures = args.includes('--debug-failures');
 const minimizedTakeover = args.includes('--minimized-takeover');
@@ -47,6 +43,7 @@ prepare(() => {
   }
   symlinkSync(dirname(process.execPath), launcherDir, 'junction');
 });
+const lease = prepare(() => appLease(dir));
 
 const free = () => {
   const s = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch: () => new Response() });
@@ -633,6 +630,7 @@ const env: Record<string, string> = {
   SEISMIC_HOME: home,
   SEISMIC_APP_CHECK: `${harness.url.href}check.js`,
   SEISMIC_APP_CHECK_BUNDLED: '1',
+  SEISMIC_APP_CHECK_LEASE: lease.file,
   
   SEISMIC_APP_CHECK_FAKE_MIC: '1',
   ...(legacyMic && forceLegacyMic ? { SEISMIC_APP_CHECK_LEGACY_MIC: '1' } : {}),
@@ -2009,11 +2007,10 @@ async function checkApp() {
       await sleep(16_000);
       expect(!reports.slice(before).some((r) => ['remote', 'status'].includes(String(r.kind))), 'the fragment move loaded the document again');
       expect(healthProbes === probed && (await desks()).problem === null, 'the fragment move started a workspace check');
+      const kept = await run('check_eval', { js: 'location.href' });
+      expect(String(kept.value).endsWith('#check-fragment'), `the page left the fragment before its reload: ${JSON.stringify(kept)}`);
       const reloading = reports.length;
-      const reloaded = await run('check_eval', {
-        js: "location.hash === '#check-fragment' && setTimeout(() => location.reload(), 500); location.href",
-      });
-      expect(String(reloaded.value).endsWith('#check-fragment'), `the page left the fragment before its reload: ${JSON.stringify(reloaded)}`);
+      send('check_eval', { js: 'location.reload()' });
       await report('status', reloading, 25_000);
       expect(rejectedHealthChecks > rejected && (await desks()).problem === 'notSeismic', 'the reload was not checked');
       return 'only the reload checked the workspace';
@@ -2241,10 +2238,13 @@ try {
     const stopError = await stopLocalServer('local', 30_000);
     if (stopError) console.error(`Desks cleanup stop request: ${stopError}`);
   } catch (error) {
-    console.error(`Desks cleanup: ${messageOf(error)}`);
+    bad('desks cleanup stopped the local server', messageOf(error));
   }
-  if (app && app.exitCode === null && (await exited(app, 5_000)) === null) app.kill();
-  await endProgramInstances(program, 10_000).catch(error => console.error(`Desks cleanup: ${messageOf(error)}`));
+  try {
+    await endCheckApps({ lease, program, home, child: app, ms: 20_000 });
+  } catch (error) {
+    bad('desks cleanup ended the app instances of this run', messageOf(error));
+  }
   proxy.server?.stop(true);
   terminal?.kill();
   remote?.kill();

@@ -24,8 +24,9 @@
 //   says so, once the workers paused (update.rs).
 // - SEISMIC_APP_CHECK=<url of a module>: each window's page imports it once it has loaded (window/)
 //   (scripts/check-app.ts checks the microphone and video in the webview that way).
-// - In debug builds, SEISMIC_APP_CHECK_LEASE=<file> starts the check at document initialization.
-//   The scratch check removes the lease to stop its shell, including any relaunched instance.
+// - In debug builds, SEISMIC_APP_CHECK_EARLY=1 starts the check at document initialization, and
+//   SEISMIC_APP_CHECK_LEASE=<file> ties the shell to a scratch check: the check removes the lease
+//   to stop its shell, including any relaunched instance.
 // - SEISMIC_CHECKOUT=<checkout>: started from a checkout (`bun run app`, scripts/app.ts), the shell
 //   starts `bun <checkout>/src/server/main.ts` (SEISMIC_BUN names the bun) instead of the sidecar,
 //   which then updates itself from its checkout as `bun start` does. Installed from a checkout

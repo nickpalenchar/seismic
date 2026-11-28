@@ -38,9 +38,11 @@ bun scripts/build-desks-check.ts
 bun scripts/check-app-desks.ts desktop/target/debug/bundle/macos/Seismic.app/Contents/MacOS/seismic
 ```
 
-The bundle's identifier is the checkout's own, so checks in two checkouts at once keep apart (the
-single-instance guard is keyed by it). The check refuses to start while the program already runs,
-and on its end stops every instance of it, also those a relaunch started. This shell-only bundle is for the check, which supplies `SEISMIC_CHECKOUT` and a Bun override when
+The bundle's identifier and Cargo target are the checkout's own, so checks in two checkouts at once
+keep apart (the single-instance guard is keyed by the identifier). The check refuses to start while
+the program already runs. It ties its app instances to the run with a lease file
+(`SEISMIC_APP_CHECK_LEASE`): on its end it removes the lease, which ends every instance it started,
+also one a relaunch starts late, and signals only those, never another launch of the same program. This shell-only bundle is for the check, which supplies `SEISMIC_CHECKOUT` and a Bun override when
 it launches the program. For a desktop demo, use `bun scripts/desktop-demo.ts` so the server and
 resources are staged and the app identity and home are isolated from the installed release.
 

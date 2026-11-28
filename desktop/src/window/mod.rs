@@ -332,7 +332,7 @@ pub fn build(app: &AppHandle, label: &str, own: Own, placed: Option<&Placed>, ha
   let saved: Arc<Mutex<HashMap<String, PathBuf>>> = Default::default();
   let check = seismic_env("APP_CHECK").and_then(|c| c.into_string().ok());
   // The restart check observes the canvas before the webview has finished its startup requests.
-  let early_check = cfg!(debug_assertions) && seismic_env("APP_CHECK_LEASE").is_some();
+  let early_check = cfg!(debug_assertions) && seismic_env("APP_CHECK_EARLY").is_some();
   let check_script = if early_check {
     check.as_ref().zip(own.origin()).map(|(check, origin)| format!(
       "if (window === window.top && location.origin === {origin:?}) import({check:?});"

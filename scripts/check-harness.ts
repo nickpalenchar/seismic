@@ -2,7 +2,7 @@
 
 
 import { type Subprocess } from 'bun';
-import { accessSync, constants, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync } from 'node:fs';
+import { accessSync, constants, mkdirSync, mkdtempSync, readdirSync, readFileSync, readlinkSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { messageOf } from '../src/core/text';
@@ -162,46 +162,112 @@ export function startChecked(what: string, command: string[], env: Record<string
 /** The process's exit code once it ended, null when it did not within `ms`. */
 export const exited = (p: Subprocess, ms: number) => Promise.race([p.exited, sleep(ms).then(() => null)]);
 
-/**
- * The pids of every running process of `program`: the one a check spawned, and those the app started
- * again by itself (a relaunch through `open -n` on macOS, a Tauri restart elsewhere), which are no
- * child of the check. A process lists the path it was started by, which may or may not run through a
- * symlink (`/var` on macOS), so both that path and the real one match.
- */
-export function programInstances(program: string): number[] {
-  const own = (pid: number) => pid > 0 && pid !== process.pid;
-  if (process.platform === 'win32') {
-    const quoted = program.replaceAll("'", "''");
-    const listing = Bun.spawnSync(['powershell', '-NoProfile', '-Command',
-      `Get-Process | Where-Object { $_.Path -eq '${quoted}' } | ForEach-Object { $_.Id }`]);
-    expect(listing.exitCode === 0, `Get-Process failed (exit ${listing.exitCode}): ${listing.stderr.toString().trim()}`);
-    return listing.stdout.toString().split(/\s+/).map(Number).filter(own);
+/** The executable each running process was started from, by pid; the whole path, with no arguments. */
+function executables(): Map<number, string> {
+  const found = new Map<number, string>();
+  if (process.platform === 'linux') {
+    for (const entry of readdirSync('/proc')) {
+      if (!/^\d+$/.test(entry)) continue;
+      try {
+        found.set(Number(entry), readlinkSync(`/proc/${entry}/exe`));
+      } catch {}
+    }
+    return found;
   }
-  const paths = [...new Set([program, realpathSync(program)])];
-  const listing = Bun.spawnSync(['ps', '-A', '-o', 'pid=', '-o', 'command=']);
-  expect(listing.exitCode === 0, `ps failed (exit ${listing.exitCode}): ${listing.stderr.toString().trim()}`);
-  return listing.stdout.toString().split('\n').flatMap((line) => {
-    const [, pid, command = ''] = line.trim().match(/^(\d+)\s+(.*)$/) ?? [];
-    return paths.some((path) => command === path || command.startsWith(`${path} `)) ? [Number(pid)].filter(own) : [];
-  });
+  const listing = process.platform === 'win32'
+    ? Bun.spawnSync(['powershell', '-NoProfile', '-Command', 'Get-Process | Where-Object Path | ForEach-Object { "$($_.Id) $($_.Path)" }'])
+    : Bun.spawnSync(['ps', '-A', '-o', 'pid=', '-o', 'comm=']);
+  expect(listing.exitCode === 0, `listing processes failed (exit ${listing.exitCode}): ${listing.stderr.toString().trim()}`);
+  for (const line of listing.stdout.toString().split(/\r?\n/)) {
+    const [, pid, path] = line.trim().match(/^(\d+)\s+(.+)$/) ?? [];
+    if (pid && path) found.set(Number(pid), path);
+  }
+  return found;
 }
 
-/** Ends every running process of `program`: SIGTERM, then SIGKILL for those still running after `ms`. */
-export async function endProgramInstances(program: string, ms: number) {
-  const signal = (pids: number[], how: NodeJS.Signals) => {
-    for (const pid of pids) {
+/** The pids of the running processes started from `program` itself (by its path or its real path), not this one. */
+export function programInstances(program: string): number[] {
+  const paths = new Set([program, realpathSync(program)]);
+  return [...executables()].flatMap(([pid, path]) => paths.has(path) && pid !== process.pid ? [pid] : []);
+}
+
+/** Exits when `program` runs already: its single-instance guard would hand this run's start to that instance. */
+export function refuseRunningProgram(program: string) {
+  const running = programInstances(program);
+  if (!running.length) return;
+  console.error(`${program} is already running (pid ${running.join(', ')}), and its single-instance guard would take this run's start. Quit it before running the check.`);
+  process.exit(1);
+}
+
+/** Whether the process `pid` runs with `SEISMIC_HOME` set to `home`; known on Linux only. */
+function runsInHome(pid: number, home: string) {
+  if (process.platform !== 'linux') return false;
+  try {
+    return readFileSync(`/proc/${pid}/environ`, 'utf8').split('\0').includes(`SEISMIC_HOME=${home}`);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Where a check's debug app keeps its lease (`SEISMIC_APP_CHECK_LEASE`): each instance writes its pid
+ * beside it at setup and exits once the file is gone, and one that starts after that exits at once.
+ * So a relaunch the app has queued (on macOS through `open -n`, once the old process has ended) ends
+ * by itself too, with no other launch of the same program touched.
+ */
+export function appLease(dir: string) {
+  const file = join(dir, 'app-lease');
+  writeFileSync(file, '');
+  return { file, pidFile: `${file}.pid` };
+}
+
+/**
+ * Ends the app instances of one check run: removes its lease, waits for every instance it started
+ * (the spawned `child`, each pid its lease recorded, and on Linux, where a release build ignores the
+ * lease, each process of `program` running in the run's own `home`) to exit, and signals only those
+ * that do not within `ms`. It waits for a quiet spell besides, so a relaunch still queued when the
+ * lease went has started and ended too. Throws when one is still running at the end.
+ */
+export async function endCheckApps({ lease, program, home, child, ms }: {
+  lease: ReturnType<typeof appLease>;
+  program: string;
+  home: string;
+  child?: Subprocess;
+  ms: number;
+}) {
+  rmSync(lease.file, { force: true });
+  const started = new Set<number>(child ? [child.pid] : []);
+  const living = () => {
+    try {
+      const pid = Number(readFileSync(lease.pidFile, 'utf8').trim());
+      if (Number.isSafeInteger(pid) && pid > 0) started.add(pid);
+    } catch {}
+    return programInstances(program).filter((pid) => {
+      if (runsInHome(pid, home)) started.add(pid);
+      return started.has(pid);
+    });
+  };
+  const QUIET = 3_000;
+  const deadline = Date.now() + ms;
+  let quietSince = Date.now();
+  while (Date.now() < deadline) {
+    if (living().length) quietSince = Date.now();
+    else if (Date.now() - quietSince >= QUIET) return;
+    await sleep(200);
+  }
+  const signal = (how: NodeJS.Signals) => {
+    for (const pid of living()) {
       try {
         process.kill(pid, how);
       } catch {}
     }
   };
-  signal(programInstances(program), 'SIGTERM');
-  const deadline = Date.now() + ms;
-  while (programInstances(program).length && Date.now() < deadline) await sleep(200);
-  const left = programInstances(program);
-  if (!left.length) return;
-  signal(left, 'SIGKILL');
+  signal('SIGTERM');
+  for (let n = 0; n < 25 && living().length; n++) await sleep(200);
+  if (!living().length) return;
+  signal('SIGKILL');
   await sleep(500);
-  const stuck = programInstances(program);
-  expect(!stuck.length, `${program} processes ${stuck.join(', ')} did not stop`);
+  const stuck = living();
+  expect(!stuck.length, `${program} processes ${stuck.join(', ')} of this run did not stop`);
 }
+

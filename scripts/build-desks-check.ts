@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { cargoPath } from './common';
 
@@ -14,9 +15,17 @@ function identifier() {
   return `im.seismic.desks-check.${createHash('sha256').update(root).digest('hex').slice(0, 12)}`;
 }
 
-/** The caller's environment without Seismic's own variables, which would be compiled into the shell. */
+/**
+ * The caller's environment without Seismic's own variables, which would be compiled into the shell, and
+ * with the checkout's own Cargo target: a shared `CARGO_TARGET_DIR` would put another checkout's build
+ * at the same path.
+ */
 function buildEnv() {
-  return { ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(SEISMIC|OBEYA)_/.test(key))), PATH: cargoPath() };
+  return {
+    ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(SEISMIC|OBEYA)_/.test(key))),
+    CARGO_TARGET_DIR: join(root, 'desktop/target'),
+    PATH: cargoPath(),
+  };
 }
 
 const config = { identifier: identifier(), bundle: { externalBin: null, resources: null } };
@@ -28,4 +37,6 @@ const build = Bun.spawn([process.execPath, 'x', 'tauri', 'build', '--debug', '--
 });
 const code = await build.exited;
 if (code !== 0) throw new Error(`tauri build failed (exit ${code})`);
-console.log(join(root, 'desktop/target/debug/bundle/macos/Seismic.app/Contents/MacOS/seismic'));
+const program = join(root, 'desktop/target/debug/bundle/macos/Seismic.app/Contents/MacOS/seismic');
+if (!existsSync(program)) throw new Error(`tauri build succeeded, but left no program at ${program}`);
+console.log(program);
