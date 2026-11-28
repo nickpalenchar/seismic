@@ -26,9 +26,16 @@ const cancelBuild = () => {
   }
 };
 for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, cancelBuild);
+/** The caller's environment without what would turn the build into a release or checkout build: Seismic's own variables (compiled into the shell), Apple signing and notarization, updater signing. */
+function buildEnv(): Record<string, string | undefined> {
+  return {
+    ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !/^(SEISMIC_|OBEYA_|APPLE_|TAURI_SIGNING_)/.test(key))),
+    PATH: cargoPath(),
+  };
+}
 const buildStep = async (command: string[]) => {
   if (buildCancelled) throw new Error('desktop demo build cancelled');
-  buildChild = Bun.spawn(command, { cwd: root, detached: true, env: { ...process.env, PATH: cargoPath() }, stdout: 'inherit', stderr: 'inherit' });
+  buildChild = Bun.spawn(command, { cwd: root, detached: true, env: buildEnv(), stdout: 'inherit', stderr: 'inherit' });
   const code = await buildChild.exited;
   buildChild = undefined;
   if (buildCancelled) throw new Error('desktop demo build cancelled');
@@ -80,6 +87,7 @@ const app = (() => {
     throw error;
   }
 })();
+const shellExited = () => app.exitCode !== null || app.signalCode !== null;
 const groupAlive = () => {
   try { process.kill(-app.pid, 0); return true; }
   catch (error) { return (error as NodeJS.ErrnoException).code === 'EPERM'; }
@@ -101,10 +109,38 @@ async function stopServer(): Promise<boolean> {
     return answer.ok;
   } catch { return false; }
 }
+/** Waits up to `ms` for `done`, checking every 100 ms. */
+async function waitFor(done: () => boolean, ms: number): Promise<boolean> {
+  const deadline = Date.now() + ms;
+  while (!done() && Date.now() < deadline) await Bun.sleep(100);
+  return done();
+}
+/** Ends the native shell: SIGTERM, then SIGKILL, which also ends a suspended process. */
+async function stopShell() {
+  if (shellExited()) return;
+  try { app.kill('SIGTERM'); app.kill('SIGCONT'); } catch {}
+  if (await waitFor(shellExited, 10_000)) return;
+  try { app.kill('SIGKILL'); } catch {}
+  await app.exited;
+}
+/** Ends the detached shell and sidecar process group: SIGTERM (with SIGCONT for a suspended member), then SIGKILL. */
+async function stopGroup() {
+  if (groupAlive()) {
+    try { process.kill(-app.pid, 'SIGTERM'); process.kill(-app.pid, 'SIGCONT'); } catch {}
+    if (!await waitFor(() => !groupAlive(), 10_000)) {
+      try { process.kill(-app.pid, 'SIGKILL'); } catch {}
+      if (!await waitFor(() => !groupAlive(), 2_000)) throw new Error(`demo process group did not stop; its home is ${home}`);
+    }
+  }
+  await stopShell();
+  rmSync(entryPath, { force: true });
+}
 async function close(signal: boolean) {
   const startupDeadline = Date.now() + (signal ? 120_000 : 5_000);
   let drainDeadline = 0;
   let asked = false;
+  let unresponsive = false;
+  let drainTimedOut = false;
   while (true) {
     const entry = existsSync(entryPath);
     sawServer ||= entry;
@@ -112,38 +148,24 @@ async function close(signal: boolean) {
       asked = await stopServer();
       if (asked) drainDeadline = Date.now() + 17 * 60_000;
     }
-    if (!entry && (sawServer || app.exitCode !== null)) break;
-    if (!asked && Date.now() >= startupDeadline) {
-      if (signal) {
-        try { process.kill(-app.pid, 'SIGTERM'); } catch {}
-      }
-      break;
-    }
-    if (asked && Date.now() >= drainDeadline) throw new Error(`demo server did not stop; its home is ${home}`);
+    if (!entry && (sawServer || shellExited())) break;
+    if (!asked && Date.now() >= startupDeadline) { unresponsive = true; break; }
+    if (asked && Date.now() >= drainDeadline) { drainTimedOut = true; break; }
     await Bun.sleep(250);
   }
-  if (app.exitCode === null) app.kill();
-  await app.exited;
-  if (!sawServer && groupAlive()) {
-    try { process.kill(-app.pid, 'SIGTERM'); } catch {}
-    const groupDeadline = Date.now() + 10_000;
-    while (groupAlive() && Date.now() < groupDeadline) await Bun.sleep(100);
-    if (groupAlive()) {
-      try { process.kill(-app.pid, 'SIGKILL'); } catch {}
-      const killDeadline = Date.now() + 2_000;
-      while (groupAlive() && Date.now() < killDeadline) await Bun.sleep(100);
-      if (groupAlive()) throw new Error(`demo startup process group did not stop; its home is ${home}`);
-    }
+  if (unresponsive || drainTimedOut) await stopGroup();
+  else {
+    await stopShell();
+    if (!sawServer) await stopGroup();
+    else if (!await waitFor(() => !existsSync(entryPath), 10_000)) await stopGroup();
   }
-  const fallbackDeadline = Date.now() + 10_000;
-  while (existsSync(entryPath) && Date.now() < fallbackDeadline) await Bun.sleep(250);
-  if (existsSync(entryPath)) throw new Error(`demo server is still running; its home is ${home}`);
+  if (drainTimedOut) throw new Error(`demo server did not finish its workers in time and was terminated; its home is ${home}`);
 }
 const startClose = (signal: boolean) => closing ??= close(signal).catch((error: unknown) => {
   shutdownError = error;
-  try { if (app.exitCode === null) app.kill(); } catch {}
+  try { if (!shellExited()) app.kill(); } catch {}
   const force = setTimeout(() => {
-    try { if (app.exitCode === null) app.kill('SIGKILL'); } catch {}
+    try { if (!shellExited()) app.kill('SIGKILL'); } catch {}
   }, 5_000);
   force.unref();
 });
