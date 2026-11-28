@@ -583,7 +583,7 @@ const expectStatusCopy = (report: (typeof reports)[number]) => {
   const reason = problem === 'unreachable' || problem === 'notSeismic' || problem === 'notLoaded'
     ? strings[problem] : strings.check;
   expect(report.title === title && report.documentTitle === title && report.why === reason(workspace.origin), JSON.stringify(report));
-  expect(report.help === strings.help && report.helpHref === 'https://seismic.im/docs/install/', JSON.stringify(report));
+  expect(report.help === strings.help && report.helpHref === 'https://seismic.im/docs/start/install/', JSON.stringify(report));
 };
 const report = async (kind: string, after = 0, timeout = 60_000) => {
   const result = await until(`the ${kind} page to report`, timeout, () => reports.slice(after).find((r) => r.kind === kind));
