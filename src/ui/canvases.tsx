@@ -386,43 +386,56 @@ const tool = 'grid size-[26px] cursor-pointer place-items-center rounded-sm bg-t
 /** The canvas dialog's parts. */
 const cdProblem = (on: boolean) => cn('mx-0 mt-1 mb-3 min-h-[18px] text-xs', on ? 'text-destructive' : 'text-muted-foreground');
 const cdPanel = 'h-[clamp(240px,calc(100dvh-400px),520px)] in-data-cramped:h-auto';
-const CD_PANEL_LEAST = 208;
+const CD_LIST_LEAST = 128;
 
 /**
- * Whether the canvas dialog lacks the room to give its picker's panel `CD_PANEL_LEAST` (its search,
- * its colours and three rows of icons), measured on the
- * panel itself rather than the window, whatever limits the dialog's height: then the dialog
- * scrolls as a whole and the picker's lists grow to their full height, else only those lists scroll.
- * One scroller at a time, whatever takes the room: a short window, a wrapped save error.
+ * Keeps the canvas dialog to one scroller: `data-cramped` on `form` while the picker's list (icons or
+ * emoji), if only it scrolled, would have more to show and show less than `CD_LIST_LEAST`, three rows
+ * of icons; then the dialog scrolls as a whole and the lists grow to their full height. Each check
+ * lays the dialog out without the attribute and measures the list there, so whatever takes the room
+ * counts (a short window, wrapped colours, a wrapped save error), and a filtered list or a taller
+ * window brings the lists' own scrolling back. Checks run in the next frame: a ResizeObserver
+ * callback that changes sizes loops.
  */
-function useCramped(form: RefObject<HTMLFormElement | null>) {
-  const [cramped, setCramped] = useState(false);
+function useOneScroller(form: RefObject<HTMLFormElement | null>) {
   useLayoutEffect(() => {
     const f = form.current;
     const layer = f?.parentElement;
     if (!f || !layer) return;
     const check = () => {
-      const panel = f.querySelector<HTMLElement>('.cd-icons > [role=tabpanel]:not([hidden])');
-      if (!panel) return;
-      setCramped(f.hasAttribute('data-cramped') ? f.scrollHeight - panel.offsetHeight + CD_PANEL_LEAST > f.clientHeight : panel.offsetHeight < CD_PANEL_LEAST);
+      const was = f.hasAttribute('data-cramped');
+      const scrolled = f.scrollTop;
+      f.removeAttribute('data-cramped');
+      const list = f.querySelector<HTMLElement>('.cd-icons > [role=tabpanel]:not([hidden]) :is([data-slot=icon-grid], [data-slot=emoji-picker-viewport])');
+      const cramped = !!list && list.clientHeight < Math.min(CD_LIST_LEAST, list.scrollHeight);
+      if (cramped) f.setAttribute('data-cramped', '');
+      if (cramped && was) f.scrollTop = scrolled;
     };
-    const observer = new ResizeObserver(check);
+    let frame = 0;
+    const later = () => {
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(check);
+    };
+    const observer = new ResizeObserver(later);
     const observe = () => {
-      for (const el of [layer, f, ...f.children]) observer.observe(el);
+      observer.disconnect();
+      for (const el of [layer, f, ...f.children, ...f.querySelectorAll('.cd-icons > [role=tabpanel]')]) observer.observe(el);
     };
     observe();
+    check();
     const mutations = new MutationObserver(() => {
-      observer.disconnect();
       observe();
-      check();
+      later();
     });
     mutations.observe(f, { childList: true });
+    const tabs = f.querySelector('.cd-icons');
+    if (tabs) mutations.observe(tabs, { childList: true, attributes: true, subtree: true, attributeFilter: ['hidden'] });
     return () => {
+      cancelAnimationFrame(frame);
       observer.disconnect();
       mutations.disconnect();
     };
   }, [form]);
-  return cramped;
 }
 
 /** Why the name can't be taken; none when it can. */
@@ -461,7 +474,7 @@ export function CanvasDialog({ project, canvases, canvas, onClose, onDone }: { p
   const [busy, setBusy] = useState(false);
   const field = useRef<HTMLInputElement>(null);
   const form = useRef<HTMLFormElement>(null);
-  const cramped = useCramped(form);
+  useOneScroller(form);
   const isMain = canvas?.name === MAIN_CANVAS;
   const problem = isMain ? undefined : nameProblem(name, canvases, canvas?.id);
   const save = async () => {
@@ -505,7 +518,6 @@ export function CanvasDialog({ project, canvases, canvas, onClose, onDone }: { p
       >
       <form
         ref={form}
-        data-cramped={cramped || undefined}
         onSubmit={(e) => {
           e.preventDefault();
           void save();
