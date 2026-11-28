@@ -17,12 +17,31 @@ const identity = `im.seismic.demo.${takeId}`;
 console.log(`Desktop demo build: ${takeId}\nLauncher PID: ${process.pid}`);
 const bundle = join(take, 'Seismic Demo.app');
 const isolatedBuild = join(root, 'desktop/target/demo', takeId);
+/** Whether any process is left in process group `group`. */
+function groupAlive(group: number): boolean {
+  try { process.kill(-group, 0); return true; }
+  catch (error) { return (error as NodeJS.ErrnoException).code === 'EPERM'; }
+}
+/** Waits up to `ms` for `done`, checking every 100 ms. */
+async function waitFor(done: () => boolean, ms: number): Promise<boolean> {
+  const deadline = Date.now() + ms;
+  while (!done() && Date.now() < deadline) await Bun.sleep(100);
+  return done();
+}
+/** Ends every process in `group`, its leader and its descendants: SIGTERM with SIGCONT for a suspended member, then SIGKILL. */
+async function endGroup(group: number, what: string) {
+  if (!groupAlive(group)) return;
+  try { process.kill(-group, 'SIGTERM'); process.kill(-group, 'SIGCONT'); } catch {}
+  if (await waitFor(() => !groupAlive(group), 10_000)) return;
+  try { process.kill(-group, 'SIGKILL'); } catch {}
+  if (!await waitFor(() => !groupAlive(group), 2_000)) throw new Error(`${what} process group ${group} did not stop`);
+}
 let buildChild: ReturnType<typeof Bun.spawn> | undefined;
 let buildCancelled = false;
 const cancelBuild = () => {
   buildCancelled = true;
   if (buildChild) {
-    try { process.kill(-buildChild.pid, 'SIGTERM'); } catch {}
+    try { process.kill(-buildChild.pid, 'SIGTERM'); process.kill(-buildChild.pid, 'SIGCONT'); } catch {}
   }
 };
 for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, cancelBuild);
@@ -37,7 +56,9 @@ const buildStep = async (command: string[]) => {
   if (buildCancelled) throw new Error('desktop demo build cancelled');
   buildChild = Bun.spawn(command, { cwd: root, detached: true, env: buildEnv(), stdout: 'inherit', stderr: 'inherit' });
   const code = await buildChild.exited;
+  const group = buildChild.pid;
   buildChild = undefined;
+  await endGroup(group, 'desktop demo build');
   if (buildCancelled) throw new Error('desktop demo build cancelled');
   if (code !== 0) throw new Error(`desktop demo build step failed (${code})`);
 };
@@ -88,15 +109,16 @@ const app = (() => {
   }
 })();
 const shellExited = () => app.exitCode !== null || app.signalCode !== null;
-const groupAlive = () => {
-  try { process.kill(-app.pid, 0); return true; }
-  catch (error) { return (error as NodeJS.ErrnoException).code === 'EPERM'; }
-};
+/** The processes of the shell's group besides the shell: the sidecar's supervisor and the child that serves HTTP and drains workers. */
+function serverProcesses(): number[] {
+  const found = Bun.spawnSync(['pgrep', '-g', String(app.pid)], { stdout: 'pipe', stderr: 'ignore' });
+  return found.stdout.toString().split(/\s+/).filter(Boolean).map(Number).filter((pid) => pid !== app.pid);
+}
 const entryPath = join(home, 'server.json');
 let sawServer = existsSync(entryPath);
 const observeServer = setInterval(() => { sawServer ||= existsSync(entryPath); }, 100);
 observeServer.unref();
-/** Whether the server's entry names a live process; an entry whose process has died (a crash after registering) is removed as stale. */
+/** Whether the server's entry is live. It names the supervisor, while a child of it serves HTTP and drains workers, so the entry is stale only once its process has died and no server process is left in the group (a crash after registering); a stale entry is removed. */
 function serverRegistered(): boolean {
   let pid: number | undefined;
   try { pid = (JSON.parse(readFileSync(entryPath, 'utf8')) as { pid?: number }).pid; }
@@ -105,9 +127,10 @@ function serverRegistered(): boolean {
   try { process.kill(pid, 0); return true; }
   catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ESRCH') return true;
-    rmSync(entryPath, { force: true });
-    return false;
   }
+  if (serverProcesses().length) return true;
+  rmSync(entryPath, { force: true });
+  return false;
 }
 let closing: Promise<void> | undefined;
 let shutdownError: unknown;
@@ -122,12 +145,6 @@ async function stopServer(): Promise<boolean> {
     return answer.ok;
   } catch { return false; }
 }
-/** Waits up to `ms` for `done`, checking every 100 ms. */
-async function waitFor(done: () => boolean, ms: number): Promise<boolean> {
-  const deadline = Date.now() + ms;
-  while (!done() && Date.now() < deadline) await Bun.sleep(100);
-  return done();
-}
 /** Ends the native shell: SIGTERM, then SIGKILL, which also ends a suspended process. */
 async function stopShell() {
   if (shellExited()) return;
@@ -138,13 +155,7 @@ async function stopShell() {
 }
 /** Ends the detached shell and sidecar process group: SIGTERM (with SIGCONT for a suspended member), then SIGKILL. */
 async function stopGroup() {
-  if (groupAlive()) {
-    try { process.kill(-app.pid, 'SIGTERM'); process.kill(-app.pid, 'SIGCONT'); } catch {}
-    if (!await waitFor(() => !groupAlive(), 10_000)) {
-      try { process.kill(-app.pid, 'SIGKILL'); } catch {}
-      if (!await waitFor(() => !groupAlive(), 2_000)) throw new Error(`demo process group did not stop; its home is ${home}`);
-    }
-  }
+  await endGroup(app.pid, `demo (home ${home})`);
   await stopShell();
   rmSync(entryPath, { force: true });
 }
@@ -171,7 +182,7 @@ async function close(signal: boolean) {
     await stopShell();
     if (!sawServer) await stopGroup();
     else if (!await waitFor(() => !serverRegistered(), 10_000)) await stopGroup();
-    else if (!await waitFor(() => !groupAlive(), 10_000)) await stopGroup();
+    else if (!await waitFor(() => !groupAlive(app.pid), 10_000)) await stopGroup();
   }
   if (drainTimedOut) throw new Error(`demo server did not finish its workers in time and was terminated; its home is ${home}`);
 }

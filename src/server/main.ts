@@ -420,7 +420,8 @@ const shutdown = async (code: number, forced = false) => {
 
 const SAME_PRESS_MS = 1000;
 let stopAsked = 0;
-const stop = () => {
+/** Starts a graceful stop, or on a repeat more than a second later stops at once; a `graceful` request never forces one already under way, whether a signal, the app or the demo launcher started it. */
+const stop = (graceful = false) => {
   if (!stopAsked) {
     stopAsked = Date.now();
     const n = busy().length;
@@ -429,11 +430,11 @@ const stop = () => {
     return;
   }
   
-  if (Date.now() - stopAsked < SAME_PRESS_MS) return;
+  if (graceful || Date.now() - stopAsked < SAME_PRESS_MS) return;
   console.log('Seismic: stopping now');
   if (!restarter.now()) shutdown(0, true);
 };
-for (const sig of ['SIGINT', 'SIGTERM'] as const) process.on(sig, stop);
+for (const sig of ['SIGINT', 'SIGTERM'] as const) process.on(sig, () => stop());
 
 
 const access = new Access({ store, home, language: () => ownerLanguage(home) });

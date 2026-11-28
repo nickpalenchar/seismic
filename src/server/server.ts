@@ -148,7 +148,7 @@ export function serve(
   narration?: NarrationHost,
   machine?: MachineSetup,
   
-  stop?: () => void,
+  stop?: (graceful?: boolean) => void,
   
   updates = new AppUpdates(),
   
@@ -165,7 +165,6 @@ export function serve(
   developer: DeveloperView = { restart: false, rebuild: false, why: 'dev' },
 ) {
   const projects = Array.isArray(served) ? { all: () => served } : served;
-  let stopRequested = false;
   const sites = config
     ? new SiteSetup({
         home: config.home,
@@ -637,10 +636,8 @@ export function serve(
         POST: (req) =>
           handle(() => {
             if (!stop) return { stopping: false };
-            if (!stopRequested || req.headers.get('X-Seismic-Stop-Once') !== '1') {
-              stopRequested = true;
-              setTimeout(stop, 100);
-            }
+            const graceful = req.headers.get('X-Seismic-Stop-Once') === '1';
+            setTimeout(() => stop(graceful), 100);
             return { stopping: true };
           }),
       },

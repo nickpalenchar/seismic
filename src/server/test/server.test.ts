@@ -156,28 +156,14 @@ describe('who may', () => {
     expect(board.snapshot().items.length).toBe(4);
   });
 
-  test('the launcher stops once while a second native Quit still forces shutdown', async () => {
+  test('a stop marked graceful says so, an unmarked one does not', async () => {
     server.stop(true);
-    let stops = 0;
-    server = serve([project], { transcriber: { transcribe: async () => ({ text: '', doubtful: false }) } }, 0, false, undefined, undefined, undefined, undefined, () => { stops++; });
-    const once = () => fetch(new URL('/api/stop', server.url), { method: 'POST', headers: { 'X-Seismic-Stop-Once': '1' } });
-    expect(await (await once()).json()).toEqual({ stopping: true });
-    await sleep(1_100);
-    expect(await (await once()).json()).toEqual({ stopping: true });
-    expect(stops).toBe(1);
+    const stops: (boolean | undefined)[] = [];
+    server = serve([project], { transcriber: { transcribe: async () => ({ text: '', doubtful: false }) } }, 0, false, undefined, undefined, undefined, undefined, (graceful) => { stops.push(graceful); });
+    expect(await (await fetch(new URL('/api/stop', server.url), { method: 'POST', headers: { 'X-Seismic-Stop-Once': '1' } })).json()).toEqual({ stopping: true });
     expect(await (await post('/api/stop', '')).json()).toEqual({ stopping: true });
     await sleep(150);
-    expect(stops).toBe(2);
-  });
-
-  test('a launcher stop cannot force a native Quit already draining workers', async () => {
-    server.stop(true);
-    let stops = 0;
-    server = serve([project], { transcriber: { transcribe: async () => ({ text: '', doubtful: false }) } }, 0, false, undefined, undefined, undefined, undefined, () => { stops++; });
-    expect(await (await post('/api/stop', '')).json()).toEqual({ stopping: true });
-    await sleep(1_100);
-    expect(await (await fetch(new URL('/api/stop', server.url), { method: 'POST', headers: { 'X-Seismic-Stop-Once': '1' } })).json()).toEqual({ stopping: true });
-    expect(stops).toBe(1);
+    expect(stops).toEqual([true, false]);
   });
 
   test('the page and its WebSocket only for Seismic itself', async () => {
