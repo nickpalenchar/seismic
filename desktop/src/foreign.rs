@@ -24,13 +24,27 @@ use tauri::{AppHandle, Manager, Url, Webview};
 
 use crate::{hosts, window, Seismic};
 
-/// What the owner chose on the screen, until the shell takes it.
+/// What the owner chose on the screen, until the shell takes it; `CLOSED` while no refusal runs, so
+/// that a choice either reaches the refusal or is refused, never lost between the two.
 #[derive(Default)]
 pub(crate) struct Choice(AtomicU8);
 
-const NONE: u8 = 0;
-const SHUT_DOWN: u8 = 1;
-const EXIT: u8 = 2;
+const CLOSED: u8 = 0;
+const NONE: u8 = 1;
+const SHUT_DOWN: u8 = 2;
+const EXIT: u8 = 3;
+
+/// How a refusal came out.
+pub(crate) enum Refusal {
+  /// The app ends.
+  Exit,
+  /// The server is gone, or may be shown now.
+  Over,
+  /// Its process runs, but it has not answered for longer than a server is given: the shell goes on
+  /// as if it were gone (a server it starts finds the entry stale), and refuses it again only once it
+  /// answers.
+  Silent,
+}
 
 /// Whether the window may show the Seismic whose entry in the home is `entry` (server.json), under the
 /// owner's settings there (settings.json), on a Mac (`mac`) or elsewhere: one the app started, one
@@ -39,26 +53,73 @@ pub(crate) fn attachable(entry: &Value, settings: &Value, mac: bool) -> bool {
   !mac || entry["app"] == true || (settings["developerMode"] == true && settings["attachRunningServers"] == true)
 }
 
-fn read(path: &Path) -> Option<Value> {
-  fs::read_to_string(path).ok().and_then(|text| serde_json::from_str(&text).ok())
+/// A file of the home as read this moment: missing, or not readable yet (the server writes its files
+/// in place, so a read can meet one half written), or its JSON.
+enum Read {
+  Missing,
+  Unreadable,
+  Json(Value),
 }
 
-/// Whether a Seismic runs on `home` (its entry is there) that the window may not show.
-pub(crate) fn refused_in(home: &Path) -> bool {
+fn read_file(path: &Path) -> Read {
+  match fs::read_to_string(path) {
+    Err(e) if e.kind() == std::io::ErrorKind::NotFound => Read::Missing,
+    Err(_) => Read::Unreadable,
+    Ok(text) => serde_json::from_str(&text).map_or(Read::Unreadable, Read::Json),
+  }
+}
+
+fn read(path: &Path) -> Option<Value> {
+  match read_file(path) {
+    Read::Json(value) => Some(value),
+    _ => None,
+  }
+}
+
+/// Whether a Seismic runs on `home` (its entry is there) that the window may not show; `None` while
+/// a file that decides it cannot be read, which changes nothing either way.
+pub(crate) fn refused_in(home: &Path) -> Option<bool> {
   refused_at(home, cfg!(target_os = "macos"))
 }
 
-fn refused_at(home: &Path, mac: bool) -> bool {
-  read(&home.join("server.json")).is_some_and(|entry| !attachable(&entry, &read(&home.join("settings.json")).unwrap_or(Value::Null), mac))
+fn refused_at(home: &Path, mac: bool) -> Option<bool> {
+  let entry = match read_file(&home.join("server.json")) {
+    Read::Missing => return Some(false),
+    Read::Unreadable => return None,
+    Read::Json(entry) => entry,
+  };
+  if attachable(&entry, &Value::Null, mac) {
+    return Some(false);
+  }
+  match read_file(&home.join("settings.json")) {
+    Read::Missing => Some(true),
+    Read::Unreadable => None,
+    Read::Json(settings) => Some(!attachable(&entry, &settings, mac)),
+  }
 }
 
 /// The port of a Seismic the window may not show that holds `home`: its entry is there and names a
 /// process that still runs, whether or not it answers this moment (it may be busy, or restarting).
 pub(crate) fn refused_port(home: &Path) -> Option<u16> {
+  let (port, pid) = holder(home)?;
+  let runs = pid.is_none_or(alive);
+  (runs && refused_in(home) != Some(false)).then_some(port)
+}
+
+/// The port and process the home's entry names.
+pub(crate) fn holder(home: &Path) -> Option<(u16, Option<i64>)> {
   let entry = read(&home.join("server.json"))?;
-  let port = u16::try_from(entry["port"].as_u64()?).ok()?;
-  let runs = entry["pid"].as_i64().is_none_or(alive);
-  (runs && refused_in(home)).then_some(port)
+  Some((u16::try_from(entry["port"].as_u64()?).ok()?, entry["pid"].as_i64()))
+}
+
+/// Whether the refused server at `port` still holds the home: its entry names it and its process
+/// runs, or the entry is being written this moment.
+fn holds(home: &Path, port: u16) -> bool {
+  match read_file(&home.join("server.json")) {
+    Read::Missing => false,
+    Read::Unreadable => true,
+    Read::Json(_) => refused_port(home) == Some(port),
+  }
 }
 
 /// Whether process `pid` is there (signal 0 only asks; a process of another user is there too).
@@ -121,7 +182,7 @@ fn shows_screen(w: &Webview) -> bool {
   w.url().is_ok_and(|url| window::bundled_page(&url, "/index.html") && url.query().is_some_and(|q| q.starts_with("foreign=")))
 }
 
-/// The owner's choice on the screen: `shutDown` or `exit`.
+/// The owner's choice on the screen: `shutDown` or `exit`; refused once that refusal is over.
 #[tauri::command]
 pub fn foreign_server(app: AppHandle, webview: Webview, choice: String) -> Result<(), String> {
   if !shows_screen(&webview) {
@@ -132,13 +193,20 @@ pub fn foreign_server(app: AppHandle, webview: Webview, choice: String) -> Resul
     "exit" => EXIT,
     _ => return Err("choice".into()),
   };
-  app.state::<std::sync::Arc<Seismic>>().foreign.0.store(choice, Ordering::SeqCst);
-  Ok(())
+  let state = &app.state::<std::sync::Arc<Seismic>>().foreign.0;
+  let mut now = state.load(Ordering::SeqCst);
+  while now != CLOSED {
+    match state.compare_exchange(now, choice, Ordering::SeqCst, Ordering::SeqCst) {
+      Ok(_) => return Ok(()),
+      Err(seen) => now = seen,
+    }
+  }
+  Err("over".into())
 }
 
 /// Shows why the window does not show the server at `port`, and waits for the owner or for that
-/// server to go. True: the shell goes on (the server is gone or may now be shown); false: the app ends.
-pub(crate) fn refuse(app: &AppHandle, seismic: &Seismic, home: &Path, port: u16) -> bool {
+/// server to go.
+pub(crate) fn refuse(app: &AppHandle, seismic: &Seismic, home: &Path, port: u16) -> Refusal {
   let projects = projects_of(port);
   *PROJECTS.lock().unwrap() = match &projects {
     Ok(Some(_)) => "same",
@@ -147,21 +215,21 @@ pub(crate) fn refuse(app: &AppHandle, seismic: &Seismic, home: &Path, port: u16)
   };
   let shell = hosts::shell(app);
   shell.refuse_local(Some(port));
-  let mut went_on = wait(app, seismic, home, port, &projects);
+  seismic.foreign.0.store(NONE, Ordering::SeqCst);
+  let outcome = wait(app, seismic, home, port, &projects);
+  // over in one step with the last look at the owner's choice: one made later is refused
+  let last = seismic.foreign.0.swap(CLOSED, Ordering::SeqCst);
   shell.refuse_local(None);
-  if went_on {
-    // back to "Seismic is starting …" until the next server answers, the screen gone before a
-    // last look at what the owner chose on it
-    if let Some(w) = hosts::local_view(app).filter(shows_screen) {
-      let _ = w.navigate(window::bundled_url("/"));
-    }
-    if seismic.foreign.0.swap(NONE, Ordering::SeqCst) == EXIT {
-      seismic.stopping.store(true, Ordering::SeqCst);
-      app.exit(0);
-      went_on = false;
-    }
+  if matches!(outcome, Refusal::Exit) || last == EXIT {
+    seismic.stopping.store(true, Ordering::SeqCst);
+    app.exit(0);
+    return Refusal::Exit;
   }
-  went_on
+  // back to "Seismic is starting …" until the next server answers
+  if let Some(w) = hosts::local_view(app).filter(shows_screen) {
+    let _ = w.navigate(window::bundled_url("/"));
+  }
+  outcome
 }
 
 /// How long the refused server may not answer before it counts as gone though its process runs:
@@ -171,10 +239,9 @@ fn patience(home: &Path) -> Duration {
   Duration::from_secs(if restarting { 90 } else { 30 })
 }
 
-fn wait(app: &AppHandle, seismic: &Seismic, home: &Path, port: u16, projects: &Result<Option<PathBuf>, ()>) -> bool {
+fn wait(app: &AppHandle, seismic: &Seismic, home: &Path, port: u16, projects: &Result<Option<PathBuf>, ()>) -> Refusal {
   // in this machine's place: a remote host the owner uses stays in the window meanwhile
   let screen = || hosts::local_view(app);
-  seismic.foreign.0.store(NONE, Ordering::SeqCst);
   let mut answered = Instant::now();
   let mut shutting_down = false;
   loop {
@@ -186,9 +253,7 @@ fn wait(app: &AppHandle, seismic: &Seismic, home: &Path, port: u16, projects: &R
     let choice = seismic.foreign.0.swap(NONE, Ordering::SeqCst);
     // quitting from the screen leaves that server running, as "Stop and Exit" does
     if seismic.stopping.load(Ordering::SeqCst) || choice == EXIT {
-      seismic.stopping.store(true, Ordering::SeqCst);
-      app.exit(0);
-      return false;
+      return Refusal::Exit;
     }
     // as Quit stops the app's own: workers in the middle of a turn pause first
     if choice == SHUT_DOWN {
@@ -208,9 +273,12 @@ fn wait(app: &AppHandle, seismic: &Seismic, home: &Path, port: u16, projects: &R
       answered = Instant::now();
     }
     // gone: its entry is (it gave it up, or its process ended), or it may be shown now; a moment
-    // without an answer is not enough, unless it has not answered for long
-    if refused_port(home) != Some(port) || answered.elapsed() > patience(home) && !shutting_down {
-      return true;
+    // without an answer is not enough
+    if !holds(home, port) {
+      return Refusal::Over;
+    }
+    if !shutting_down && answered.elapsed() > patience(home) {
+      return Refusal::Silent;
     }
     thread::sleep(Duration::from_millis(400));
   }
@@ -287,19 +355,28 @@ mod tests {
     let home = std::env::temp_dir().join(format!("seismic-foreign-{}", uuid::Uuid::new_v4()));
     fs::create_dir_all(&home).unwrap();
     // no server: nothing to refuse (a server that stopped gave its entry up)
-    assert!(!refused_at(&home, true));
+    assert_eq!(refused_at(&home, true), Some(false));
     fs::write(home.join("server.json"), r#"{"port":4417,"pid":1}"#).unwrap();
-    fs::write(home.join("settings.json"), "not json").unwrap();
-    assert!(refused_at(&home, true));
-    assert!(!refused_at(&home, false));
+    assert_eq!(refused_at(&home, true), Some(true));
+    // a settings file met half written decides nothing either way
+    fs::write(home.join("settings.json"), r#"{"developerMode":tr"#).unwrap();
+    assert_eq!(refused_at(&home, true), None);
+    assert_eq!(refused_at(&home, false), Some(false));
     fs::write(home.join("settings.json"), r#"{"developerMode":true,"attachRunningServers":true}"#).unwrap();
-    assert!(!refused_at(&home, true));
+    assert_eq!(refused_at(&home, true), Some(false));
     // the option turned off again while the server runs
     fs::write(home.join("settings.json"), r#"{"developerMode":true}"#).unwrap();
-    assert!(refused_at(&home, true));
+    assert_eq!(refused_at(&home, true), Some(true));
+    // so is an entry met half written
+    fs::write(home.join("server.json"), r#"{"port":44"#).unwrap();
+    assert_eq!(refused_at(&home, true), None);
+    assert!(holds(&home, 4417));
     fs::write(home.join("server.json"), r#"{"port":4417,"pid":1,"app":true}"#).unwrap();
     fs::remove_file(home.join("settings.json")).unwrap();
-    assert!(!refused_at(&home, true));
+    assert_eq!(refused_at(&home, true), Some(false));
+    assert!(!holds(&home, 4417));
+    fs::remove_file(home.join("server.json")).unwrap();
+    assert!(!holds(&home, 4417));
     let _ = fs::remove_dir_all(&home);
   }
 }

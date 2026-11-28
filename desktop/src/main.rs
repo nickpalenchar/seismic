@@ -451,6 +451,8 @@ fn serve(app: AppHandle, seismic: Arc<Seismic>, updates: Arc<update::Updates>, h
       fail(&app, format!("Seismic could not open its local host: {error}"));
     }
   };
+  // the refused server that stopped answering for good while its process ran (foreign.rs)
+  let mut given_up = None;
   loop {
     seismic.port.store(0, Ordering::SeqCst);
     if seismic.stopping.load(Ordering::SeqCst) {
@@ -458,14 +460,22 @@ fn serve(app: AppHandle, seismic: Arc<Seismic>, updates: Arc<update::Updates>, h
       return;
     }
     // a server the window may not show holds the home while its process runs, even through a
-    // moment it does not answer
-    if let Some(port) = foreign::refused_port(&home) {
-      if foreign::refuse(&app, &seismic, &home, port) {
-        continue;
-      }
-      return;
+    // moment it does not answer; one given up as silent (its entry unchanged) only once it answers
+    let answering = running(&home);
+    if given_up.is_some() && (given_up != foreign::holder(&home) || answering.is_some()) {
+      given_up = None;
     }
-    if let Some(port) = running(&home) {
+    if let Some(port) = foreign::refused_port(&home).filter(|_| given_up.is_none()) {
+      match foreign::refuse(&app, &seismic, &home, port) {
+        foreign::Refusal::Exit => return,
+        foreign::Refusal::Over => continue,
+        foreign::Refusal::Silent => {
+          given_up = foreign::holder(&home);
+          continue;
+        }
+      }
+    }
+    if let Some(port) = answering {
       attach(port, false);
       update::server_ready(&updates);
       if matches!(watch(&app, &seismic, &home), Started::Ended) {
@@ -574,7 +584,7 @@ fn watch(app: &AppHandle, seismic: &Seismic, home: &Path) -> Started {
     let stopped = seismic.stopping.load(Ordering::SeqCst) || entry.is_none();
     // the owner turned "Attach to running servers" off while the window shows a server the app did
     // not start: it leaves it, and the loop shows why (foreign.rs)
-    if silent == 0 && !stopped && foreign::refused_in(home) {
+    if silent == 0 && !stopped && foreign::refused_in(home) == Some(true) {
       return Started::Retry;
     }
     if silent > 0 && !stopped && entry.as_ref().is_some_and(|e| e.contains("\"takenOver\"")) {

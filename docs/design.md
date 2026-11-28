@@ -282,7 +282,9 @@ cycling through terminals.
   `stopping: true`) counts as failed, on the screen and for Quit alike, rather than as a stop to
   wait for. The refused server holds the home while the process its entry names runs: a moment
   without an answer does not end the screen (only its entry going, or 30 s without an answer, 90
-  while it restarts, as `watch` waits). After a shutdown the app's server starts with that
+  while it restarts, as `watch` waits). After that silence the app goes on as if it were gone (a
+  server it starts finds the entry stale) and refuses it again only once it answers; a settings or
+  entry file met half written (the server writes them in place) changes no decision. After a shutdown the app's server starts with that
   server's projects file (`--config`, from its `GET /api/v1/configuration`) where it was not the
   home's; one with repositories from its command line has none, and the screen says the saved
   projects come instead. Leaving a server page for the screen goes through the attachment
