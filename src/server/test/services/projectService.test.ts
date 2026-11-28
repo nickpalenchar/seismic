@@ -11,6 +11,8 @@ const serviceOf = () => {
     (id) => projects.find((project) => project.id === id),
     () => projects,
     (chat) => (chat === 7 ? server.shop() : undefined),
+    () => undefined,
+    () => undefined,
   );
 };
 

@@ -14,7 +14,7 @@ import { agyBaseChoice, chatModelFor, withAgyBase, harnessChoice, projectAgentSe
 import { catalogDefault, ModelOptions } from './agentOptions';
 import { api, onAgentSettingsChange } from './api';
 import { chatLongClosed, chatWentQuiet, markChatClosed } from './chatReopen';
-import { actCard, createChat, getAgentModels, getRecentChat, openChat, readChat, setChatModel, stopWaiting } from './clients/seismic';
+import { acceptProposal, actCard, addPreference, createChat, getAgentModels, getRecentChat, openChat, readChat, rejectProposal, rejectSetting, setChatModel, setPreference, stopWaiting, takeSetting } from './clients/seismic';
 import { Inline, plain } from './markdown';
 import { AnswerFiles, Body, Continues, Msg, Quote, Reading, ThreadCard } from './message';
 import { type Reply, setReply, talkEv, talkQuote } from './reply';
@@ -576,14 +576,14 @@ function RuleEdit({ draft, setDraft, onEnter, onBlur }: { draft: string; setDraf
  * repository's CLAUDE.md): the owner accepts it, in their own words and for another place if they
  * like, or rejects it.
  */
-export function ProposalRow({ p, items, rules, repos, onOpen, project }: { p: Preference; items: Item[]; rules: Preference[]; repos: RepoRef[]; onOpen: (i: Item) => void; project?: string }) {
+export function ProposalRow({ p, items, rules, repos, onOpen }: { p: Preference; items: Item[]; rules: Preference[]; repos: RepoRef[]; onOpen: (i: Item) => void }) {
   const [draft, setDraft] = useState<string | null>(null);
   const [target, setTarget] = useState(p.target ?? '');
   const [error, decide] = useAct();
   const card = p.cardId ? items.find((i) => i.id === p.cardId) : undefined;
   const replaced = p.replaces !== undefined ? rules.find((r) => r.id === p.replaces) : undefined;
   const accept = () =>
-    decide(() => api.acceptProposal(p.id, draft === null || draft.trim() === p.text ? undefined : draft.trim(), target === (p.target ?? '') ? undefined : target || null, project));
+    decide(() => acceptProposal(p.id, draft === null || draft.trim() === p.text ? undefined : draft.trim(), target === (p.target ?? '') ? undefined : target || null));
   const quote = p.quote && (p.quote.length > 200 ? `${p.quote.slice(0, 200).trimEnd()} …` : p.quote);
   return (
     <li className={cn(proposalRowClass, 'proposal')}>
@@ -621,7 +621,7 @@ export function ProposalRow({ p, items, rules, repos, onOpen, project }: { p: Pr
             {t.koordinator.cancel}
           </Button>
         )}
-        <Button size="small" variant="danger" onClick={() => decide(() => api.rejectProposal(p.id, project))}>
+        <Button size="small" variant="danger" onClick={() => decide(() => rejectProposal(p.id))}>
           {t.koordinator.reject}
         </Button>
       </span>
@@ -667,7 +667,7 @@ const asText = (v: string | string[]) => (Array.isArray(v) ? v.join('\n') : v);
  * the value it would replace: the owner takes it, as it is or changed, on this machine or into the
  * repository for everyone (neither is the default: they choose each time), or rejects it.
  */
-export function SettingRow({ p, items, repo, onOpen, onConfig, project }: { p: SettingProposal; items: Item[]; repo: RepoRef | undefined; onOpen: (i: Item) => void; onConfig?: () => void; project?: string }) {
+export function SettingRow({ p, items, repo, onOpen, onConfig }: { p: SettingProposal; items: Item[]; repo: RepoRef | undefined; onOpen: (i: Item) => void; onConfig?: () => void }) {
   const [draft, setDraft] = useSettingDraft(p.id, asText(p.value));
   const field = useRef<HTMLTextAreaElement>(null);
   useFitHeight(field, draft);
@@ -682,7 +682,7 @@ export function SettingRow({ p, items, repo, onOpen, onConfig, project }: { p: S
   };
   const changed = draft.trim() !== asText(p.value);
   const edited = !changed ? undefined : list ? draft.split('\n').map((x) => x.trim()).filter(Boolean) : draft.trim();
-  const take = (where: 'machine' | 'repository') => decide(() => api.takeSetting(p.id, where, edited, project));
+  const take = (where: 'machine' | 'repository') => decide(() => takeSetting(p.id, where, edited));
   const now = p.now === undefined ? null : asText(p.now).trim();
   const branch = repo?.branch ?? 'main';
   const everyone = repo?.pullRequests ? k.forEveryonePr(branch) : k.forEveryoneMain(branch);
@@ -747,7 +747,7 @@ export function SettingRow({ p, items, repo, onOpen, onConfig, project }: { p: S
         {k.onMachine}: {k.onMachineHint} {k.forEveryone}: {everyone}
       </span>
       <span className={prefActionsClass}>
-        <Button size="small" variant="danger" disabled={busy} onClick={() => decide(() => api.rejectSetting(p.id, project))}>
+        <Button size="small" variant="danger" disabled={busy} onClick={() => decide(() => rejectSetting(p.id))}>
           {k.reject}
         </Button>
       </span>
@@ -876,7 +876,7 @@ export function PreferenceRow({ p }: { p: Preference }) {
   const save = () => {
     if (draft === null || draft.trim() === p.text) return setDraft(null);
     act(async () => {
-      await api.setPreference(p.id, draft);
+      await setPreference(p.id, draft);
       setDraft(null);
     });
   };
@@ -889,7 +889,7 @@ export function PreferenceRow({ p }: { p: Preference }) {
       ) : (
         <RuleEdit draft={draft} setDraft={setDraft} onEnter={save} onBlur={save} />
       )}
-      <CloseButton label={t.koordinator.remove} size="small" variant="danger" onClick={() => api.setPreference(p.id, null).catch(() => {})} />
+      <CloseButton label={t.koordinator.remove} size="small" variant="danger" onClick={() => setPreference(p.id, null).catch(() => {})} />
       {error && <span className="p-error">{error}</span>}
     </li>
   );
@@ -904,7 +904,7 @@ export function NewPreference({ repos }: { repos: RepoRef[] }) {
   const add = () =>
     text.trim() &&
     act(async () => {
-      await api.addPreference(text.trim(), target || undefined);
+      await addPreference(text.trim(), target || undefined);
       setText('');
       setFiled(target ? t.koordinator.filed(repos.find((r) => r.id === target)?.name ?? target) : '');
     });

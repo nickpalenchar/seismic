@@ -370,6 +370,14 @@ export function serve(
     const projectId = [...byId.values()][0]?.dataStore.chats.projectOf(chatId);
     return projectId === undefined ? undefined : byId.get(projectId);
   };
+  const projectOfPreference = (id: number) => {
+    const projectId = [...byId.values()][0]?.dataStore.preferences.projectOf(id);
+    return projectId === undefined ? undefined : byId.get(projectId);
+  };
+  const projectOfSettingProposal = (id: number) => {
+    const projectId = [...byId.values()][0]?.dataStore.settingProposals.projectOf(id);
+    return projectId === undefined ? undefined : byId.get(projectId);
+  };
   /** A route on one project; an unknown project is a 404. */
   const on =
     (fn: (c: ProjectRuntime, req: Req) => unknown | Promise<unknown>) =>
@@ -493,7 +501,7 @@ export function serve(
       ...bunRoutes(v1Routes({
         apiRequestService: new ApiRequestService(access),
         cardService,
-        projectService: new ProjectService((id) => byId.get(id), () => projects.all(), projectOfChat),
+        projectService: new ProjectService((id) => byId.get(id), () => projects.all(), projectOfChat, projectOfPreference, projectOfSettingProposal),
         hintsService: new HintsService(access.store.hintRepository),
         configurationService: new ConfigurationService(config, ownerSettings, config ? async (harness) => (offersCatalog(config, harness, machine) ? (harness === 'codex' ? codexModels() : agyModels()) : []) : undefined),
       })),
@@ -1002,32 +1010,6 @@ export function serve(
       '/api/c/:project/command/undo': {
         POST: on(async (c, req) => click(c, { undone: c.commander.undo(((await req.json()) as { token: string }).token) })),
       },
-      '/api/c/:project/preferences': {
-        POST: on(async (c, req) => {
-          const { text, target } = (await req.json()) as { text: string; target?: string };
-          c.remember(text, target ? { repos: [target] } : {});
-        }),
-      },
-      '/api/c/:project/preferences/:id': {
-        PATCH: on(async (c, req) => c.board.setPreference(Number(req.params.id), ((await req.json()) as { text: string }).text)),
-        DELETE: on((c, req) => c.board.setPreference(Number(req.params.id), null)),
-      },
-      '/api/c/:project/preferences/:id/accept': {
-        POST: on(async (c, req) => {
-          const { text, target } = (await req.json().catch(() => ({}))) as { text?: string; target?: string | null };
-          return click(c, c.acceptRule(Number(req.params.id), text, target));
-        }),
-      },
-      '/api/c/:project/preferences/:id/reject': { POST: on((c, req) => click(c, c.rejectRule(Number(req.params.id)))) },
-      
-      '/api/c/:project/setting-proposals/:id/take': {
-        POST: on(async (c, req) => {
-          const { where, value } = (await req.json().catch(() => ({}))) as { where?: unknown; value?: unknown };
-          return click(c, (await c.takeSetting(Number(req.params.id), where, value)) ?? {});
-        }),
-      },
-      '/api/c/:project/setting-proposals/:id/reject': { POST: on((c, req) => click(c, c.rejectSetting(Number(req.params.id)))) },
-      
       '/api/c/:project/reshare': {
         POST: on(async (c, req) => {
           const { count, tags } = (await req.json().catch(() => ({}))) as { count?: number | null; tags?: unknown };

@@ -25,6 +25,11 @@ export const preferences = sqliteTable('preferences', {
 export class Preferences {
   constructor(private readonly db: Db) {}
 
+  /** The project the preference is on; none for one that does not exist. */
+  projectOf(id: number): string | undefined {
+    return this.db.select({ project: preferences.projectId }).from(preferences).where(eq(preferences.id, id)).get()?.project;
+  }
+
   /** The project's preferences, oldest first: those in the given states, or all. */
   of(projectId: string, states?: PreferenceState[]): Preference[] {
     return this.db

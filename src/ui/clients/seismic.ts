@@ -154,6 +154,28 @@ export const makeThreadCard = async (thread: number): Promise<Item> => (await ca
 /** Opens an answer's file with the system's app, or without `file` the thread's directory; only the machine Seismic runs on may. */
 export const openAnswerFile = (thread: number, file?: string): Promise<void> => call<void>('POST', `/api/v1/threads/${thread}/open`, file === undefined ? {} : { file }, false, TIMEOUT_MS);
 
+/** A rule of the owner's on the shown project, active at once, or with `target` one for that repository's CLAUDE.md. */
+export const addPreference = (text: string, target?: string): Promise<void> =>
+  call<void>('POST', '/api/v1/preferences', { project: shownProject(), text, ...(target ? { target } : {}) }, false, TIMEOUT_MS);
+
+/** Changes a preference, or deletes it with `null`. */
+export const setPreference = (id: number, text: string | null): Promise<void> =>
+  text === null ? call<void>('DELETE', `/api/v1/preferences/${id}`, undefined, false, TIMEOUT_MS) : call<void>('PATCH', `/api/v1/preferences/${id}`, { text }, false, TIMEOUT_MS);
+
+/** Accepts a proposed rule, in the owner's words and for the place they chose (a repository, `null` for the preferences) when they changed these. */
+export const acceptProposal = (id: number, text?: string, target?: string | null): Promise<void> =>
+  call<void>('POST', `/api/v1/preferences/${id}/accept`, { ...(text === undefined ? {} : { text }), ...(target === undefined ? {} : { target }) }, false, TIMEOUT_MS);
+
+/** Rejects a proposed rule. */
+export const rejectProposal = (id: number): Promise<void> => call<void>('POST', `/api/v1/preferences/${id}/reject`, undefined, false, TIMEOUT_MS);
+
+/** Takes a setting the work retrospective proposed, as it is or with the owner's `value`: on this machine, or into the repository for everyone. */
+export const takeSetting = (id: number, where: 'machine' | 'repository', value?: string | string[]): Promise<void> =>
+  call<void>('POST', `/api/v1/setting-proposals/${id}/take`, { where, ...(value === undefined ? {} : { value }) }, false, TIMEOUT_MS);
+
+/** Rejects a setting the work retrospective proposed. */
+export const rejectSetting = (id: number): Promise<void> => call<void>('POST', `/api/v1/setting-proposals/${id}/reject`, undefined, false, TIMEOUT_MS);
+
 /** The card's events, oldest first. */
 export const getCardEvents = async (id: string): Promise<CardEvent[]> => (await call<{ events: CardEvent[] }>('GET', `${getCardById(id)}/events`, undefined, false, TIMEOUT_MS)).events;
 

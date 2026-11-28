@@ -16,7 +16,7 @@ const store = new Store(':memory:');
 const routes = v1Routes({
   apiRequestService: new ApiRequestService({ isLocal: () => false }),
   cardService: new CardService(store.cardRepository, () => []),
-  projectService: new ProjectService(() => undefined, () => [], () => undefined),
+  projectService: new ProjectService(() => undefined, () => [], () => undefined, () => undefined, () => undefined),
   hintsService: new HintsService(store.hintRepository),
   configurationService: new ConfigurationService(undefined, undefined, undefined),
 });

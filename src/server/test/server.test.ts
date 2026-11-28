@@ -957,9 +957,9 @@ describe('„Merk dir“', () => {
     expect(collect).toMatchObject({ title: 'Add to CLAUDE.md', repo });
     expect(collect.body).toEndWith('- Tests auf Deutsch benennen.');
     
-    expect((await post(api('/preferences'), JSON.stringify({ text: 'Commits auf Englisch.', target: repo }))).status).toBe(204);
+    expect((await post('/api/v1/preferences', JSON.stringify({ project: board.project.id, text: 'Commits auf Englisch.', target: repo }))).status).toBe(204);
     expect(board.collecting(repo)!.body).toEndWith('- Tests auf Deutsch benennen.\n- Commits auf Englisch.');
-    expect(await codeOf(post(api('/preferences'), JSON.stringify({ text: 'X.', target: 'nope' })))).toBe('invalid');
+    expect(await codeOf(post('/api/v1/preferences', JSON.stringify({ project: board.project.id, text: 'X.', target: 'nope' })))).toBe('invalid');
     expect(board.preferencesText()).toBe('');
     project.rejectRule(waiting);
     expect(board.item(collect.id)!.queue).toBeTruthy();

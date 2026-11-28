@@ -158,6 +158,10 @@ Represents endpoints that are registered to the server, which can be called in a
     answer's thread (`POST /threads/:threadId/open`, with `POST /threads/:threadId/card` for "Make it a card") are for a caller on
     this machine only (`ApiRequestService.isCallerLocal`; others get a 403 `onlyHere`). Not moved yet: the servers of a card's files
     and demos and of a thread's files, `export`, `app/open` (a redirect).
+  - The owner's rules are `POST /api/v1/preferences` (`{ project, text, target? }`), `PATCH` and `DELETE`
+    `/preferences/:preferenceId`, and a proposed rule is decided with `POST /preferences/:preferenceId/accept`
+    or `/reject`; the setting proposals of the work retrospective with `POST /setting-proposals/:proposalId/take`
+    (`{ where, value? }`) or `/reject`. Their ids are global, so the URL names the project of its own.
   - Params name what they stand for (`:cardId`), never a bare `:id`.
   - A card's URL names the card alone, not its project: the server finds the project from the card
     (`CardService.getProjectRuntimeForCard`), so a call can't go to the wrong project when the page shows another.

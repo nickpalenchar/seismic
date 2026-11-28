@@ -818,24 +818,24 @@ describe('the configuration over HTTP', () => {
       const notices: string[] = [];
       b.onNotice((n) => notices.push(n.text));
 
-      expect((await post(`/api/c/web/setting-proposals/${run}/take`, { where: 'nowhere' })).status).toBe(400);
+      expect((await post(`/api/v1/setting-proposals/${run}/take`, { where: 'nowhere' })).status).toBe(400);
       
-      expect((await post(`/api/c/web/setting-proposals/${run}/take`, { where: 'machine', value: ' bun dev --port 4100 ' })).status).toBe(200);
+      expect((await post(`/api/v1/setting-proposals/${run}/take`, { where: 'machine', value: ' bun dev --port 4100 ' })).status).toBe(204);
       expect(c.repoSettings(web)).toEqual({ checks: ['bun test'], app: { run: 'bun dev --port 4100' } });
       expect(notices.at(-1)).toBe('“How to run the app” for web now applies on this machine.');
       
-      expect((await post(`/api/c/web/setting-proposals/${checks}/take`, { where: 'repository' })).body).toMatchObject({ branch: 'main' });
+      expect((await post(`/api/v1/setting-proposals/${checks}/take`, { where: 'repository' })).status).toBe(204);
       expect(JSON.parse(git(web, 'show', 'main:.seismic/settings.json'))).toEqual({ checks: ['bun test', 'bun run typecheck'] });
       expect(c.repoSettings(web)).toEqual({ app: { run: 'bun dev --port 4100' } });
       expect(notices.at(-1)).toBe('“Checks” for web is now in .seismic/settings.json on main and applies to everyone.');
-      expect((await post(`/api/c/web/setting-proposals/${setup}/reject`)).status).toBe(204);
+      expect((await post(`/api/v1/setting-proposals/${setup}/reject`)).status).toBe(204);
       expect(b.snapshot().settingProposals).toBeUndefined();
       expect(b.settingProposals().map((p) => [p.field, p.state, p.value])).toEqual([
         ['run', 'machine', 'bun dev --port 4100'],
         ['checks', 'repository', ['bun test', 'bun run typecheck']],
         ['setup', 'rejected', 'bun install'],
       ]);
-      expect(await post(`/api/c/web/setting-proposals/${setup}/take`, { where: 'machine' })).toMatchObject({ status: 400, body: { code: 'unknownSetting' } });
+      expect(await post(`/api/v1/setting-proposals/${setup}/take`, { where: 'machine' })).toMatchObject({ status: 400, body: { code: 'unknownSetting' } });
     } finally {
       at.stop(true);
       live.shutdown();

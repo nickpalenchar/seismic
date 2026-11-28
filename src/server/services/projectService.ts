@@ -10,6 +10,8 @@ export class ProjectService {
     private readonly projectById: (projectId: string) => ProjectRuntime | undefined,
     private readonly projects: () => ProjectRuntime[],
     private readonly projectOfChat: (chatId: number) => ProjectRuntime | undefined,
+    private readonly projectOfPreference: (preferenceId: number) => ProjectRuntime | undefined,
+    private readonly projectOfSettingProposal: (proposalId: number) => ProjectRuntime | undefined,
   ) {}
 
   /** The projects that run. */
@@ -44,6 +46,22 @@ export class ProjectService {
     const project = Number.isSafeInteger(thread) ? this.projects().find((candidate) => candidate.board.threadTalk(thread).length > 0) : undefined;
     if (!project) throw new NotFound('unknownThread', 'unknown thread');
     return { project, thread };
+  }
+
+  /** The project of this preference or rule proposal (its id as a URL gives it), and its number. */
+  async getProjectRuntimeForPreference(preferenceId: string): Promise<{ project: ProjectRuntime; preference: number }> {
+    const preference = Number(preferenceId);
+    const project = Number.isSafeInteger(preference) ? this.projectOfPreference(preference) : undefined;
+    if (!project) throw new NotFound('unknownPreference', 'unknown preference');
+    return { project, preference };
+  }
+
+  /** The project of this setting proposal (its id as a URL gives it), and its number. */
+  async getProjectRuntimeForSettingProposal(proposalId: string): Promise<{ project: ProjectRuntime; proposal: number }> {
+    const proposal = Number(proposalId);
+    const project = Number.isSafeInteger(proposal) ? this.projectOfSettingProposal(proposal) : undefined;
+    if (!project) throw new NotFound('unknownSetting', 'unknown setting proposal');
+    return { project, proposal };
   }
 
   /** The project of this chat (its id as a URL gives it), and the chat's number. */

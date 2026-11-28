@@ -24,6 +24,11 @@ export const settingProposals = sqliteTable('setting_proposals', {
 export class SettingProposals {
   constructor(private readonly db: Db) {}
 
+  /** The project the proposal is on; none for one that does not exist. */
+  projectOf(id: number): string | undefined {
+    return this.db.select({ project: settingProposals.projectId }).from(settingProposals).where(eq(settingProposals.id, id)).get()?.project;
+  }
+
   add(projectId: string, p: Omit<SettingProposal, 'id' | 'cards'> & { cards: string[] }): number {
     return this.db
       .insert(settingProposals)

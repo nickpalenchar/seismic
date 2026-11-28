@@ -130,7 +130,7 @@ const card: Renderer = (e, p) => (e.card ? <CardEntry e={e as InboxEntry & { car
 const rule: Renderer = (e, p) =>
   e.preference ? (
     <ProposalEntry e={e} unread={p.unread} onRead={p.onRead}>
-      <ProposalRow p={e.preference} items={e.proposalItems ?? []} rules={e.rules ?? []} repos={e.repos ?? []} project={e.project} onOpen={(i) => p.onProposalCard?.(e.project, i)} />
+      <ProposalRow p={e.preference} items={e.proposalItems ?? []} rules={e.rules ?? []} repos={e.repos ?? []} onOpen={(i) => p.onProposalCard?.(e.project, i)} />
     </ProposalEntry>
   ) : null;
 
@@ -140,7 +140,7 @@ const setting: Renderer = (e, p) => {
   const config = p.onProposalConfig;
   return (
     <ProposalEntry e={e} unread={p.unread} onRead={p.onRead}>
-      <SettingRow p={s} items={e.proposalItems ?? []} repo={e.repos?.find((r) => r.id === s.repo)} project={e.project} onOpen={(i) => p.onProposalCard?.(e.project, i)} onConfig={config ? () => config(e.project, s.repo, s.field) : undefined} />
+      <SettingRow p={s} items={e.proposalItems ?? []} repo={e.repos?.find((r) => r.id === s.repo)} onOpen={(i) => p.onProposalCard?.(e.project, i)} onConfig={config ? () => config(e.project, s.repo, s.field) : undefined} />
     </ProposalEntry>
   );
 };

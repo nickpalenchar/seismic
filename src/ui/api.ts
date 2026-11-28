@@ -375,18 +375,6 @@ export const api = {
   /** The issue for Seismic's makers as a small job writes it from the owner's words, reworking the draft so far; `app`: Seismic runs in its app. */
   writeWish: (w: { said: string; answer?: string; title?: string; body?: string; images?: string[]; app: boolean }) =>
     call<{ title: string; body: string; raw?: true; limitedUntil?: string }>('POST', at('/wish'), w),
-  /** A rule of the owner's, active at once, or with `target` one for that repository's CLAUDE.md. */
-  addPreference: (text: string, target?: string) => call<void>('POST', at('/preferences'), { text, ...(target ? { target } : {}) }),
-  /** Changes a preference, or deletes it with `null`. */
-  setPreference: (id: number, text: string | null) =>
-    text === null ? call<void>('DELETE', at(`/preferences/${id}`)) : call<void>('PATCH', at(`/preferences/${id}`), { text }),
-  /** Accepts a proposed rule, in the owner's words and for the place they chose (a repository, `null` for the preferences) when they changed these. */
-  acceptProposal: (id: number, text?: string, target?: string | null, project?: string) =>
-    call<void>('POST', project ? `/api/c/${encodeURIComponent(project)}/preferences/${id}/accept` : at(`/preferences/${id}/accept`), { ...(text === undefined ? {} : { text }), ...(target === undefined ? {} : { target }) }),
-  rejectProposal: (id: number, project?: string) => call<void>('POST', project ? `/api/c/${encodeURIComponent(project)}/preferences/${id}/reject` : at(`/preferences/${id}/reject`)),
-  /** Takes a setting the work retrospective proposed, as it is or with the owner's `value`: on this machine, or into the repository for everyone. */
-  takeSetting: (id: number, where: 'machine' | 'repository', value?: string | string[], project?: string) => call<unknown>('POST', project ? `/api/c/${encodeURIComponent(project)}/setting-proposals/${id}/take` : at(`/setting-proposals/${id}/take`), { where, ...(value === undefined ? {} : { value }) }),
-  rejectSetting: (id: number, project?: string) => call<void>('POST', project ? `/api/c/${encodeURIComponent(project)}/setting-proposals/${id}/reject` : at(`/setting-proposals/${id}/reject`)),
   /** Shares outdated pages again, the newest demos first: `count` of them, or all with null. */
   reshare: (count: number | null, tags = false) => call<void>('POST', at('/reshare'), { count, ...(tags ? { tags } : {}) }),
   stopReshare: () => call<void>('POST', at('/reshare/stop')),
