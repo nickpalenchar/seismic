@@ -39,6 +39,7 @@ import { projectPath } from './address';
 import { scrollBehavior } from './motion';
 import { Badge } from './components/badge';
 import { Callout, CalloutDescription } from './components/callout';
+import { AlertHint } from './components/hint';
 import { Button, CloseButton, IconButton, LinkButton } from './components/button';
 import { focusSettingsSheet } from './projectSettings/focus';
 import { ConfirmDialog, Dialog, DialogContent, DialogTitle } from './components/dialog';
@@ -220,10 +221,10 @@ export function ConfigDialog({ on, usage, onClose, onTalk, onConnect, onProjectS
         <div className={K.cfgMainClass}>
           <ConfigurationProblems problems={problems} />
           <section id="cfg-sec-defaults" role="tabpanel" className={K.cfgSecClass} hidden={section !== 'defaults'}>
-            <ProjectDefaultsBlock view={defaults} onSaved={setDefaults} onProjectSettings={() => { toSheet.current = true; onProjectSettings(); }} />
+            <ProjectDefaultsBlock view={defaults} onSaved={setDefaults} />
           </section>
           <section id="cfg-sec-agents" role="tabpanel" className={K.cfgSecClass} hidden={section !== 'agents'}>
-            <AgentsBlock on={on && section === 'agents'} />
+            <AgentsBlock on={on && section === 'agents'} onProjectSettings={() => { toSheet.current = true; onProjectSettings(); }} />
           </section>
           <section id="cfg-sec-harnesses" role="tabpanel" className={K.cfgSecClass} hidden={section !== 'harnesses'}>
             {on && section === 'harnesses' && <Harnesses usage={usage} />}
@@ -864,17 +865,10 @@ export function CodeReviewField({ value, onChange, bare }: { value: Partial<Code
  * Project defaults: what a project created from now on starts with, a value for every project setting
  * (`PROJECT_SETTINGS` on the server). Saved on each change; existing projects keep their own.
  */
-function ProjectDefaultsBlock({ view, onSaved, onProjectSettings }: { view: ProjectDefaultsView | null; onSaved: (v: ProjectDefaultsView) => void; onProjectSettings: () => void }) {
+function ProjectDefaultsBlock({ view, onSaved }: { view: ProjectDefaultsView | null; onSaved: (v: ProjectDefaultsView) => void }) {
   const [status, setStatus] = useState('');
   const c = t.config;
-  
-  const link = <LinkButton className="mb-4" onClick={onProjectSettings}>{c.defaults.openProjectSettings}</LinkButton>;
-  if (!view) return (
-    <>
-      <Head title={c.sections.defaults} />
-      {link}
-    </>
-  );
+  if (!view) return <Head title={c.sections.defaults} />;
   const save = async (d: ProjectSettings) => {
     setStatus('');
     try {
@@ -884,7 +878,7 @@ function ProjectDefaultsBlock({ view, onSaved, onProjectSettings }: { view: Proj
     }
   };
   
-  const fields: { [K in keyof ProjectDefaults]: ReactNode } = {
+  const fields: { [K in keyof Omit<ProjectDefaults, 'agents' | 'demoSite'>]: ReactNode } = {
     suggest: <SuggestField value={view.defaults.suggest} onChange={(suggest) => save({ suggest })} />,
     suggestLabels: <SuggestionField which="labels" value={view.defaults.suggestLabels} onChange={(suggestLabels) => save({ suggestLabels })} />,
     suggestCards: <SuggestionField which="cards" value={view.defaults.suggestCards} onChange={(suggestCards) => save({ suggestCards })} />,
@@ -893,11 +887,8 @@ function ProjectDefaultsBlock({ view, onSaved, onProjectSettings }: { view: Proj
     archive: <CardArchiveField value={view.defaults.archive} onChange={(archive) => save({ archive })} />,
     rightClick: <RightClickField value={view.defaults.rightClick} onChange={(rightClick) => save({ rightClick })} />,
     
-    agents: <Field label={c.defaults.agents}>{c.defaults.agentsValue}</Field>,
     codeReviews: <CodeReviewField value={view.defaults.codeReviews} onChange={(codeReviews) => save({ codeReviews })} />,
     modelFeedback: <ModelFeedbackField value={view.defaults.modelFeedback} onChange={(modelFeedback) => save({ modelFeedback })} />,
-    
-    demoSite: <Field label={t.config.projectSite.label}>{t.config.projectSite.defaults}</Field>,
   };
   return (
     <>
@@ -906,7 +897,6 @@ function ProjectDefaultsBlock({ view, onSaved, onProjectSettings }: { view: Proj
         <InfoIcon aria-hidden />
         <CalloutDescription>{c.defaults.hint}</CalloutDescription>
       </Callout>
-      {link}
       {Object.entries(fields).map(([k, field]) => (
         <Fragment key={k}>{field}</Fragment>
       ))}
@@ -922,7 +912,7 @@ const agentsHeadClass = 'text-muted-foreground text-xs pb-1';
 export const agentClass = 'cfg-agent flex flex-col py-2 px-0 text-base max-[900px]:col-span-full max-[900px]:pb-0.5 [.cs-agents_&]:pt-2.5 [.cs-agents_&]:pb-1';
 
 /** The model and effort of each group of agents: saved on each change, taken by the next agent that starts. */
-function AgentsBlock({ on }: { on: boolean }) {
+function AgentsBlock({ on, onProjectSettings }: { on: boolean; onProjectSettings: () => void }) {
   const connected = useConnectedHarnesses(on);
   const [view, setView] = useState<AgentsView | null>(null);
   const [catalogs, setCatalogs] = useState<Partial<Record<'codex' | 'agy', ModelInfo[]>>>({});
@@ -971,6 +961,9 @@ function AgentsBlock({ on }: { on: boolean }) {
   return (
     <>
       <Head title={a.title} hint={a.hint} file={view.file} />
+      <AlertHint hintId="agent-overrides" className="mb-4 max-w-[720px]">
+        {a.overridesHint} <LinkButton onClick={onProjectSettings}>{a.overridesLearnMore}</LinkButton>
+      </AlertHint>
       {codexOn && <p className="hint">{a.codexScope}</p>}
       {view.agents.worker.harness === 'codex' && (
         <>

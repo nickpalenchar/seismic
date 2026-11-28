@@ -13,6 +13,7 @@ export const HINT_REGISTRY = [
   { id: 'marks', description: 'The hint about marking a screenshot shows until a screenshot is first marked.' },
   { id: 'move-marked', description: 'The hint that marked cards move together shows until a marked card is first moved.' },
   { id: 'needs-you', description: 'The Needs you button in the top bar carries its name until it is first clicked.' },
+  { id: 'agent-overrides', description: 'In Settings → Agents, models and effort: these can be overridden per project in project settings, until closed.' },
   { id: 'paste', description: 'The hint that screenshots can be pasted shows under the field until one is pasted.' },
   { id: 'review-pr', description: 'Alert hint under the chat about asking for a pull-request review, until a review card is made.' },
   { id: 'seek-keys', description: 'Over a demo video: the ← and → keys jump in it, shown after a click on the controls until the keys are first used.' },

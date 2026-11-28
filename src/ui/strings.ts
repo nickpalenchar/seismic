@@ -1660,7 +1660,9 @@ const en = {
       codexAutoReview: 'Codex’s automatic review decides permissions',
       codexAutoReviewHint: 'On: what a Codex agent on a task wants to do outside its sandbox (network, a local server, git writes) is judged by Codex’s own reviewer, as auto mode does for Claude Code; no permission question reaches the card. Off: you are asked on the card each time.',
       codexScope: 'Preview: Codex uses its own login. SSH, folders without Git and contribution reviews are not supported yet; a repository’s .codex configuration is loaded only once you trust it in the configuration. Its usage limits show in the bar.',
-      hint: 'Choose a signed-in harness for each role, then its model and effort. Changes apply to new sessions.',
+      hint: 'Set a harness, model, and effort for each type of builtin agent each one uses. Changes apply to new sessions.',
+      overridesHint: 'These can be overridden per-project in project settings.',
+      overridesLearnMore: 'Learn more',
       model: 'Model',
       effort: 'Effort',
       roles: {
@@ -1694,9 +1696,6 @@ const en = {
     },
     defaults: {
       hint: 'These apply as defaults to every new project. They won’t affect existing project settings, and projects can always override these in their own configuration.',
-      openProjectSettings: 'Open project settings',
-      agents: 'Models',
-      agentsValue: 'as under Agents and models; a project can choose its own (the sliders in the bar)',
     },
     planBaselines: 'Plan git baseline',
     planBaselinesOn: 'Create plan tags',
@@ -2206,7 +2205,6 @@ const en = {
       ready: 'Ready: this project’s demos go to',
       failed: 'Creating it did not work:',
       saveFirst: 'Save the project first, so that it runs.',
-      defaults: 'Each project chooses it in its settings',
     },
     setup: {
       title: 'What demos need on this machine',
