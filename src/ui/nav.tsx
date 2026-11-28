@@ -8,7 +8,7 @@
 
 
 
-import { Archive, ArrowLeft, Bot, Car, ChartLine, Check, ChevronDown, ChevronRight, CircleHelp, Cog, FileCheck, Inbox, ListOrdered, Map as MapIcon, MessageCircleHeart, PanelLeftClose, PanelLeftOpen, Pause, Play, Plus, ScrollText, Settings, SquareMenu, SunMoon, Table2, Users, X } from 'lucide-react';
+import { Archive, ArrowLeft, Bot, Car, ChartLine, Check, ChevronDown, ChevronRight, CircleHelp, Cog, FileCheck, Inbox, ListOrdered, Map as MapIcon, MessageSquareHeart, PanelLeftClose, PanelLeftOpen, Pause, Play, Plus, ScrollText, Settings, SquareMenu, SunMoon, Table2, Users, X } from 'lucide-react';
 import { type ComponentProps, createContext, type ReactNode, type Ref, useContext, useLayoutEffect, useRef, useState } from 'react';
 import type { Canvas, ProjectInfo } from '../core/types';
 import { projectPath, switchTo } from './address';
@@ -462,7 +462,7 @@ function MenuBody({ floating, titlebar, phone, docked, ...p }: MenuProps & { flo
           {p.onConfig && <Entry icon={<Settings size={16} strokeWidth={2} aria-hidden />} label={m.settings} onClick={run(p.onConfig)} />}
           {(p.onHelp || p.onFeedback) && <li role="separator" className="mx-2.5 my-1.5 h-px bg-border" />}
           {p.onHelp && <Entry icon={<CircleHelp size={16} strokeWidth={2} aria-hidden />} label={m.help} onClick={run(p.onHelp)} />}
-          {p.onFeedback && <Entry icon={<MessageCircleHeart size={16} strokeWidth={2} aria-hidden />} label={t.wish.link} onClick={run(p.onFeedback)} />}
+          {p.onFeedback && <Entry icon={<MessageSquareHeart size={16} strokeWidth={2} aria-hidden />} label={t.wish.link} onClick={run(p.onFeedback)} />}
         </NavList>
         </div>
       </div>

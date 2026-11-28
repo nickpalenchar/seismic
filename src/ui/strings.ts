@@ -132,7 +132,7 @@ const en = {
     link: 'Give Feedback',
     draftOpen: 'draft open',
     legend: 'What is missing or broken: to the makers of Seismic, as an issue on GitHub',
-    title: 'A wish for the makers',
+    title: 'Give Feedback',
     placeholder: 'What is missing, or what does not work? Write or say it.',
     write: 'Write the draft',
     add: 'Add something: Seismic works it into the draft',
