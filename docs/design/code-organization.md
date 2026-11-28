@@ -66,14 +66,27 @@ which holds every table's query class and the multi-table writes.
 - There is one repository of each class per database, because each holds a cache that a second would
   leave stale. `DatabaseProvider.claim` refuses a second; `Store` builds the card and hint repositories,
   and the server hands those to whatever needs them. Nothing calls `new CardRepository` but its owner.
-- A route is given what it needs in its own constructor, as the whole object: the card routes take
-  `private readonly cardService: CardService` and call `this.cardService.getProjectRuntimeForCard(…)`,
-  not a helper on `HttpRoute` and not a field spread onto `this`. `HttpRoute` has no constructor and
-  holds no service: the card routes take `CardService`, the routes on a project, group, canvas or chat
-  `ProjectService`, the hint routes `HintsService`, the settings, configuration and agent routes
-  `ConfigurationService`. A service refuses an unknown thing with `NotFound` itself. `v1Routes` builds
-  every route with the one service it names. This is the shape a dependency-injection container
-  fills in later (`@inject(CardService)`). Decided 2026-11-27.
+- A route names the services it uses in its own constructor, each as a default parameter that asks
+  `singleton` for it: `constructor(private readonly cardService = singleton(CardService)) { super(); }`.
+  A route is never handed services it does not name, and nothing outside it lists them: `v1Routes()`
+  takes no arguments and does `new Route()` for each class, so a new route touches only its own file
+  and the list of classes in `routes/v1/index.ts`. The card routes take `CardService`, the routes on a
+  project, group, canvas or chat `ProjectService`, the hint routes `HintsService`, the settings,
+  configuration and agent routes `ConfigurationService`, the access routes `AccessService`. The whole
+  object is used: `this.cardService.getProjectRuntimeForCard(…)`, not a helper on `HttpRoute` and not a
+  field spread onto `this`. `HttpRoute` has no constructor and holds no service. A service refuses an
+  unknown thing with `NotFound` itself. Decided 2026-11-27; the `singleton` form 2026-11-28.
+- `src/server/lib/singleton.ts` is the container: `singleton(Class)` builds a class once, with no
+  arguments, and then hands out that instance; `provide(Class, instance)` puts in what cannot be built
+  from nothing; `resetSingletons()` forgets all of them. A service takes what it depends on the same
+  way (`constructor(private readonly cardRepository = singleton(Store).cardRepository, …)`), so a test
+  builds it with its own stand-ins by passing them. Classes with arguments no default can fill are
+  provided where the server starts (`serve` in `server.ts`: `Store`, `Access`, `ProjectRegistry`,
+  `ConfigurationService`, whose parts exist only in some runs); `singleton` refuses such a class, by
+  name, until it is provided. What the singletons hold per server (the store, the access gate, the
+  project registry) is state of one running server, so `serve` resets them first and a class resolves
+  them once, in its constructor, and keeps them: a second server in the same process (as the tests
+  start) then leaves the first as it was. Never resolve a singleton inside a method.
 - A repository wraps no query class: it is the query class, moved here as its table is converted.
   `schemas/` keeps the table definitions.
 
@@ -165,12 +178,15 @@ Represents endpoints that are registered to the server, which can be called in a
   - What the owner does to a whole project is under `/api/v1/projects/:projectId`: `pause`, `resume`, `restart`,
     `archive` (leave the configuration), `cards/archive` (`GET` its archive, `POST` archives the finished cards)
     and `reshare` (`POST`, `DELETE`, and `reshare/stop`).
+  - Who may reach Seismic from other devices is `/api/v1/access` (`GET`, `PUT`), `/access/pair` (`POST`) and
+    `/access/devices/:deviceId` (`DELETE`). Each is for the machine Seismic runs on (403 `onlyHere` elsewhere); only
+    `GET` answers a paired device, with the host's name alone.
   - Params name what they stand for (`:cardId`), never a bare `:id`.
   - A card's URL names the card alone, not its project: the server finds the project from the card
     (`CardService.getProjectRuntimeForCard`), so a call can't go to the wrong project when the page shows another.
   - `src/server/test/routes/v1.test.ts` checks that every file's route is at the URL its path names.
 - Routes extend the base class `HttpRoute` (`src/server/routes/httpRoute.ts`), are listed in
-  `routes/v1/index.ts`, and get what they need through the constructor.
+  `routes/v1/index.ts`, and name the services they use in their constructor (see above).
 - A write answers with JSON of the resource the UI keeps (`{ card }` for a card, as the project's
   snapshot shows it), so the page shows the change without waiting for the next snapshot.
 - The UI calls them through `src/ui/clients/seismic.ts`, which hands a card it got back to the

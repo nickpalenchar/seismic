@@ -1,11 +1,12 @@
-import type { ProjectService } from '../../../../../../services/projectService';
+import { ProjectService } from '../../../../../../services/projectService';
 import { HttpRoute, type RouteRequest } from '../../../../../httpRoute';
+import { singleton } from '../../../../../../lib/singleton';
 
 /** The owner no longer wants the step Seismic waits on a card for after the exchange ("Stop waiting"). */
 export class Unwait extends HttpRoute {
   readonly path = '/api/v1/chats/:chatId/exchanges/:exchangeId/unwait';
 
-  constructor(private readonly projectService: ProjectService) {
+  constructor(private readonly projectService = singleton(ProjectService)) {
     super();
   }
 

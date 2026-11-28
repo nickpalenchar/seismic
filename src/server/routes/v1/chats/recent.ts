@@ -1,5 +1,6 @@
-import type { ProjectService } from '../../../services/projectService';
+import { ProjectService } from '../../../services/projectService';
 import { HttpRoute, type RouteRequest } from '../../httpRoute';
+import { singleton } from '../../../lib/singleton';
 
 export interface RecentChatView {
   chat: { id: number; at: string } | null;
@@ -12,7 +13,7 @@ export interface RecentChatView {
 export class RecentChat extends HttpRoute {
   readonly path = '/api/v1/chats/recent';
 
-  constructor(private readonly projectService: ProjectService) {
+  constructor(private readonly projectService = singleton(ProjectService)) {
     super();
   }
 

@@ -1,8 +1,9 @@
 import { BadRequest } from '../../../../board';
 import { Forbidden } from '../../../../forbidden';
-import type { ApiRequestService } from '../../../../services/apiRequestService';
-import type { CardService } from '../../../../services/cardService';
+import { ApiRequestService } from '../../../../services/apiRequestService';
+import { CardService } from '../../../../services/cardService';
 import { HttpRoute, type RouteRequest } from '../../../httpRoute';
+import { singleton } from '../../../../lib/singleton';
 
 /**
  * "Open on the computer" on a file of the card's work (`{ file, show? }`), or with `show` "Show in
@@ -12,8 +13,8 @@ export class OpenFile extends HttpRoute {
   readonly path = '/api/v1/cards/:cardId/open';
 
   constructor(
-    private readonly cardService: CardService,
-    private readonly apiRequestService: ApiRequestService,
+    private readonly cardService = singleton(CardService),
+    private readonly apiRequestService = singleton(ApiRequestService),
   ) {
     super();
   }

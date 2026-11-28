@@ -6,7 +6,7 @@ import { useChatServer } from '../helpers/chatServer';
 
 const server = useChatServer();
 
-const serviceOf = () => new CardService(server.website().dataStore.cardRepository, () => [server.shop(), server.website()]);
+const serviceOf = () => new CardService(server.website().dataStore.cardRepository, { all: () => [server.shop(), server.website()] });
 
 test('finds the project a card is on; a deleted card only when asked', async () => {
   const service = serviceOf();

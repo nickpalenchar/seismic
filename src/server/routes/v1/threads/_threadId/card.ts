@@ -1,6 +1,7 @@
 import type { Item } from '../../../../../core/types';
-import type { ProjectService } from '../../../../services/projectService';
+import { ProjectService } from '../../../../services/projectService';
 import { HttpRoute, type RouteRequest } from '../../../httpRoute';
+import { singleton } from '../../../../lib/singleton';
 
 /**
  * "Make it a card": a looked-up thread moves onto a Question card, near the card whose log holds
@@ -10,7 +11,7 @@ import { HttpRoute, type RouteRequest } from '../../../httpRoute';
 export class ThreadCard extends HttpRoute {
   readonly path = '/api/v1/threads/:threadId/card';
 
-  constructor(private readonly projectService: ProjectService) {
+  constructor(private readonly projectService = singleton(ProjectService)) {
     super();
   }
 

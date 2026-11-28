@@ -1,12 +1,13 @@
 import type { OwnerSettingViews } from '../../../../core/types';
-import type { ConfigurationService } from '../../../services/configurationService';
+import { ConfigurationService } from '../../../services/configurationService';
 import { HttpRoute, type RouteRequest } from '../../httpRoute';
+import { singleton } from '../../../lib/singleton';
 
 /** One of the owner's system-level settings (`OWNER_SETTINGS`, as `settings.json` names it): read, and saved on its own. */
 export class Setting extends HttpRoute {
   readonly path = '/api/v1/settings/:settingName';
 
-  constructor(private readonly configurationService: ConfigurationService) {
+  constructor(private readonly configurationService = singleton(ConfigurationService)) {
     super();
   }
 

@@ -35,6 +35,11 @@ not how it is built; a change users notice updates them in the same change.
   failures.
 - `src/core/` is shared by server and UI (types, plan-doc parser, layout); `src/server/` is the
   Bun server with SQLite; `src/ui/` the React canvas, with `src/ui/components/` for UI pieces shared across views (starting with toasts: one store, one component, every toast goes through it); `src/adapters/` what Seismic knows of a repository (its defaults, its settings).
+- Server code gets its collaborators from `singleton` (`src/server/lib/singleton.ts`), as default
+  constructor parameters (`constructor(private readonly cardService = singleton(CardService))`): a
+  route names only the services it uses, `v1Routes()` takes none, and services take their own
+  dependencies the same way. What cannot be built without arguments is `provide`d once in `serve`.
+  Resolve in the constructor, never in a method (`docs/design/code-organization.md`).
 - The server's tests live in `src/server/test/`, mirroring the paths of the code they test
   (`src/server/llms/harnesses/agy.ts` → `src/server/test/llms/harnesses/agy.test.ts`); what they share
   is in `test/helpers/`, their data in `test/fixtures/`.

@@ -1,13 +1,14 @@
 import { BadRequest } from '../../../../board';
 import type { Item } from '../../../../../core/types';
-import type { CardService } from '../../../../services/cardService';
+import { CardService } from '../../../../services/cardService';
 import { HttpRoute, type RouteRequest } from '../../../httpRoute';
+import { singleton } from '../../../../lib/singleton';
 
 /** The owner sets when an accepted proposal starts (`at`, a time within the coming year), or with `null` takes the time back. Answered with the card. */
 export class StartAt extends HttpRoute {
   readonly path = '/api/v1/cards/:cardId/start-at';
 
-  constructor(private readonly cardService: CardService) {
+  constructor(private readonly cardService = singleton(CardService)) {
     super();
   }
 

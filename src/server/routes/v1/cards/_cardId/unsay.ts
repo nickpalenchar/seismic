@@ -1,13 +1,14 @@
 import { BadRequest } from '../../../../board';
 import type { Item } from '../../../../../core/types';
-import type { CardService } from '../../../../services/cardService';
+import { CardService } from '../../../../services/cardService';
 import { HttpRoute, type RouteRequest } from '../../../httpRoute';
+import { singleton } from '../../../../lib/singleton';
 
 /** The owner takes back words they said on the card (`id`: the event), while its agent has not read them. Answered with the card. */
 export class Unsay extends HttpRoute {
   readonly path = '/api/v1/cards/:cardId/unsay';
 
-  constructor(private readonly cardService: CardService) {
+  constructor(private readonly cardService = singleton(CardService)) {
     super();
   }
 

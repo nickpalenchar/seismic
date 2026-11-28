@@ -1,7 +1,8 @@
 import { BadRequest } from '../../../../board';
 import type { Item } from '../../../../../core/types';
-import type { CardService } from '../../../../services/cardService';
+import { CardService } from '../../../../services/cardService';
 import { HttpRoute, type RouteRequest } from '../../../httpRoute';
+import { singleton } from '../../../../lib/singleton';
 
 /**
  * The owner pauses the card's agent (`safePoint`: when its turn ends, not within it). Answered with
@@ -10,7 +11,7 @@ import { HttpRoute, type RouteRequest } from '../../../httpRoute';
 export class Pause extends HttpRoute {
   readonly path = '/api/v1/cards/:cardId/pause';
 
-  constructor(private readonly cardService: CardService) {
+  constructor(private readonly cardService = singleton(CardService)) {
     super();
   }
 

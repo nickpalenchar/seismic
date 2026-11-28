@@ -1,8 +1,11 @@
 import type { CardAction, Item } from '../../core/types';
 import { BadRequest } from '../board';
+import { singleton } from '../lib/singleton';
 import { NotFound } from '../notFound';
 import type { ProjectRuntime } from '../project';
+import { ProjectRegistry } from '../projectRegistry';
 import type { CardRepository } from '../repositories/cardRepository';
+import { Store } from '../store';
 
 /**
  * What is known of cards across the projects that run: which project each belongs to. A card that
@@ -11,14 +14,14 @@ import type { CardRepository } from '../repositories/cardRepository';
  */
 export class CardService {
   constructor(
-    private readonly cardRepository: CardRepository,
-    private readonly projects: () => ProjectRuntime[],
+    private readonly cardRepository: CardRepository = singleton(Store).cardRepository,
+    private readonly projectRegistry: Pick<ProjectRegistry, 'all'> = singleton(ProjectRegistry),
   ) {}
 
   /** The project the card is on; a deleted card counts only when `deleted`. */
   async getProjectRuntimeForCard(cardId: string, { deleted = false }: { deleted?: boolean } = {}): Promise<ProjectRuntime> {
     const card = await this.cardRepository.find(cardId);
-    const project = card && (!card.deleted_at || deleted) ? this.projects().find((candidate) => candidate.id === card.project_id) : undefined;
+    const project = card && (!card.deleted_at || deleted) ? this.projectRegistry.all().find((candidate) => candidate.id === card.project_id) : undefined;
     if (!project) throw new NotFound('unknownCard', 'unknown card');
     return project;
   }

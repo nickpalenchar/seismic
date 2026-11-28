@@ -1,6 +1,7 @@
 import type { ConfigSaved, ConfigView } from '../../../core/types';
-import type { ConfigurationService } from '../../services/configurationService';
+import { ConfigurationService } from '../../services/configurationService';
 import { HttpRoute, type RouteRequest } from '../httpRoute';
+import { singleton } from '../../lib/singleton';
 
 /**
  * Seismic's configuration: its projects and their repositories, as the Configuration sheet shows
@@ -11,7 +12,7 @@ import { HttpRoute, type RouteRequest } from '../httpRoute';
 export class Configuration extends HttpRoute {
   readonly path = '/api/v1/configuration';
 
-  constructor(private readonly configurationService: ConfigurationService) {
+  constructor(private readonly configurationService = singleton(ConfigurationService)) {
     super();
   }
 

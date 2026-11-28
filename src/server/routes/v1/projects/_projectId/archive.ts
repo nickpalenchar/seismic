@@ -1,6 +1,7 @@
 import type { ConfigSaved } from '../../../../../core/types';
-import type { ConfigurationService } from '../../../../services/configurationService';
+import { ConfigurationService } from '../../../../services/configurationService';
 import { HttpRoute, type RouteRequest } from '../../../httpRoute';
+import { singleton } from '../../../../lib/singleton';
 
 /**
  * "Archive project" from its settings sheet: the project leaves the configuration and stops; its
@@ -10,7 +11,7 @@ import { HttpRoute, type RouteRequest } from '../../../httpRoute';
 export class ArchiveProject extends HttpRoute {
   readonly path = '/api/v1/projects/:projectId/archive';
 
-  constructor(private readonly configurationService: ConfigurationService) {
+  constructor(private readonly configurationService = singleton(ConfigurationService)) {
     super();
   }
 

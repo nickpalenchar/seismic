@@ -7,13 +7,13 @@ const server = useChatServer();
 
 const serviceOf = () => {
   const projects = [server.shop(), server.website()];
-  return new ProjectService(
-    (id) => projects.find((project) => project.id === id),
-    () => projects,
-    (chat) => (chat === 7 ? server.shop() : undefined),
-    () => undefined,
-    () => undefined,
-  );
+  return new ProjectService({
+    get: (id) => projects.find((project) => project.id === id),
+    all: () => projects,
+    ofChat: (chat) => (chat === 7 ? server.shop() : undefined),
+    ofPreference: () => undefined,
+    ofSettingProposal: () => undefined,
+  });
 };
 
 test('finds a project by its id; none sent, or an unknown one, is refused', async () => {

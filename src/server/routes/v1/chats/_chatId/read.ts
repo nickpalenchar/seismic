@@ -1,12 +1,13 @@
 import { BadRequest } from '../../../../board';
-import type { ProjectService } from '../../../../services/projectService';
+import { ProjectService } from '../../../../services/projectService';
 import { HttpRoute, type RouteRequest } from '../../../httpRoute';
+import { singleton } from '../../../../lib/singleton';
 
 /** The owner saw the chat's answers: all of them, or (`{ ids }`) those exchanges. */
 export class Read extends HttpRoute {
   readonly path = '/api/v1/chats/:chatId/read';
 
-  constructor(private readonly projectService: ProjectService) {
+  constructor(private readonly projectService = singleton(ProjectService)) {
     super();
   }
 

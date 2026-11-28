@@ -1,11 +1,12 @@
-import type { ProjectService } from '../../../../services/projectService';
+import { ProjectService } from '../../../../services/projectService';
 import { HttpRoute, type RouteRequest } from '../../../httpRoute';
+import { singleton } from '../../../../lib/singleton';
 
 /** The cards (`{ cards }`) go onto the canvas, each at a free spot there. */
 export class CanvasCards extends HttpRoute {
   readonly path = '/api/v1/canvases/:canvasId/cards';
 
-  constructor(private readonly projectService: ProjectService) {
+  constructor(private readonly projectService = singleton(ProjectService)) {
     super();
   }
 

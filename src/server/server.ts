@@ -3,20 +3,18 @@
 import type { ServerWebSocket } from 'bun';
 import { extensionSettings, serverExtensions as extensions } from '../extensions/server';
 import { mkdtempSync, rmSync } from 'node:fs';
-import { hostname, tmpdir, userInfo } from 'node:os';
+import { tmpdir, userInfo } from 'node:os';
 import { join, resolve } from 'node:path';
-import { type ActivityPage, type AwayView, agentListens, type ProjectInfo, type ProjectSettingsView, type ClientMessage, type DeveloperView, type Harness, type Item, type MachineSectionId, type NewCard, type PageTags, type PendingRestart, type ServerMessage, type SpotInput, type TalkRef, isTalkRef, MAX_FILE_BYTES, needsYou, type Waiting, waitingIn } from '../core/types';
+import { type ActivityPage, agentListens, type ProjectInfo, type ProjectSettingsView, type ClientMessage, type DeveloperView, type Harness, type Item, type MachineSectionId, type NewCard, type PageTags, type PendingRestart, type ServerMessage, type SpotInput, type TalkRef, isTalkRef, MAX_FILE_BYTES, needsYou, type Waiting, waitingIn } from '../core/types';
 import { uiRoutes } from './ui';
 import { guarded, LOCAL_HOSTS, refusal } from './access';
 import { BadRequest } from './board';
 import { bunRoutes, respond } from './routes/httpRoute';
 import { v1Routes } from './routes/v1';
 import { OwnerSettings } from './ownerSettings';
-import { ApiRequestService } from './services/apiRequestService';
-import { CardService } from './services/cardService';
+import { provide, resetSingletons } from './lib/singleton';
+import { ProjectRegistry } from './projectRegistry';
 import { ConfigurationService } from './services/configurationService';
-import { ProjectService } from './services/projectService';
-import { HintsService } from './services/hintsService';
 import { type Dropped, findDropped, localImage } from './files';
 import type { ProjectRuntime } from './project';
 import { SiteSetup } from './siteSetup';
@@ -201,7 +199,10 @@ export function serve(
     );
   };
   const byId = new Map<string, ProjectRuntime>();
-  const cardService = new CardService(access.store.cardRepository, () => [...byId.values()]);
+  resetSingletons();
+  provide(Store, access.store);
+  provide(Access, access);
+  provide(ProjectRegistry, new ProjectRegistry(byId));
   const handOver = new HandOver();
   
   
@@ -366,18 +367,6 @@ export function serve(
         },
       })
     : undefined;
-  const projectOfChat = (chatId: number) => {
-    const projectId = [...byId.values()][0]?.dataStore.chats.projectOf(chatId);
-    return projectId === undefined ? undefined : byId.get(projectId);
-  };
-  const projectOfPreference = (id: number) => {
-    const projectId = [...byId.values()][0]?.dataStore.preferences.projectOf(id);
-    return projectId === undefined ? undefined : byId.get(projectId);
-  };
-  const projectOfSettingProposal = (id: number) => {
-    const projectId = [...byId.values()][0]?.dataStore.settingProposals.projectOf(id);
-    return projectId === undefined ? undefined : byId.get(projectId);
-  };
   /** A route on one project; an unknown project is a 404. */
   const on =
     (fn: (c: ProjectRuntime, req: Req) => unknown | Promise<unknown>) =>
@@ -488,6 +477,7 @@ export function serve(
     if (extensionRoutes[path]) throw new Error(`duplicate extension route: ${path}`);
     extensionRoutes[path] = Object.fromEntries(Object.entries(methods).map(([method, handler]) => [method, (req: Request) => handler(req, extensionContext)]));
   }
+  provide(ConfigurationService, new ConfigurationService(config, ownerSettings, config ? async (harness) => (offersCatalog(config, harness, machine) ? (harness === 'codex' ? codexModels() : agyModels()) : []) : undefined));
   const options = {
     port,
     hostname: '127.0.0.1',
@@ -498,13 +488,7 @@ export function serve(
       ...extensionRoutes,
       ...uiRoutes(development),
       
-      ...bunRoutes(v1Routes({
-        apiRequestService: new ApiRequestService(access),
-        cardService,
-        projectService: new ProjectService((id) => byId.get(id), () => projects.all(), projectOfChat, projectOfPreference, projectOfSettingProposal),
-        hintsService: new HintsService(access.store.hintRepository),
-        configurationService: new ConfigurationService(config, ownerSettings, config ? async (harness) => (offersCatalog(config, harness, machine) ? (harness === 'codex' ? codexModels() : agyModels()) : []) : undefined),
-      })),
+      ...bunRoutes(v1Routes()),
       
       '/login': { GET: (req, srv) => access.loginRoute(req, srv) },
       
@@ -519,15 +503,6 @@ export function serve(
       '/pair': { GET: (req, srv) => access.pairRoute(req, srv), POST: (req, srv) => access.pairRoute(req, srv) },
       
       '/api/pair': { POST: (req, srv) => access.pairApi(req, srv) },
-      
-      '/api/access': {
-        GET: (req, srv) => (access.isLocal(req, srv) ? handle(() => access.view()) : Response.json({ local: false, host: hostname() } satisfies AwayView)),
-        PUT: async (req, srv) => (access.isLocal(req, srv) ? handle(async () => access.save(await req.json())) : onlyHere()),
-      },
-      '/api/access/pair': { POST: (req, srv) => (access.isLocal(req, srv) ? handle(() => access.pair()) : onlyHere()) },
-      '/api/access/devices/:id': { DELETE: (req, srv) => (access.isLocal(req, srv) ? handle(() => ({ removed: access.remove(req.params.id) })) : onlyHere()) },
-      
-      
       
       '/icons/180.png': { GET: () => new Response(Bun.file(icon180), { headers: { 'cache-control': 'max-age=86400' } }) },
       '/icons/512.png': { GET: () => new Response(Bun.file(icon512), { headers: { 'cache-control': 'max-age=86400' } }) },

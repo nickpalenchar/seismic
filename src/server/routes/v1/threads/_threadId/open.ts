@@ -1,7 +1,8 @@
 import { Forbidden } from '../../../../forbidden';
-import type { ApiRequestService } from '../../../../services/apiRequestService';
-import type { ProjectService } from '../../../../services/projectService';
+import { ApiRequestService } from '../../../../services/apiRequestService';
+import { ProjectService } from '../../../../services/projectService';
 import { HttpRoute, type RouteRequest } from '../../../httpRoute';
+import { singleton } from '../../../../lib/singleton';
 
 /**
  * "Show in folder", or a click on an answer's file (`{ file? }`): opened with the system's app on
@@ -11,8 +12,8 @@ export class OpenThread extends HttpRoute {
   readonly path = '/api/v1/threads/:threadId/open';
 
   constructor(
-    private readonly projectService: ProjectService,
-    private readonly apiRequestService: ApiRequestService,
+    private readonly projectService = singleton(ProjectService),
+    private readonly apiRequestService = singleton(ApiRequestService),
   ) {
     super();
   }

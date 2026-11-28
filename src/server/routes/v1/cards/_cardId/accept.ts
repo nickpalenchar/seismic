@@ -1,13 +1,14 @@
 import { BadRequest } from '../../../../board';
 import type { CardAction, Item } from '../../../../../core/types';
-import type { CardService } from '../../../../services/cardService';
+import { CardService } from '../../../../services/cardService';
 import { HttpRoute, type RouteRequest } from '../../../httpRoute';
+import { singleton } from '../../../../lib/singleton';
 
 /** The owner accepts the proposal: `start: false` only accepts it, `idea` makes it an idea, `picks` answers its questions, `agent` is the one that starts it. Answered with the card. */
 export class Accept extends HttpRoute {
   readonly path = '/api/v1/cards/:cardId/accept';
 
-  constructor(private readonly cardService: CardService) {
+  constructor(private readonly cardService = singleton(CardService)) {
     super();
   }
 

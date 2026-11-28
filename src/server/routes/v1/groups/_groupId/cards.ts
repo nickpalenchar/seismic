@@ -1,11 +1,12 @@
-import type { ProjectService } from '../../../../services/projectService';
+import { ProjectService } from '../../../../services/projectService';
 import { HttpRoute, type RouteRequest } from '../../../httpRoute';
+import { singleton } from '../../../../lib/singleton';
 
 /** The cards (`{ cards }`) go into the group, which holds cards of its own canvas only. */
 export class GroupCards extends HttpRoute {
   readonly path = '/api/v1/groups/:groupId/cards';
 
-  constructor(private readonly projectService: ProjectService) {
+  constructor(private readonly projectService = singleton(ProjectService)) {
     super();
   }
 

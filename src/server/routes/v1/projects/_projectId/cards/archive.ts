@@ -1,12 +1,13 @@
 import type { Item } from '../../../../../../core/types';
-import type { ProjectService } from '../../../../../services/projectService';
+import { ProjectService } from '../../../../../services/projectService';
 import { HttpRoute, type RouteRequest } from '../../../../httpRoute';
+import { singleton } from '../../../../../lib/singleton';
 
 /** The project's archive: `GET` lists its cards, the most recently archived first (`{ cards }`); `POST` archives every finished card of the owner's (`{ ids }`). */
 export class ProjectCardsArchive extends HttpRoute {
   readonly path = '/api/v1/projects/:projectId/cards/archive';
 
-  constructor(private readonly projectService: ProjectService) {
+  constructor(private readonly projectService = singleton(ProjectService)) {
     super();
   }
 

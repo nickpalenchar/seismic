@@ -1,12 +1,13 @@
 import type { Item } from '../../../../../core/types';
-import type { CardService } from '../../../../services/cardService';
+import { CardService } from '../../../../services/cardService';
 import { HttpRoute, type RouteRequest } from '../../../httpRoute';
+import { singleton } from '../../../../lib/singleton';
 
 /** The owner takes the card out of the parking lot. Answered with the card. */
 export class Unpark extends HttpRoute {
   readonly path = '/api/v1/cards/:cardId/unpark';
 
-  constructor(private readonly cardService: CardService) {
+  constructor(private readonly cardService = singleton(CardService)) {
     super();
   }
 

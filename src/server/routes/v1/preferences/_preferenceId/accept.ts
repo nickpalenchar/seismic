@@ -1,6 +1,7 @@
 import { BadRequest } from '../../../../board';
-import type { ProjectService } from '../../../../services/projectService';
+import { ProjectService } from '../../../../services/projectService';
 import { HttpRoute, type RouteRequest } from '../../../httpRoute';
+import { singleton } from '../../../../lib/singleton';
 
 /**
  * The owner accepts a proposed rule, as it is or in their words (`{ text?, target? }`; `target`: a
@@ -9,7 +10,7 @@ import { HttpRoute, type RouteRequest } from '../../../httpRoute';
 export class AcceptPreference extends HttpRoute {
   readonly path = '/api/v1/preferences/:preferenceId/accept';
 
-  constructor(private readonly projectService: ProjectService) {
+  constructor(private readonly projectService = singleton(ProjectService)) {
     super();
   }
 

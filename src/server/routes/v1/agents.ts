@@ -1,7 +1,8 @@
 import type { ModelInfo } from '../../../core/types';
 import { BadRequest } from '../../board';
-import type { AgentHarness, ConfigurationService } from '../../services/configurationService';
+import { type AgentHarness, ConfigurationService } from '../../services/configurationService';
 import { HttpRoute, type RouteRequest } from '../httpRoute';
+import { singleton } from '../../lib/singleton';
 
 const HARNESSES: readonly AgentHarness[] = ['codex', 'agy'];
 
@@ -13,7 +14,7 @@ const HARNESSES: readonly AgentHarness[] = ['codex', 'agy'];
 export class Agents extends HttpRoute {
   readonly path = '/api/v1/agents';
 
-  constructor(private readonly configurationService: ConfigurationService) {
+  constructor(private readonly configurationService = singleton(ConfigurationService)) {
     super();
   }
 

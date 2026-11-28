@@ -1,7 +1,8 @@
 import { BadRequest } from '../../../board';
 import type { ChatModel } from '../../../../core/types';
-import type { ProjectService } from '../../../services/projectService';
+import { ProjectService } from '../../../services/projectService';
 import { HttpRoute, type RouteRequest } from '../../httpRoute';
+import { singleton } from '../../../lib/singleton';
 
 const MODEL_PATTERN = /^(?:codex|agy):[A-Za-z0-9_.:/-]{1,200}$/;
 const CLAUDE_MODELS = ['default', 'fable', 'opus', 'sonnet', 'haiku'];
@@ -10,7 +11,7 @@ const CLAUDE_MODELS = ['default', 'fable', 'opus', 'sonnet', 'haiku'];
 export class Chat extends HttpRoute {
   readonly path = '/api/v1/chats/:chatId';
 
-  constructor(private readonly projectService: ProjectService) {
+  constructor(private readonly projectService = singleton(ProjectService)) {
     super();
   }
 

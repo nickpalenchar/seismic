@@ -1,12 +1,13 @@
 import type { CardEvent } from '../../../../../core/types';
-import type { CardService } from '../../../../services/cardService';
+import { CardService } from '../../../../services/cardService';
 import { HttpRoute, type RouteRequest } from '../../../httpRoute';
+import { singleton } from '../../../../lib/singleton';
 
 /** The card's events, oldest first: what happened on it, as its history shows them. Answered with `{ events }`. */
 export class Events extends HttpRoute {
   readonly path = '/api/v1/cards/:cardId/events';
 
-  constructor(private readonly cardService: CardService) {
+  constructor(private readonly cardService = singleton(CardService)) {
     super();
   }
 

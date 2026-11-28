@@ -1,12 +1,13 @@
 import type { Canvas } from '../../../core/types';
-import type { ProjectService } from '../../services/projectService';
+import { ProjectService } from '../../services/projectService';
 import { HttpRoute, type RouteRequest } from '../httpRoute';
+import { singleton } from '../../lib/singleton';
 
 /** A new canvas on a project (`{ project, name, icon? }`), last in its order, answered with the canvas. */
 export class Canvases extends HttpRoute {
   readonly path = '/api/v1/canvases';
 
-  constructor(private readonly projectService: ProjectService) {
+  constructor(private readonly projectService = singleton(ProjectService)) {
     super();
   }
 

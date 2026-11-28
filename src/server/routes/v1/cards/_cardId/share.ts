@@ -4,8 +4,9 @@
 
 import type { CardAction, Item } from '../../../../../core/types';
 import { BadRequest } from '../../../../board';
-import type { CardService } from '../../../../services/cardService';
+import { CardService } from '../../../../services/cardService';
 import { HttpRoute, type RouteRequest } from '../../../httpRoute';
+import { singleton } from '../../../../lib/singleton';
 
 /**
  * The card's demo page. `PATCH` sets "Share on approval"; `POST` shares a demo now (`demo`: its number, `add`:
@@ -14,7 +15,7 @@ import { HttpRoute, type RouteRequest } from '../../../httpRoute';
 export class Share extends HttpRoute {
   readonly path = '/api/v1/cards/:cardId/share';
 
-  constructor(private readonly cardService: CardService) {
+  constructor(private readonly cardService = singleton(CardService)) {
     super();
   }
 

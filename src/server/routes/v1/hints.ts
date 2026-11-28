@@ -1,11 +1,12 @@
-import type { HintsService } from '../../services/hintsService';
+import { HintsService } from '../../services/hintsService';
 import { HttpRoute } from '../httpRoute';
+import { singleton } from '../../lib/singleton';
 
 /** The hints the owner has seen, as the page loads them once; DELETE brings every hint back. */
 export class HintsRoute extends HttpRoute {
   readonly path = '/api/v1/hints';
 
-  constructor(private readonly hintsService: HintsService) {
+  constructor(private readonly hintsService = singleton(HintsService)) {
     super();
   }
 

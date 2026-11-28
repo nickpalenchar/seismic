@@ -4,7 +4,7 @@
 
 
 import type { CardDiff } from '../../core/diff';
-import type { AgentSetting, Canvas, CardAction, CardEvent, Feedback, FeedbackAnswer, PlanHistory, Skill, Group, ManualAnchor, CardPatch, ChatElsewhere, ModelInfo, ConfigSaved, ConfigView, Item, OwnerSetting, OwnerSettingChanges, OwnerSettingViews, ProjectConfig } from '../../core/types';
+import type { AgentSetting, Canvas, CardAction, CardEvent, Feedback, FeedbackAnswer, PlanHistory, Skill, Group, ManualAnchor, CardPatch, ChatElsewhere, ModelInfo, ConfigSaved, ConfigView, AccessView, AwayView, Pairing, RemoteSetting, Item, OwnerSetting, OwnerSettingChanges, OwnerSettingViews, ProjectConfig } from '../../core/types';
 import { agentSettingsSaved, call, cardBack, cardRemoved, cardSaved, projectOf, shownProject, snapshotsOf } from '../api';
 
 
@@ -206,6 +206,20 @@ export const stopReshare = (): Promise<void> => call<void>('POST', `/api/v1/proj
 
 /** "Ausblenden": puts away what the finished run says, and the notice of outdated pages until a newer change. */
 export const dismissReshare = (): Promise<void> => call<void>('DELETE', `/api/v1/projects/${encodeURIComponent(shownProject())}/reshare`, undefined, false, TIMEOUT_MS);
+
+/** The access settings: in full on this machine, only the host's name elsewhere. */
+export const getAccess = async (): Promise<AccessView | AwayView> => (await call<{ access: AccessView | AwayView }>('GET', '/api/v1/access', undefined, false, TIMEOUT_MS)).access;
+
+/** Saves who may reach this Seismic from other devices (from this machine only). */
+export const saveAccess = async (remote: RemoteSetting | null): Promise<AccessView> =>
+  (await call<{ access: AccessView }>('PUT', '/api/v1/access', { remote }, false, TIMEOUT_MS)).access;
+
+/** Opens a pairing for a new device (from this machine only). */
+export const pairDevice = async (): Promise<Pairing> => (await call<{ pairing: Pairing }>('POST', '/api/v1/access/pair', undefined, false, TIMEOUT_MS)).pairing;
+
+/** Removes a paired device (from this machine only). */
+export const removeDevice = (id: string): Promise<{ removed: boolean }> =>
+  call<{ removed: boolean }>('DELETE', `/api/v1/access/devices/${encodeURIComponent(id)}`, undefined, false, TIMEOUT_MS);
 
 /** The card's events, oldest first. */
 export const getCardEvents = async (id: string): Promise<CardEvent[]> => (await call<{ events: CardEvent[] }>('GET', `${getCardById(id)}/events`, undefined, false, TIMEOUT_MS)).events;

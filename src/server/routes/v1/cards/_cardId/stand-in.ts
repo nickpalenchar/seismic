@@ -1,6 +1,7 @@
 import type { WorkerSupervisor } from '../../../../workerSupervisor/workerSupervisor';
-import type { CardService } from '../../../../services/cardService';
+import { CardService } from '../../../../services/cardService';
 import { HttpRoute, type RouteRequest } from '../../../httpRoute';
+import { singleton } from '../../../../lib/singleton';
 
 /**
  * A script acts as the card's agent, in a scratch Seismic whose workers are idle (`{ say }`, `{ tool, args }`,
@@ -9,7 +10,7 @@ import { HttpRoute, type RouteRequest } from '../../../httpRoute';
 export class StandIn extends HttpRoute {
   readonly path = '/api/v1/cards/:cardId/stand-in';
 
-  constructor(private readonly cardService: CardService) {
+  constructor(private readonly cardService = singleton(CardService)) {
     super();
   }
 

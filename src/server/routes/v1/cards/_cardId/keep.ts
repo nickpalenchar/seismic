@@ -1,12 +1,13 @@
 import type { Item } from '../../../../../core/types';
-import type { CardService } from '../../../../services/cardService';
+import { CardService } from '../../../../services/cardService';
 import { HttpRoute, type RouteRequest } from '../../../httpRoute';
+import { singleton } from '../../../../lib/singleton';
 
 /** The owner keeps the superseded card. Answered with the card. */
 export class Keep extends HttpRoute {
   readonly path = '/api/v1/cards/:cardId/keep';
 
-  constructor(private readonly cardService: CardService) {
+  constructor(private readonly cardService = singleton(CardService)) {
     super();
   }
 

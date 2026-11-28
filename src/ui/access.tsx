@@ -7,7 +7,7 @@ import { Cloud, Monitor, Smartphone, Tablet } from 'lucide-react';
 import { Fragment, type ReactNode, useEffect, useState } from 'react';
 import { encode } from 'uqr';
 import type { AccessView, RemoteSetting } from '../core/types';
-import { api } from './api';
+import { getAccess, pairDevice, removeDevice, saveAccess } from './clients/seismic';
 import { Field, Head } from './config';
 import { clock, failText, shortDay, t } from './strings';
 import { Button, CloseButton, ExternalLink } from './components/button';
@@ -47,7 +47,7 @@ function useAccess(on: boolean): [AccessView | null, (v: AccessView) => void, st
     if (!on) return;
     let live = true;
     const load = () =>
-      api.access().then((v) => {
+      getAccess().then((v) => {
         if (!live) return;
         if (!v.local) return setAway(v.host);
         const json = JSON.stringify(v);
@@ -81,7 +81,7 @@ function Reach({ view, onView }: { view: AccessView; onView: (v: AccessView) => 
     setBusy(true);
     setStatus('');
     try {
-      onView(await api.saveAccess(remote));
+      onView(await saveAccess(remote));
     } catch (e) {
       setStatus(failText(e));
     } finally {
@@ -233,7 +233,7 @@ export function AccessSection({ on, onConnect }: { on: boolean; onConnect: () =>
   const remove = async (id: string) => {
     setStatus('');
     try {
-      await api.removeDevice(id);
+      await removeDevice(id);
       setView({ ...view, devices: view.devices.filter((d) => d.id !== id) });
     } catch (e) {
       setStatus(failText(e));
@@ -290,9 +290,9 @@ export function PhoneDialog({ onClose, onSection }: { onClose: () => void; onSec
   useEffect(() => {
     if (!view?.address || pairing || asked) return;
     setAsked(true);
-    api.pair().then((p) => setView({ ...view, pairing: p }), console.error).finally(() => setAsked(false));
+    pairDevice().then((p) => setView({ ...view, pairing: p }), console.error).finally(() => setAsked(false));
   }, [view?.address, pairing?.code]);
-  const another = () => api.pair().then((p) => view && setView({ ...view, pairing: p }), console.error);
+  const another = () => pairDevice().then((p) => view && setView({ ...view, pairing: p }), console.error);
   let body: ReactNode;
   if (!view) body = null;
   else if (!view.address)

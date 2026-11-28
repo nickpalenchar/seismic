@@ -1,13 +1,14 @@
 import { BadRequest } from '../../../../board';
 import type { CardAction, Item } from '../../../../../core/types';
-import type { CardService } from '../../../../services/cardService';
+import { CardService } from '../../../../services/cardService';
 import { HttpRoute, type RouteRequest } from '../../../httpRoute';
+import { singleton } from '../../../../lib/singleton';
 
 /** The owner moves the card in the queue (`earlier`: toward the front, by `places`, one by default). Answered with the card. */
 export class Reorder extends HttpRoute {
   readonly path = '/api/v1/cards/:cardId/reorder';
 
-  constructor(private readonly cardService: CardService) {
+  constructor(private readonly cardService = singleton(CardService)) {
     super();
   }
 

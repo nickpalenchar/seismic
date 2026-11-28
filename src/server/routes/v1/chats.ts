@@ -1,6 +1,7 @@
 import type { ChatElsewhere } from '../../../core/types';
-import type { ProjectService } from '../../services/projectService';
+import { ProjectService } from '../../services/projectService';
 import { HttpRoute, type RouteRequest } from '../httpRoute';
+import { singleton } from '../../lib/singleton';
 
 /**
  * The chats with Seismic: every project's, the latest first (the menu's "all projects"), and a new
@@ -10,7 +11,7 @@ import { HttpRoute, type RouteRequest } from '../httpRoute';
 export class Chats extends HttpRoute {
   readonly path = '/api/v1/chats';
 
-  constructor(private readonly projectService: ProjectService) {
+  constructor(private readonly projectService = singleton(ProjectService)) {
     super();
   }
 

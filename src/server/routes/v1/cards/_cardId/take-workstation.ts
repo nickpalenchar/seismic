@@ -1,12 +1,13 @@
 import type { Item } from '../../../../../core/types';
-import type { CardService } from '../../../../services/cardService';
+import { CardService } from '../../../../services/cardService';
 import { HttpRoute, type RouteRequest } from '../../../httpRoute';
+import { singleton } from '../../../../lib/singleton';
 
 /** The owner lets the card take the workstation another card holds. Answered with the card. */
 export class TakeWorkstation extends HttpRoute {
   readonly path = '/api/v1/cards/:cardId/take-workstation';
 
-  constructor(private readonly cardService: CardService) {
+  constructor(private readonly cardService = singleton(CardService)) {
     super();
   }
 

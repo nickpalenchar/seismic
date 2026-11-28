@@ -1,10 +1,12 @@
 import { isHintId } from '../../registries/hintRegistry';
 import { BadRequest } from '../board';
+import { singleton } from '../lib/singleton';
 import type { HintRepository } from '../repositories/hintRepository';
+import { Store } from '../store';
 
 /** Which hints the owner has seen: what the page loads once and keeps in memory. */
 export class HintsService {
-  constructor(private readonly hints: HintRepository) {}
+  constructor(private readonly hints: HintRepository = singleton(Store).hintRepository) {}
 
   /** The ids of every hint seen, registered ones only: a stored id the registry no longer lists is left out. */
   async getSeenHints(): Promise<string[]> {

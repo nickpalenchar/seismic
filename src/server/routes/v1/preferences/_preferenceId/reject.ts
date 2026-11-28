@@ -1,11 +1,12 @@
-import type { ProjectService } from '../../../../services/projectService';
+import { ProjectService } from '../../../../services/projectService';
 import { HttpRoute, type RouteRequest } from '../../../httpRoute';
+import { singleton } from '../../../../lib/singleton';
 
 /** The owner rejects a proposed rule. */
 export class RejectPreference extends HttpRoute {
   readonly path = '/api/v1/preferences/:preferenceId/reject';
 
-  constructor(private readonly projectService: ProjectService) {
+  constructor(private readonly projectService = singleton(ProjectService)) {
     super();
   }
 

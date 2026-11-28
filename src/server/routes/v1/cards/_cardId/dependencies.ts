@@ -1,12 +1,13 @@
 import type { ManualAnchor } from '../../../../../core/types';
-import type { CardService } from '../../../../services/cardService';
+import { CardService } from '../../../../services/cardService';
 import { HttpRoute, type RouteRequest } from '../../../httpRoute';
+import { singleton } from '../../../../lib/singleton';
 
 /** The owner draws an arrow from the card to another (`{ to, anchor? }`: the edges and place it was drawn at). */
 export class Dependencies extends HttpRoute {
   readonly path = '/api/v1/cards/:cardId/dependencies';
 
-  constructor(private readonly cardService: CardService) {
+  constructor(private readonly cardService = singleton(CardService)) {
     super();
   }
 

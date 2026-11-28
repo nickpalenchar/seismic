@@ -401,7 +401,7 @@ export class Access implements Gate {
     const device = this.device(req);
     if (device) {
       this.from.set(req, device.id);
-      if (route.startsWith('/api/access') && !(route === '/api/access' && req.method === 'GET'))
+      if (route.startsWith('/api/v1/access') && !(route === '/api/v1/access' && req.method === 'GET'))
         return Response.json({ code: 'onlyHere', error: 'only on the machine Seismic runs on' }, { status: 403 });
       return null;
     }

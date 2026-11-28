@@ -325,13 +325,13 @@ const startProxy = (port = proxyPort) => {
   });
 };
 const code = async () => {
-  const response = await asOwner('/api/access/pair', { method: 'POST' });
-  const endpoint = `POST ${remoteUrl}/api/access/pair (HTTP ${response.status})`;
+  const response = await asOwner('/api/v1/access/pair', { method: 'POST' });
+  const endpoint = `POST ${remoteUrl}/api/v1/access/pair (HTTP ${response.status})`;
   const data = await response.json().catch(error => {
     throw new Error(`${endpoint} did not return pairing JSON: ${messageOf(error)}`, { cause: error });
   });
-  expect(typeof data?.code === 'string' && data.code, `${endpoint} did not return a pairing code`);
-  return data.code as string;
+  expect(typeof data?.pairing?.code === 'string' && data.pairing.code, `${endpoint} did not return a pairing code`);
+  return data.pairing.code as string;
 };
 
 
@@ -729,7 +729,7 @@ async function checkApp() {
     .filter(([key]) => !/^(SEISMIC|OBEYA)_SUPERVISED$/.test(key))) as Record<string, string>, join(dir, 'remote.stderr'));
   remote = remoteServer.child;
   await remoteServer.ready(serverReady(remoteProjects, ownerHeaders(remoteHome), 60_000));
-  await asOwner('/api/access', { method: 'PUT', body: JSON.stringify({ remote: { via: 'hosts', hosts: ['localhost'] } }) });
+  await asOwner('/api/v1/access', { method: 'PUT', body: JSON.stringify({ remote: { via: 'hosts', hosts: ['localhost'] } }) });
   proxy.server = startProxy();
 
   const server = startTerminal(oldPort);

@@ -1,5 +1,6 @@
-import type { ProjectService } from '../../../../services/projectService';
+import { ProjectService } from '../../../../services/projectService';
 import { HttpRoute, type RouteRequest } from '../../../httpRoute';
+import { singleton } from '../../../../lib/singleton';
 
 /**
  * The owner pauses the project's agents: each one at work pauses at a safe point, and until they
@@ -8,7 +9,7 @@ import { HttpRoute, type RouteRequest } from '../../../httpRoute';
 export class PauseProject extends HttpRoute {
   readonly path = '/api/v1/projects/:projectId/pause';
 
-  constructor(private readonly projectService: ProjectService) {
+  constructor(private readonly projectService = singleton(ProjectService)) {
     super();
   }
 

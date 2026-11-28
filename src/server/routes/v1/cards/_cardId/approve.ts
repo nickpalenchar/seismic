@@ -1,7 +1,8 @@
 import { BadRequest } from '../../../../board';
 import type { Item } from '../../../../../core/types';
-import type { CardService } from '../../../../services/cardService';
+import { CardService } from '../../../../services/cardService';
 import { HttpRoute, type RouteRequest } from '../../../httpRoute';
+import { singleton } from '../../../../lib/singleton';
 
 /**
  * The owner approves the card's work (`direct`: onto main where it would go out as a pull request).
@@ -12,7 +13,7 @@ import { HttpRoute, type RouteRequest } from '../../../httpRoute';
 export class Approve extends HttpRoute {
   readonly path = '/api/v1/cards/:cardId/approve';
 
-  constructor(private readonly cardService: CardService) {
+  constructor(private readonly cardService = singleton(CardService)) {
     super();
   }
 

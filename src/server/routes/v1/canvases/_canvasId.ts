@@ -1,6 +1,7 @@
 import type { Canvas } from '../../../../core/types';
-import type { ProjectService } from '../../../services/projectService';
+import { ProjectService } from '../../../services/projectService';
 import { HttpRoute, type RouteRequest } from '../../httpRoute';
+import { singleton } from '../../../lib/singleton';
 
 /**
  * One canvas: `PATCH` renames it, changes its icon or moves it in the order (`{ name?, icon?, position? }`),
@@ -9,7 +10,7 @@ import { HttpRoute, type RouteRequest } from '../../httpRoute';
 export class CanvasById extends HttpRoute {
   readonly path = '/api/v1/canvases/:canvasId';
 
-  constructor(private readonly projectService: ProjectService) {
+  constructor(private readonly projectService = singleton(ProjectService)) {
     super();
   }
 

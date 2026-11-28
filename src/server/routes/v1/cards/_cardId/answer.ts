@@ -1,7 +1,8 @@
 import { BadRequest } from '../../../../board';
 import type { CardAction, Item } from '../../../../../core/types';
-import type { CardService } from '../../../../services/cardService';
+import { CardService } from '../../../../services/cardService';
 import { HttpRoute, type RouteRequest } from '../../../httpRoute';
+import { singleton } from '../../../../lib/singleton';
 
 /**
  * The owner answers the question the card waits on. `text`, and `picks` (the options chosen),
@@ -11,7 +12,7 @@ import { HttpRoute, type RouteRequest } from '../../../httpRoute';
 export class Answer extends HttpRoute {
   readonly path = '/api/v1/cards/:cardId/answer';
 
-  constructor(private readonly cardService: CardService) {
+  constructor(private readonly cardService = singleton(CardService)) {
     super();
   }
 

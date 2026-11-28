@@ -1,9 +1,7 @@
 
-import type { ApiRequestService } from '../../services/apiRequestService';
-import type { CardService } from '../../services/cardService';
-import type { ConfigurationService } from '../../services/configurationService';
-import type { HintsService } from '../../services/hintsService';
-import type { ProjectService } from '../../services/projectService';
+import { AccessRoute } from './access';
+import { Device } from './access/devices/_deviceId';
+import { PairDevice } from './access/pair';
 import type { HttpRoute } from '../httpRoute';
 import { Agents } from './agents';
 import { Card } from './cards/_cardId';
@@ -113,20 +111,10 @@ import { HintSeen } from './hints/_hintId';
 import { Settings } from './settings';
 import { Setting } from './settings/_settingName';
 
-interface V1Services {
-  apiRequestService: ApiRequestService;
-  cardService: CardService;
-  projectService: ProjectService;
-  hintsService: HintsService;
-  configurationService: ConfigurationService;
-}
-
-/** The routes, each given the services it names in its own constructor. */
-export function v1Routes({ apiRequestService, cardService, projectService, hintsService, configurationService }: V1Services): HttpRoute[] {
-  const withCards = [Card, Undo, Name, Arrange, TakeWorkstation, KeepWorkstation, AsIdea, Release, Reorder, Unsay, Ask, Consult, PageTags, Unaccept, DismissDuplicate, ApproveMerge, Separate, Dismiss, Keep, Unbuild, StayHere, SplitOff, PlanDoc, Park, Unpark, Drop, Discard, Accept, Merge, Revise, Discuss, Build, Prototype, BuildPrototype, CodeReview, ReopenReviewItem, SkipCodeReview, StopCodeReview, EditHeld, Fold, HandOff, KeepMain, PushChanges, PushMain, Answer, Approve, Message, Pause, Resume, Snooze, StartAt, Wake, Archive, Dequeue, Restore, Share, Start, Stop, Unarchive, Dependencies, Dependency, Ungroup, Groups, Events, Skills, Diff, Versions, App, Plan, History, FeedbackRoute, StandIn, DemoRebuilt].map((Route) => new Route(cardService));
-  const withProjects = [Chats, Chat, Open, Read, Unwait, RecentChat, Canvases, CanvasById, CanvasCards, GroupById, GroupCards, ThreadCard, Preferences, Preference, AcceptPreference, RejectPreference, TakeSettingProposal, RejectSettingProposal, PauseProject, ResumeProject, RestartProject, ProjectCardsArchive, Reshare, StopReshare].map((Route) => new Route(projectService));
-  const withHints = [HintsRoute, HintSeen].map((Route) => new Route(hintsService));
-  const withConfiguration = [Configuration, Settings, Setting, Agents, ArchiveProject].map((Route) => new Route(configurationService));
-  const withRequests = [new OpenFile(cardService, apiRequestService), new OpenThread(projectService, apiRequestService)];
-  return [...withCards, ...withRequests, ...withProjects, ...withHints, ...withConfiguration, new Health()];
+/**
+ * The routes of API v1. Each takes the services it uses in its own constructor, from `singleton`
+ * (see `lib/singleton.ts`): none is given more than it names.
+ */
+export function v1Routes(): HttpRoute[] {
+  return [Card, Undo, Name, Arrange, TakeWorkstation, KeepWorkstation, AsIdea, Release, Reorder, Unsay, Ask, Consult, PageTags, Unaccept, DismissDuplicate, ApproveMerge, Separate, Dismiss, Keep, Unbuild, StayHere, SplitOff, PlanDoc, Park, Unpark, Drop, Discard, Accept, Merge, Revise, Discuss, Build, Prototype, BuildPrototype, CodeReview, ReopenReviewItem, SkipCodeReview, StopCodeReview, EditHeld, Fold, HandOff, KeepMain, PushChanges, PushMain, Answer, Approve, Message, Pause, Resume, Snooze, StartAt, Wake, Archive, Dequeue, Restore, Share, Start, Stop, Unarchive, Dependencies, Dependency, Ungroup, Groups, Events, Skills, Diff, Versions, App, Plan, History, FeedbackRoute, StandIn, DemoRebuilt, Chats, Chat, Open, Read, Unwait, RecentChat, Canvases, CanvasById, CanvasCards, GroupById, GroupCards, ThreadCard, Preferences, Preference, AcceptPreference, RejectPreference, TakeSettingProposal, RejectSettingProposal, PauseProject, ResumeProject, RestartProject, ProjectCardsArchive, Reshare, StopReshare, HintsRoute, HintSeen, Configuration, Settings, Setting, Agents, ArchiveProject, AccessRoute, PairDevice, Device, OpenFile, OpenThread, Health].map((Route) => new Route());
 }

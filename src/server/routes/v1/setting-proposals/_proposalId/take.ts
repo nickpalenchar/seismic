@@ -1,5 +1,6 @@
-import type { ProjectService } from '../../../../services/projectService';
+import { ProjectService } from '../../../../services/projectService';
 import { HttpRoute, type RouteRequest } from '../../../httpRoute';
+import { singleton } from '../../../../lib/singleton';
 
 /**
  * The owner takes a setting the work retrospective proposed (`{ where, value? }`): as it is or with
@@ -8,7 +9,7 @@ import { HttpRoute, type RouteRequest } from '../../../httpRoute';
 export class TakeSettingProposal extends HttpRoute {
   readonly path = '/api/v1/setting-proposals/:proposalId/take';
 
-  constructor(private readonly projectService: ProjectService) {
+  constructor(private readonly projectService = singleton(ProjectService)) {
     super();
   }
 

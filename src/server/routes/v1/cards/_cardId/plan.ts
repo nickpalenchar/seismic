@@ -1,11 +1,12 @@
-import type { CardService } from '../../../../services/cardService';
+import { CardService } from '../../../../services/cardService';
 import { HttpRoute, type RouteRequest } from '../../../httpRoute';
+import { singleton } from '../../../../lib/singleton';
 
 /** A plan's plan doc as written. Answered with `{ plan }`. */
 export class Plan extends HttpRoute {
   readonly path = '/api/v1/cards/:cardId/plan';
 
-  constructor(private readonly cardService: CardService) {
+  constructor(private readonly cardService = singleton(CardService)) {
     super();
   }
 

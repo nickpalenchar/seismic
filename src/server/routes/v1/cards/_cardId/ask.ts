@@ -1,13 +1,14 @@
 import { BadRequest } from '../../../../board';
 import type { CardAction, Item } from '../../../../../core/types';
-import type { CardService } from '../../../../services/cardService';
+import { CardService } from '../../../../services/cardService';
 import { HttpRoute, type RouteRequest } from '../../../httpRoute';
+import { singleton } from '../../../../lib/singleton';
 
 /** The owner asks the Question card's thread: `text`, and `spoken`, `images` and `replyTo` as for a message. Answered with the card. */
 export class Ask extends HttpRoute {
   readonly path = '/api/v1/cards/:cardId/ask';
 
-  constructor(private readonly cardService: CardService) {
+  constructor(private readonly cardService = singleton(CardService)) {
     super();
   }
 

@@ -1,6 +1,7 @@
 import { BadRequest } from '../../../../board';
-import type { ProjectService } from '../../../../services/projectService';
+import { ProjectService } from '../../../../services/projectService';
 import { HttpRoute, type RouteRequest } from '../../../httpRoute';
+import { singleton } from '../../../../lib/singleton';
 
 /**
  * Shares outdated pages again, the newest demos first: `POST` with `{ count, tags? }` (`count` a
@@ -9,7 +10,7 @@ import { HttpRoute, type RouteRequest } from '../../../httpRoute';
 export class Reshare extends HttpRoute {
   readonly path = '/api/v1/projects/:projectId/reshare';
 
-  constructor(private readonly projectService: ProjectService) {
+  constructor(private readonly projectService = singleton(ProjectService)) {
     super();
   }
 

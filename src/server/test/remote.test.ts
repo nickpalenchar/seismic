@@ -58,10 +58,10 @@ const local = (path: string, init: RequestInit = {}) => asOwner(() => server).fe
 /** What `tailscale serve` sends on: from 127.0.0.1, under the tailnet name, forwarded. */
 const viaTailnet = (path: string, headers: Record<string, string> = {}, init: RequestInit = {}) =>
   fetch(new URL(path, server.url), { redirect: 'manual', ...init, headers: { host: NAME, 'x-forwarded-for': '100.64.0.7', 'x-forwarded-host': NAME, 'x-forwarded-proto': 'https', 'user-agent': IPHONE, ...headers } });
-const view = async () => (await (await local('/api/access')).json()) as AccessView;
+const view = async () => ((await (await local('/api/v1/access')).json()) as { access: AccessView }).access;
 const turnOn = async (remote: unknown = { via: 'tailscale' }) =>
-  (await (await local('/api/access', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ remote }) })).json()) as AccessView;
-const pairing = async () => (await (await local('/api/access/pair', { method: 'POST' })).json()) as Pairing;
+  ((await (await local('/api/v1/access', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ remote }) })).json()) as { access: AccessView }).access;
+const pairing = async () => ((await (await local('/api/v1/access/pair', { method: 'POST' })).json()) as { pairing: Pairing }).pairing;
 const cookieOf = (res: Response) => res.headers.get('set-cookie')!.split(';')[0]!;
 const opens = (headers: Record<string, string>) =>
   new Promise<WebSocket | null>((done) => {
@@ -216,7 +216,7 @@ describe('pairing', () => {
   });
 
   test('the code from the QR code pairs the phone once; it then opens the project, until it is removed', async () => {
-    expect((await local('/api/access/pair', { method: 'POST' })).status).toBe(400);
+    expect((await local('/api/v1/access/pair', { method: 'POST' })).status).toBe(400);
     await turnOn();
     const p = await pairing();
     expect(p.code).toMatch(/^\d{6}$/);
@@ -245,7 +245,7 @@ describe('pairing', () => {
     const closed = new Promise((r) => (ws!.onclose = r));
 
     
-    expect(await (await local(`/api/access/devices/${v.devices[0]!.id}`, { method: 'DELETE' })).json()).toEqual({ removed: true });
+    expect(await (await local(`/api/v1/access/devices/${v.devices[0]!.id}`, { method: 'DELETE' })).json()).toEqual({ removed: true });
     await closed;
     expect((await viaTailnet('/', { cookie })).status).toBe(401);
     expect((await view()).devices).toEqual([]);
@@ -530,7 +530,7 @@ describe('pairing', () => {
     keep(await viaTailnet(`/pair?code=${(await pairing()).code}`, { cookie: header() }));
     keep(late);
     expect((await viaTailnet('/api/projects', { cookie: header() })).status).toBe(200);
-    await local(`/api/access/devices/${(await view()).devices[0]!.id}`, { method: 'DELETE' });
+    await local(`/api/v1/access/devices/${(await view()).devices[0]!.id}`, { method: 'DELETE' });
     expect((await viaTailnet('/api/projects', { cookie: header() })).status).toBe(401);
   });
 
@@ -600,7 +600,7 @@ describe('pairing', () => {
     expect((await viaTailnet('/api/projects', { ...port, cookie: both })).status).toBe(200);
     expect((await viaTailnet('/pair', { ...port, cookie: both })).status).toBe(303);
     const [older, newer] = (await view()).devices.map((d) => d.id);
-    expect(await (await local(`/api/access/devices/${newer}`, { method: 'DELETE' })).json()).toEqual({ removed: true });
+    expect(await (await local(`/api/v1/access/devices/${newer}`, { method: 'DELETE' })).json()).toEqual({ removed: true });
     
     expect((await viaTailnet('/api/projects', { ...port, cookie: both })).status).toBe(401);
     expect((await viaTailnet('/', { ...port, cookie: both })).status).toBe(401);
@@ -615,7 +615,7 @@ describe('pairing', () => {
     expect(renamed).toStartWith('seismic-device-https.');
     expect((await viaTailnet('/api/projects', { cookie: `${bare}; ${renamed}` })).status).toBe(200);
     const last = (await view()).devices.at(-1)!.id;
-    await local(`/api/access/devices/${last}`, { method: 'DELETE' });
+    await local(`/api/v1/access/devices/${last}`, { method: 'DELETE' });
     expect((await viaTailnet('/api/projects', { cookie: `${bare}; ${renamed}` })).status).toBe(401);
     expect((await viaTailnet('/api/projects', { cookie: bare })).status).toBe(200);
     
@@ -637,8 +637,8 @@ describe('pairing', () => {
     const other = serve([otherProject], { transcriber: { transcribe: async () => ({ text: '', doubtful: false }) } }, 0, false, undefined, undefined, undefined, undefined, undefined, undefined, otherAccess);
     try {
       const otherLocal = (path: string, init: RequestInit = {}) => asOwner(() => other).fetch(new URL(path, other.url), init);
-      await otherLocal('/api/access', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ remote: { via: 'hosts', hosts: [NAME] } }) });
-      const otherCode = async () => ((await (await otherLocal('/api/access/pair', { method: 'POST' })).json()) as Pairing).code;
+      await otherLocal('/api/v1/access', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ remote: { via: 'hosts', hosts: [NAME] } }) });
+      const otherCode = async () => ((await (await otherLocal('/api/v1/access/pair', { method: 'POST' })).json()) as { pairing: Pairing }).pairing.code;
 
       
       const jar = new Map<string, { value: string; secure: boolean }>();
@@ -979,13 +979,13 @@ describe('pairing', () => {
       const other = serve([otherProject], { transcriber: { transcribe: async () => ({ text: '', doubtful: false }) } }, 0, false, undefined, undefined, undefined, undefined, undefined, undefined, otherAccess);
       try {
         const otherLocal = (path: string, init: RequestInit = {}) => asOwner(() => other).fetch(new URL(path, other.url), init);
-        await otherLocal('/api/access', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ remote: { via: 'hosts', hosts: [NAME] } }) });
+        await otherLocal('/api/v1/access', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ remote: { via: 'hosts', hosts: [NAME] } }) });
         const seismics = {
           [`${NAME}:8443`]: { server, code: async () => (await pairing()).code, devices: async () => (await view()).devices },
           [`${NAME}:9443`]: {
             server: other,
-            code: async () => ((await (await otherLocal('/api/access/pair', { method: 'POST' })).json()) as Pairing).code,
-            devices: async () => ((await (await otherLocal('/api/access')).json()) as AccessView).devices,
+            code: async () => ((await (await otherLocal('/api/v1/access/pair', { method: 'POST' })).json()) as { pairing: Pairing }).pairing.code,
+            devices: async () => ((await (await otherLocal('/api/v1/access')).json()) as { access: AccessView }).access.devices,
           },
         };
         type At = keyof typeof seismics;
@@ -1077,11 +1077,11 @@ describe('pairing', () => {
     await turnOn();
     const cookie = cookieOf(await viaTailnet(`/pair?code=${(await pairing()).code}`));
     const own = { cookie, origin: `https://${NAME}`, 'content-type': 'application/json' };
-    expect(await (await viaTailnet('/api/access', { cookie })).json()).toEqual({ local: false, host: hostname() });
-    expect((await viaTailnet('/api/access/pair', own, { method: 'POST' })).status).toBe(403);
-    expect((await viaTailnet('/api/access', own, { method: 'PUT', body: JSON.stringify({ remote: null }) })).status).toBe(403);
+    expect(await (await viaTailnet('/api/v1/access', { cookie })).json()).toEqual({ access: { local: false, host: hostname() } });
+    expect((await viaTailnet('/api/v1/access/pair', own, { method: 'POST' })).status).toBe(403);
+    expect((await viaTailnet('/api/v1/access', own, { method: 'PUT', body: JSON.stringify({ remote: null }) })).status).toBe(403);
     const id = (await view()).devices[0]!.id;
-    expect((await viaTailnet(`/api/access/devices/${id}`, own, { method: 'DELETE' })).status).toBe(403);
+    expect((await viaTailnet(`/api/v1/access/devices/${id}`, own, { method: 'DELETE' })).status).toBe(403);
     
     expect((await viaTailnet('/api/c/main/cards', { ...own, origin: 'https://evil.example', 'sec-fetch-site': 'cross-site' }, { method: 'POST', body: '{}' })).status).toBe(403);
     
@@ -1143,7 +1143,7 @@ describe('push', () => {
 
     
     expect(push.subscribed((await view()).devices[0]!.id)).toBe(true);
-    await local(`/api/access/devices/${(await view()).devices[0]!.id}`, { method: 'DELETE' });
+    await local(`/api/v1/access/devices/${(await view()).devices[0]!.id}`, { method: 'DELETE' });
     expect(store.devices.pushes()).toEqual([]);
   });
 
@@ -1199,7 +1199,7 @@ describe('on another address', () => {
     expect(cookie).toStartWith(`seismic-device-http-${server.port}.`);
     expect((await there(`${at}/api/projects`, { cookie })).status).toBe(200);
     
-    expect((await there(`${at}/api/access/pair`, { cookie, origin: at, 'sec-fetch-site': 'same-origin' }, { method: 'POST' })).status).toBe(403);
+    expect((await there(`${at}/api/v1/access/pair`, { cookie, origin: at, 'sec-fetch-site': 'same-origin' }, { method: 'POST' })).status).toBe(403);
     expect((await there(link)).status).toBe(401);
   });
 

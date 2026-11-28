@@ -1,6 +1,7 @@
 import { BadRequest } from '../../board';
-import type { ProjectService } from '../../services/projectService';
+import { ProjectService } from '../../services/projectService';
 import { HttpRoute, type RouteRequest } from '../httpRoute';
+import { singleton } from '../../lib/singleton';
 
 /**
  * A rule of the owner's, active at once (`{ project, text, target? }`), or with `target` one for that
@@ -9,7 +10,7 @@ import { HttpRoute, type RouteRequest } from '../httpRoute';
 export class Preferences extends HttpRoute {
   readonly path = '/api/v1/preferences';
 
-  constructor(private readonly projectService: ProjectService) {
+  constructor(private readonly projectService = singleton(ProjectService)) {
     super();
   }
 

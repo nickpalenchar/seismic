@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { api } from './api';
+import { getAccess } from './clients/seismic';
 import { phoneView } from './phoneEnvironment';
 import { failText, t } from './strings';
 import { Button } from './components/button';
@@ -7,7 +8,7 @@ import { Input } from './components/input';
 
 
 let local: Promise<boolean> | undefined;
-const onThisMachine = () => (local ??= api.access().then((v) => v.local, () => true));
+const onThisMachine = () => (local ??= getAccess().then((v) => v.local, () => true));
 
 
 const reauthClass = 'reauthenticate flex items-center flex-wrap gap-x-3 gap-y-2 mt-2.5 [--button-bg:var(--card)] [&>div]:basis-full [&_code]:[overflow-wrap:anywhere] [&_code]:whitespace-normal';

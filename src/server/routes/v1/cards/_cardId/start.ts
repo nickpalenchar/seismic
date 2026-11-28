@@ -1,7 +1,8 @@
 import { BadRequest } from '../../../../board';
 import type { AgentSetting, Item } from '../../../../../core/types';
-import type { CardService } from '../../../../services/cardService';
+import { CardService } from '../../../../services/cardService';
 import { HttpRoute, type RouteRequest } from '../../../httpRoute';
+import { singleton } from '../../../../lib/singleton';
 
 /**
  * The owner starts the card: Seismic judges when its agent can begin (`agent`: the harness, model
@@ -12,7 +13,7 @@ import { HttpRoute, type RouteRequest } from '../../../httpRoute';
 export class Start extends HttpRoute {
   readonly path = '/api/v1/cards/:cardId/start';
 
-  constructor(private readonly cardService: CardService) {
+  constructor(private readonly cardService = singleton(CardService)) {
     super();
   }
 
