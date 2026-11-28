@@ -107,15 +107,29 @@ fn neighbour(address: Ipv4Addr, mask: Ipv4Addr, own: &[Ipv4Addr]) -> Option<Ipv4
     return Some(Ipv4Addr::from_bits(address.to_bits() ^ host)).filter(fits);
   }
   let network = address.to_bits() & mask.to_bits();
-  // host numbers 1 up to the last but one: neither the network address nor the broadcast;
-  // each own address skips one, so one more try than there are finds one where the subnet has
-  // room, and a bounded scan past addresses that are no hosts keeps a strange mask cheap
+  // Host numbers 1 up to the last but one omit the network and broadcast addresses.
+  // First-octet host bits occupy the highest positions in the spread number. Skip whole
+  // blocks in 0/8, loopback and multicast rather than counting their addresses as tries.
+  // Within a valid block, every rejected address is ours, so scanning past those is bounded
+  // by the number of addresses this Mac holds, even on a very large subnet.
   let hosts = (1u64 << host.count_ones()) - 1;
-  (1..hosts).take(TRIES).map(|n| Ipv4Addr::from_bits(network | spread(n as u32, host))).find(fits)
+  let block_size = 1u64 << (host & 0x00ff_ffff).count_ones();
+  let blocks = 1u64 << (host >> 24).count_ones();
+  for block in 0..blocks {
+    let start = block * block_size;
+    let first = ((network | spread(start as u32, host)) >> 24) as u8;
+    if first == 0 || first == 127 || (224..=239).contains(&first) {
+      continue;
+    }
+    for n in start.max(1)..((block + 1) * block_size).min(hosts) {
+      let candidate = Ipv4Addr::from_bits(network | spread(n as u32, host));
+      if fits(&candidate) {
+        return Some(candidate);
+      }
+    }
+  }
+  None
 }
-
-/// How many addresses of a subnet `neighbour` looks at, at most.
-const TRIES: usize = 4096;
 
 /// An address a datagram can go to as one host: not 0/8 (this network), the loopback, multicast
 /// or the limited broadcast.
@@ -406,6 +420,13 @@ mod tests {
     assert_eq!(at([126, 0, 0, 2], [254, 255, 255, 252]), Some(Ipv4Addr::new(126, 0, 0, 1)));
     let lower: Vec<Ipv4Addr> = [1, 2, 3].map(|h| Ipv4Addr::new(126, 0, 0, h)).into();
     assert_eq!(neighbour(lower[0], Ipv4Addr::new(254, 255, 255, 252), &lower), None);
+    // The invalid 0/8 block contains far more than 4,096 addresses; the next block is usable.
+    assert_eq!(at([1, 10, 0, 1], [254, 255, 0, 0]), Some(Ipv4Addr::new(1, 10, 0, 0)));
+    let mine = [Ipv4Addr::new(1, 10, 0, 0), Ipv4Addr::new(1, 10, 0, 1)];
+    assert_eq!(neighbour(mine[1], Ipv4Addr::new(254, 255, 0, 0), &mine), Some(Ipv4Addr::new(1, 10, 0, 2)));
+    // An interface can hold the first 4,096 hosts without losing the next neighbour.
+    let many: Vec<Ipv4Addr> = (1u16..=4096).map(|n| Ipv4Addr::new(10, 1, (n >> 8) as u8, n as u8)).collect();
+    assert_eq!(neighbour(many[0], Ipv4Addr::new(255, 255, 0, 0), &many), Some(Ipv4Addr::new(10, 1, 16, 1)));
     // past .0.21 to .0.23 the next host is .1.20, not .0.24 outside the subnet
     let mine: Vec<Ipv4Addr> = [21, 22, 23].map(|h| Ipv4Addr::new(192, 168, 0, h)).into();
     assert_eq!(neighbour(mine[0], Ipv4Addr::new(255, 255, 254, 252), &mine), Some(Ipv4Addr::new(192, 168, 1, 20)));
