@@ -117,6 +117,9 @@ pub(crate) struct Seismic {
   first: Mutex<Option<String>>,
   /// The owner's answer on the screen about a server the app did not start (foreign.rs).
   foreign: foreign::Choice,
+  /// The projects file the server starts with, where it is not the home's own: the one a server the
+  /// owner had the app shut down ran with (foreign.rs).
+  config: Mutex<Option<PathBuf>>,
 }
 
 impl Seismic {
@@ -380,6 +383,10 @@ fn start_server(app: &AppHandle, home: &Path, port: u16, log: &(fs::File, PathBu
   if seismic_env("HOME").is_some() {
     cmd.env("SEISMIC_HOME", home).env("OBEYA_HOME", home);
   }
+  // the configuration file of a server the owner had the app shut down (foreign.rs)
+  if let Some(config) = app.state::<Arc<Seismic>>().config.lock().unwrap().clone() {
+    cmd.arg("--config").arg(config);
+  }
   cmd
     .args(["--port", &port.to_string()])
     // its entry in the home says so (`orphaned`)
@@ -450,13 +457,15 @@ fn serve(app: AppHandle, seismic: Arc<Seismic>, updates: Arc<update::Updates>, h
       app.exit(0);
       return;
     }
-    if let Some(port) = running(&home) {
-      if foreign::refused_in(&home) {
-        if foreign::refuse(&app, &seismic, &home, port) {
-          continue;
-        }
-        return;
+    // a server the window may not show holds the home while its process runs, even through a
+    // moment it does not answer
+    if let Some(port) = foreign::refused_port(&home) {
+      if foreign::refuse(&app, &seismic, &home, port) {
+        continue;
       }
+      return;
+    }
+    if let Some(port) = running(&home) {
       attach(port, false);
       update::server_ready(&updates);
       if matches!(watch(&app, &seismic, &home), Started::Ended) {

@@ -280,7 +280,13 @@ cycling through terminals.
   Windows and Linux have no such permissions: there the app shows any server on the home, and
   Settings has neither control. A stop the server refuses (`POST /api/stop` not answering
   `stopping: true`) counts as failed, on the screen and for Quit alike, rather than as a stop to
-  wait for.
+  wait for. The refused server holds the home while the process its entry names runs: a moment
+  without an answer does not end the screen (only its entry going, or 30 s without an answer, 90
+  while it restarts, as `watch` waits). After a shutdown the app's server starts with that
+  server's projects file (`--config`, from its `GET /api/v1/configuration`) where it was not the
+  home's; one with repositories from its command line has none, and the screen says the saved
+  projects come instead. Leaving a server page for the screen goes through the attachment
+  decision, as a host switch does.
   Servers an app started, a crashed app's included (the takeover), are shown as before. Rejected:
   refusing with a dialog only, which left `bun start` developers no way to use the app on their
   server; stopping the foreign server without asking, which could cut a running agent short.

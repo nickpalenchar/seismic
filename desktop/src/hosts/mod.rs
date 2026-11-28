@@ -822,6 +822,40 @@ pub fn connect_local(app: &AppHandle, port: u16, page: Url, handed_over: bool) -
   attached
 }
 
+/// Shows `page`, one the shell bundles, in this machine's place: where that holds a server's page,
+/// only once the page lets it go (an upload in progress: wait, discard or go back), as a switch does.
+/// Runs on the server watcher thread; a remote host in the window stays.
+pub fn leave_local(app: &AppHandle, page: Url) -> Result<(), String> {
+  let state = shell(app);
+  let turn = {
+    let mut views = state.views.lock().unwrap();
+    match views.active.as_ref() {
+      Some(view) if view.host != LOCAL => return Ok(()),
+      Some(_) => {}
+      None => {
+        drop(views);
+        return local_view(app).ok_or("window")?.navigate(page).map_err(|e| e.to_string());
+      }
+    }
+    views.cancel();
+    views.turn
+  };
+  let view = local_view(app).ok_or("window")?;
+  let hold = attachments::hold(app, &state, &view, turn, OnBack::Wait)?;
+  let state = state.clone();
+  tauri::async_runtime::block_on(on_ui(app.clone(), move |app| {
+    if crate::is_stopping(app) {
+      return Ok(());
+    }
+    if state.views.lock().unwrap().turn != turn {
+      return Err("superseded".into());
+    }
+    local_view(app).ok_or("window")?.navigate(page).map_err(|e| e.to_string())?;
+    hold.awaiting_navigation();
+    Ok(())
+  }))
+}
+
 fn attach_local(app: &AppHandle, state: &Arc<Shell>, port: u16, page: Url, handed_over: bool) -> Result<(), String> {
   let own = Own::Local(Some(port));
   if !own.at(&page) {

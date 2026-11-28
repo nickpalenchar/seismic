@@ -54,7 +54,10 @@ running** instead (while another host is open, choosing **This Machine** shows i
 choices:
 
 - **Shut down server and continue** stops that server (agents in the middle of a turn pause
-  first) and the app starts its own, on the same projects.
+  first) and the app starts its own, on the same projects where that server read them from a
+  file (`--config`, or the home's own). A server started with repositories on its command line
+  had no file: the app then starts with the projects saved in Seismic's settings, and the screen
+  says so.
 - **Stop and Exit** quits the app and leaves that server running.
 
 If you work on Seismic itself and want the app on a server you started with `bun start`, turn on

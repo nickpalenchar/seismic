@@ -77,7 +77,9 @@
         $('foreign').hidden = false;
         $('title').textContent = f.title;
         $('why').textContent = window.fillString(f.why, port);
-        $('next').textContent = f.what;
+        // what the app's own server runs on (src/foreign.rs): that server's projects, or the saved ones
+        const projects = query.get('projects');
+        $('next').textContent = projects === 'same' ? f.what : projects === 'args' ? f.whatArgs : f.whatHome;
         $('developer').textContent = f.developer;
         const shutDown = $('shut-down');
         const exit = $('exit');

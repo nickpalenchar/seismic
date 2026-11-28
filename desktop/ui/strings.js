@@ -22,6 +22,8 @@ window.SEISMIC_STRINGS = {
     "title": "Seismic is already running",
     "why": "A Seismic server that this app did not start is running on this computer (port {0}), for example one started with “bun start” in a terminal. The app only shows a server it started itself: macOS counts a server and its agents as part of whatever started it, so the permissions you grant Seismic would not reach them.",
     "what": "Shut that server down and the app starts its own on the same projects. Agents in the middle of a turn pause first and carry on afterwards.",
+    "whatArgs": "Shut that server down and the app starts its own with the projects saved in Seismic’s settings, not the repositories that server was started with. Agents in the middle of a turn pause first and carry on afterwards.",
+    "whatHome": "Shut that server down and the app starts its own with the projects saved in Seismic’s settings. Agents in the middle of a turn pause first and carry on afterwards.",
     "shutDown": "Shut down server and continue",
     "exit": "Stop and Exit",
     "stopping": "Shutting down the server … Agents in the middle of a turn pause first.",
