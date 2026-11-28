@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync 
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { cargoPath } from './common';
+import { addTree, endTree, groupAlive, waitFor } from './process-tree';
 
 if (process.platform !== 'darwin') throw new Error('desktop-demo currently builds a macOS app bundle');
 const root = resolve(import.meta.dir, '..');
@@ -17,32 +18,12 @@ const identity = `im.seismic.demo.${takeId}`;
 console.log(`Desktop demo build: ${takeId}\nLauncher PID: ${process.pid}`);
 const bundle = join(take, 'Seismic Demo.app');
 const isolatedBuild = join(root, 'desktop/target/demo', takeId);
-/** Whether any process is left in process group `group`. */
-function groupAlive(group: number): boolean {
-  try { process.kill(-group, 0); return true; }
-  catch (error) { return (error as NodeJS.ErrnoException).code === 'EPERM'; }
-}
-/** Waits up to `ms` for `done`, checking every 100 ms. */
-async function waitFor(done: () => boolean, ms: number): Promise<boolean> {
-  const deadline = Date.now() + ms;
-  while (!done() && Date.now() < deadline) await Bun.sleep(100);
-  return done();
-}
-/** Ends every process in `group`, its leader and its descendants: SIGTERM with SIGCONT for a suspended member, then SIGKILL. */
-async function endGroup(group: number, what: string) {
-  if (!groupAlive(group)) return;
-  try { process.kill(-group, 'SIGTERM'); process.kill(-group, 'SIGCONT'); } catch {}
-  if (await waitFor(() => !groupAlive(group), 10_000)) return;
-  try { process.kill(-group, 'SIGKILL'); } catch {}
-  if (!await waitFor(() => !groupAlive(group), 2_000)) throw new Error(`${what} process group ${group} did not stop`);
-}
 let buildChild: ReturnType<typeof Bun.spawn> | undefined;
 let buildCancelled = false;
+let buildEnding: Promise<void> | undefined;
 const cancelBuild = () => {
   buildCancelled = true;
-  if (buildChild) {
-    try { process.kill(-buildChild.pid, 'SIGTERM'); process.kill(-buildChild.pid, 'SIGCONT'); } catch {}
-  }
+  if (buildChild) buildEnding ??= endTree(buildChild.pid, 'desktop demo build').catch(() => {});
 };
 for (const signal of ['SIGINT', 'SIGTERM'] as const) process.on(signal, cancelBuild);
 /** The caller's environment without what would turn the build into a release or checkout build: Seismic's own variables (compiled into the shell), Apple signing and notarization, updater signing. */
@@ -58,7 +39,9 @@ const buildStep = async (command: string[]) => {
   const code = await buildChild.exited;
   const group = buildChild.pid;
   buildChild = undefined;
-  await endGroup(group, 'desktop demo build');
+  await buildEnding;
+  buildEnding = undefined;
+  await endTree(group, 'desktop demo build');
   if (buildCancelled) throw new Error('desktop demo build cancelled');
   if (code !== 0) throw new Error(`desktop demo build step failed (${code})`);
 };
@@ -108,6 +91,10 @@ const app = (() => {
     throw error;
   }
 })();
+const appTree = new Map<number, string>();
+addTree(app.pid, appTree);
+const watchTree = setInterval(() => { addTree(app.pid, appTree); }, 2_000);
+watchTree.unref();
 const shellExited = () => app.exitCode !== null || app.signalCode !== null;
 /** The processes of the shell's group besides the shell: the sidecar's supervisor and the child that serves HTTP and drains workers. */
 function serverProcesses(): number[] {
@@ -153,9 +140,9 @@ async function stopShell() {
   try { app.kill('SIGKILL'); } catch {}
   await app.exited;
 }
-/** Ends the detached shell and sidecar process group: SIGTERM (with SIGCONT for a suspended member), then SIGKILL. */
+/** Ends the detached shell and sidecar process group with every descendant seen during the take, worker commands in groups of their own included. */
 async function stopGroup() {
-  await endGroup(app.pid, `demo (home ${home})`);
+  await endTree(app.pid, `demo (home ${home})`, appTree);
   await stopShell();
   rmSync(entryPath, { force: true });
 }
@@ -182,7 +169,10 @@ async function close(signal: boolean) {
     await stopShell();
     if (!sawServer) await stopGroup();
     else if (!await waitFor(() => !serverRegistered(), 10_000)) await stopGroup();
-    else if (!await waitFor(() => !groupAlive(app.pid), 10_000)) await stopGroup();
+    else {
+      await waitFor(() => !groupAlive(app.pid), 10_000);
+      await stopGroup();
+    }
   }
   if (drainTimedOut) throw new Error(`demo server did not finish its workers in time and was terminated; its home is ${home}`);
 }
@@ -201,6 +191,7 @@ try {
   await startClose(false);
 } finally {
   clearInterval(observeServer);
+  clearInterval(watchTree);
   rmSync(portLock, { recursive: true, force: true });
   if (!serverRegistered()) rmSync(bundle, { recursive: true, force: true });
 }
