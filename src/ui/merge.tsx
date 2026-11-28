@@ -10,7 +10,7 @@ import { TriangleAlert } from 'lucide-react';
 import { type CardAction, type Item, merging, mergeableWith, mergeRank, canMergeFrom, withPart } from '../core/types';
 import { Inline, plain } from './markdown';
 import { Body, Cards } from './message';
-import { api } from './api';
+import { getArchivedCards } from './clients/seismic';
 import { CardFace } from './card';
 import { MergeMark } from './parts';
 import { Shots } from './shots';
@@ -57,7 +57,7 @@ export function MergeButton({ item, all, act }: { item: Item; all: Item[]; act: 
 /** Search both active and archived partners by title and task. */
 function MergePicker({ item, all, onClose, onPick }: { item: Item; all: Item[]; onClose: () => void; onPick: (other: Item) => void }) {
   const [archived, setArchived] = useState<Item[]>([]);
-  useEffect(() => { let live = true; api.archived().then((a) => { if (live) setArchived(a); }, console.error); return () => { live = false; }; }, []);
+  useEffect(() => { let live = true; getArchivedCards().then((a) => { if (live) setArchived(a); }, console.error); return () => { live = false; }; }, []);
   const mergedIds = new Set(all.flatMap((i) => i.idea?.proposal?.merge ? [i.idea.proposal.merge.with] : []));
   const candidates = [...all, ...archived.filter((i) => !all.some((x) => x.id === i.id))].filter((i) => !mergedIds.has(i.id));
   const [query, setQuery] = useState('');
@@ -141,7 +141,7 @@ export function MergeView({ item, partner, act, error }: { item: Item; partner?:
   const m = stale ? { ...now, ...now.previous, compared: undefined } : now;
   const questionTexts = mergeQuestionTexts(m);
   const [archivedPartner, setArchivedPartner] = useState<Item>();
-  useEffect(() => { if (partner) return; let live = true; api.archived().then((a) => { if (live) setArchivedPartner(a.find((i) => i.id === m.with)); }, console.error); return () => { live = false; }; }, [partner, m.with]);
+  useEffect(() => { if (partner) return; let live = true; getArchivedCards().then((a) => { if (live) setArchivedPartner(a.find((i) => i.id === m.with)); }, console.error); return () => { live = false; }; }, [partner, m.with]);
   partner ??= archivedPartner;
   const busy = merging(item) && !stale;
   const [expanded, setExpanded] = useState(false);

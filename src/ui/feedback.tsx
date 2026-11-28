@@ -5,8 +5,7 @@
 
 import { useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { FeedbackAnswer, Item } from '../core/types';
-import { api } from './api';
-import { giveFeedback } from './clients/seismic';
+import { getArchivedCards, giveFeedback } from './clients/seismic';
 import { dropDraft, rateDraft, updateDraft, useDraft } from './draft';
 import { plain } from './markdown';
 import { OpenPerformance } from './performance';
@@ -172,7 +171,7 @@ export function useRatePrompt(items: Item[]) {
   useEffect(() => {
     if (!card || here?.review?.rate || looked) return;
     let live = true;
-    api.archived().then((a) => live && setArchive((was) => ({ covers: new Set([...(was?.covers ?? []), card, ...a.map((i) => i.id)]), items: a })), console.error);
+    getArchivedCards().then((a) => live && setArchive((was) => ({ covers: new Set([...(was?.covers ?? []), card, ...a.map((i) => i.id)]), items: a })), console.error);
     return () => void (live = false);
   }, [card, !!here?.review?.rate, looked]);
   const open = !!item?.review?.rate && (!item.review.rate.answer || answeredHere);

@@ -25,7 +25,7 @@ import { type ActDone, Detail, type Pending } from './detail';
 import { Cards, KoordinatorAgent } from './message';
 import { motionMs, reducedMotion, sizeSettled } from './motion';
 import type { Heard, Where } from './api';
-import { actCard, archiveCard, assignCards, createGroup, endGroup, dequeueCard, getAgentModels, moveToCanvas, patchCard, removeCard, restoreCard, setDependency, startCardAgent, unarchiveCard } from './clients/seismic';
+import { actCard, archiveCard, archiveDoneCards, getArchivedCards, assignCards, createGroup, endGroup, dequeueCard, getAgentModels, moveToCanvas, patchCard, removeCard, restoreCard, setDependency, startCardAgent, unarchiveCard } from './clients/seismic';
 import { replyOn, setReply } from './reply';
 import { ArchiveView } from './archive';
 import { CardSearch } from './cardSearch';
@@ -781,7 +781,7 @@ function Project({
   useEffect(() => {
     if (!aOn && !items.some((i) => i.idea?.proposal?.merge && !items.some((p) => p.id === i.idea!.proposal!.merge!.with))) return;
     let current = true;
-    api.archived().then((a) => current && setArchived(a), console.error);
+    getArchivedCards().then((a) => current && setArchived(a), console.error);
     return () => void (current = false);
   }, [aOn, snapshot]);
   const [popId, setPopId] = useState<string | null>(null);
@@ -1337,7 +1337,7 @@ function Project({
   async function namedBy(code: string) {
     const here = named(itemsRef.current, code) ?? named(archivedRef.current, code);
     if (here) return activeMergeCard(here, itemsRef.current);
-    const gone = await api.archived().catch(() => []);
+    const gone = await getArchivedCards().catch(() => []);
     archivedRef.current = gone;
     setArchived(gone);
     return named(gone, code);
@@ -2377,7 +2377,7 @@ function Project({
     });
   const doneCount = items.filter((i) => i.source === 'manual' && finished(i.state)).length;
   async function archiveDone() {
-    const { ids } = await api.archiveDone();
+    const { ids } = await archiveDoneCards();
     if (ids.length) ratePrompt.ask(ids);
     if (ids.length) showAck(t.archive.archivedMany(ids.length), () => Promise.all(ids.map((id) => unarchiveCard(id))));
   }

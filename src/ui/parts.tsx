@@ -12,7 +12,7 @@ import { agentFailed, type AppUpdate, type ProjectInfo, type ClonePool, finished
 import { CardMore } from './canvases';
 import { PlanTalk } from './koordinator';
 import { api } from './api';
-import { actCard, getPlanDoc, getPlanHistory, dequeueCard, pauseCard, resumeCard } from './clients/seismic';
+import { actCard, pauseProject, restartProject, resumeProject, getPlanDoc, getPlanHistory, dequeueCard, pauseCard, resumeCard } from './clients/seismic';
 import type { Cam, Sides } from './camera';
 import type { Shape } from './groups';
 import { Doc, Inline, plain } from './markdown';
@@ -348,7 +348,7 @@ export function useProjectAgents(project: ProjectInfo) {
     if (asked) return;
     setAsked(turn);
     setFailed(null);
-    (turn === 'pause' ? api.pauseAgents(project.id) : api.resumeAgents(project.id))
+    (turn === 'pause' ? pauseProject(project.id) : resumeProject(project.id))
       .catch((e) => {
         console.error(e);
         setFailed(turn);
@@ -461,7 +461,7 @@ function ReposRestartPill({ restart, items, project, onOpen }: { restart: Pendin
       items={items}
       project={project}
       onOpen={onOpen}
-      go={api.restartReposNow}
+      go={restartProject}
       going={r.going}
       say={r.pill(restart.cards.length)}
       until

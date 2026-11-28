@@ -593,7 +593,6 @@ export function serve(
       } },
       
       
-      '/api/c/:project/restart': { POST: on(async (c) => ({ restarting: await c.restartNow() })) },
       
       '/api/c/:project/settings': {
         GET: on((c) => (config ? { settings: c.settings(), agents: agentsView(config.home).agents, harnesses: machine?.harnesses() } satisfies ProjectSettingsView : notFound())),
@@ -609,13 +608,10 @@ export function serve(
         PUT: on(async (c, req) => (config ? config.saveRepo(c.id, await req.json()) : notFound())),
       },
       
-      '/api/c/:project/archive-project': { POST: on(async (c) => (config ? config.archiveProject(c.id) : notFound())) },
       
       '/api/c/:project/demo-site': { GET: on((c) => c.siteState() ?? null) },
       '/api/c/:project/demo-site/init': { POST: on(async (c, req) => c.initSite(await req.json()) ?? null) },
       
-      '/api/c/:project/pause': { POST: on((c) => c.pauseAgents()) },
-      '/api/c/:project/resume': { POST: on((c) => c.resumeAgents()) },
       
       '/api/restart': {
         POST: () =>
@@ -763,7 +759,6 @@ export function serve(
       
       
       
-      '/api/c/:project/archive': { GET: on((c) => c.board.archived()), POST: on((c) => ({ ids: c.board.archiveDone() })) },
       '/api/c/:project/images': {
         POST: on(async (c, req) => ({ id: c.images.save(new Uint8Array(await req.arrayBuffer()), req.headers.get('content-type') ?? '') })),
       },
@@ -1010,17 +1005,6 @@ export function serve(
       '/api/c/:project/command/undo': {
         POST: on(async (c, req) => click(c, { undone: c.commander.undo(((await req.json()) as { token: string }).token) })),
       },
-      '/api/c/:project/reshare': {
-        POST: on(async (c, req) => {
-          const { count, tags } = (await req.json().catch(() => ({}))) as { count?: number | null; tags?: unknown };
-          if (count != null && !(Number.isInteger(count) && count > 0)) throw new BadRequest('invalid', 'count must be a positive integer or null');
-          
-          c.sharing.reshareMany(count ?? null, tags === true);
-        }),
-        
-        DELETE: on((c) => c.sharing.dismissResharing()),
-      },
-      '/api/c/:project/reshare/stop': { POST: on((c) => c.sharing.stopResharing()) },
       
       
       '/api/c/:project/talk/read': {

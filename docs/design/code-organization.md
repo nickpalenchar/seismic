@@ -162,6 +162,9 @@ Represents endpoints that are registered to the server, which can be called in a
     `/preferences/:preferenceId`, and a proposed rule is decided with `POST /preferences/:preferenceId/accept`
     or `/reject`; the setting proposals of the work retrospective with `POST /setting-proposals/:proposalId/take`
     (`{ where, value? }`) or `/reject`. Their ids are global, so the URL names the project of its own.
+  - What the owner does to a whole project is under `/api/v1/projects/:projectId`: `pause`, `resume`, `restart`,
+    `archive` (leave the configuration), `cards/archive` (`GET` its archive, `POST` archives the finished cards)
+    and `reshare` (`POST`, `DELETE`, and `reshare/stop`).
   - Params name what they stand for (`:cardId`), never a bare `:id`.
   - A card's URL names the card alone, not its project: the server finds the project from the card
     (`CardService.getProjectRuntimeForCard`), so a call can't go to the wrong project when the page shows another.

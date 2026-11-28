@@ -335,12 +335,12 @@ describe('archive', () => {
     expect(await codeOf(post(`/api/v1/cards/${c.id}/archive`, ''))).toBe('notDone');
     board.patch(c.id, { state: 'live' });
     expect((await post(`/api/v1/cards/${c.id}/archive`, '')).status).toBe(200);
-    const archive = (await (await fetch(new URL(api('/archive'), server.url))).json()) as { id: string; archivedAt: string }[];
+    const archive = ((await (await fetch(new URL(`/api/v1/projects/${board.project.id}/cards/archive`, server.url))).json()) as { cards: { id: string; archivedAt: string }[] }).cards;
     expect(archive.map((i) => i.id)).toEqual([c.id]);
     expect(board.item(c.id)).toBeUndefined();
     expect((await post(`/api/v1/cards/${c.id}/unarchive`, '')).status).toBe(200);
     expect(board.item(c.id)!.state).toBe('live');
-    expect(await (await post(api('/archive'), '')).json()).toEqual({ ids: [c.id] });
+    expect(await (await post(`/api/v1/projects/${board.project.id}/cards/archive`, '')).json()).toEqual({ ids: [c.id] });
   });
 });
 

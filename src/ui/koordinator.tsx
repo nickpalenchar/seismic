@@ -14,7 +14,7 @@ import { agyBaseChoice, chatModelFor, withAgyBase, harnessChoice, projectAgentSe
 import { catalogDefault, ModelOptions } from './agentOptions';
 import { api, onAgentSettingsChange } from './api';
 import { chatLongClosed, chatWentQuiet, markChatClosed } from './chatReopen';
-import { acceptProposal, actCard, addPreference, createChat, getAgentModels, getRecentChat, openChat, readChat, rejectProposal, rejectSetting, setChatModel, setPreference, stopWaiting, takeSetting } from './clients/seismic';
+import { acceptProposal, actCard, addPreference, createChat, getAgentModels, getRecentChat, openChat, readChat, rejectProposal, rejectSetting, reshare, setChatModel, setPreference, stopReshare, stopWaiting, dismissReshare, takeSetting } from './clients/seismic';
 import { Inline, plain } from './markdown';
 import { AnswerFiles, Body, Continues, Msg, Quote, Reading, ThreadCard } from './message';
 import { type Reply, setReply, talkEv, talkQuote } from './reply';
@@ -815,11 +815,11 @@ function ReshareBox({ r, items, onOpen }: { r: Reshare; items: Item[]; onOpen: (
             {(going || run.tags || !r.outdated) && (
               <span className={prefActionsClass}>
                 {going ? (
-                  <Button size="small" title={s.stopHint} disabled={!!run.stopped} onClick={() => act(api.stopReshare)}>
+                  <Button size="small" title={s.stopHint} disabled={!!run.stopped} onClick={() => act(stopReshare)}>
                     {s.stop}
                   </Button>
                 ) : (
-                  <Button size="small" onClick={() => act(api.dismissReshare)}>
+                  <Button size="small" onClick={() => act(dismissReshare)}>
                     {s.dismiss}
                   </Button>
                 )}
@@ -844,10 +844,10 @@ function ReshareBox({ r, items, onOpen }: { r: Reshare; items: Item[]; onOpen: (
                   <SelectItem value="">{s.all(r.outdated)}</SelectItem>
                 </Select>
               )}
-              <Button size="small" variant="primary" onClick={() => act(() => api.reshare(chosen))}>
+              <Button size="small" variant="primary" onClick={() => act(() => reshare(chosen))}>
                 {s.go}
               </Button>
-              <Button size="small" title={s.dismissOutdatedHint} onClick={() => act(api.dismissReshare)}>
+              <Button size="small" title={s.dismissOutdatedHint} onClick={() => act(dismissReshare)}>
                 {s.dismiss}
               </Button>
             </span>
@@ -858,7 +858,7 @@ function ReshareBox({ r, items, onOpen }: { r: Reshare; items: Item[]; onOpen: (
             <span className={proposalTextClass}>{s.untagged(r.untagged)}</span>
             <span className={occasionClass}>{s.untaggedHint}</span>
             <span className={prefActionsClass}>
-              <Button size="small" variant="primary" onClick={() => act(() => api.reshare(null, true))}>
+              <Button size="small" variant="primary" onClick={() => act(() => reshare(null, true))}>
                 {s.tag(r.untagged)}
               </Button>
             </span>

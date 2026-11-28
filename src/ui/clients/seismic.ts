@@ -176,6 +176,37 @@ export const takeSetting = (id: number, where: 'machine' | 'repository', value?:
 /** Rejects a setting the work retrospective proposed. */
 export const rejectSetting = (id: number): Promise<void> => call<void>('POST', `/api/v1/setting-proposals/${id}/reject`, undefined, false, TIMEOUT_MS);
 
+/** The project's archive, the most recently archived first (the shown project's without `project`). */
+export const getArchivedCards = async (project = shownProject()): Promise<Item[]> =>
+  (await call<{ cards: Item[] }>('GET', `/api/v1/projects/${encodeURIComponent(project)}/cards/archive`, undefined, false, TIMEOUT_MS)).cards;
+
+/** Archives every finished card of the owner's on the shown project. */
+export const archiveDoneCards = (): Promise<{ ids: string[] }> =>
+  call<{ ids: string[] }>('POST', `/api/v1/projects/${encodeURIComponent(shownProject())}/cards/archive`, undefined, false, TIMEOUT_MS);
+
+/** Pauses the agents at work on a project; cards the Koordinator lets start there wait until they resume. */
+export const pauseProject = (project: string): Promise<void> => call<void>('POST', `/api/v1/projects/${encodeURIComponent(project)}/pause`, undefined, false, TIMEOUT_MS);
+
+/** Resumes a project's paused agents, and the cards waiting for that start. */
+export const resumeProject = (project: string): Promise<void> => call<void>('POST', `/api/v1/projects/${encodeURIComponent(project)}/resume`, undefined, false, TIMEOUT_MS);
+
+/** Has the restart of the shown project's repositories' agents that waits for them go ahead at once. */
+export const restartProject = (): Promise<{ restarting: boolean }> =>
+  call<{ restarting: boolean }>('POST', `/api/v1/projects/${encodeURIComponent(shownProject())}/restart`, undefined, false, TIMEOUT_MS);
+
+/** "Archive project": the project leaves the configuration and stops, its cards kept. */
+export const archiveProject = (project: string): Promise<ConfigSaved> => call<ConfigSaved>('POST', `/api/v1/projects/${encodeURIComponent(project)}/archive`, undefined, false, TIMEOUT_MS);
+
+/** Shares outdated pages again on the shown project, the newest demos first: `count` of them, or all with null. */
+export const reshare = (count: number | null, tags = false): Promise<void> =>
+  call<void>('POST', `/api/v1/projects/${encodeURIComponent(shownProject())}/reshare`, { count, ...(tags ? { tags } : {}) }, false, TIMEOUT_MS);
+
+/** The owner stops the sharing again under way. */
+export const stopReshare = (): Promise<void> => call<void>('POST', `/api/v1/projects/${encodeURIComponent(shownProject())}/reshare/stop`, undefined, false, TIMEOUT_MS);
+
+/** "Ausblenden": puts away what the finished run says, and the notice of outdated pages until a newer change. */
+export const dismissReshare = (): Promise<void> => call<void>('DELETE', `/api/v1/projects/${encodeURIComponent(shownProject())}/reshare`, undefined, false, TIMEOUT_MS);
+
 /** The card's events, oldest first. */
 export const getCardEvents = async (id: string): Promise<CardEvent[]> => (await call<{ events: CardEvent[] }>('GET', `${getCardById(id)}/events`, undefined, false, TIMEOUT_MS)).events;
 

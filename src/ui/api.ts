@@ -10,7 +10,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { afterAttachments } from './attachmentSwitch';
 import { prepareSessionHandOver, sessionWithDrafts } from './draftSession';
 import { type Place, placeParam } from '../core/layout';
-import type { ProjectReposView, RepoConfig, AccessView, AwayView, ActivityPage, Pairing, RemoteSetting, Harness, HarnessAvailability, CloudPreset, ProjectConfig, ProjectInfo, ProjectSnapshot, ClientMessage, ConfigSaved, ConfigChecked, DemoSettings, DemoSettingsView, DemoVoiceCheck, ProjectDemoSiteState, DemoSitesView, GithubRepoList, GithubRepoView, TagProposalJob, PageTags, NarrationLanguage, FirstProject, GitSetupPreview, MachineItem, MachineSectionId, MachineView, SetupCheck, SetupFolder, SetupRepoCheck, VoiceSetupView, CardEvent, Item, NewCard, Notice, OwnerHold, PendingRestart, RepoTrust, ServerMessage, SettingsShared, SourceUpdate, SpotInput, TalkRef, AppUpdate, Usage, Waiting, Feedback, ProjectSettings, ProjectSettingsView, DeveloperView } from '../core/types';
+import type { ProjectReposView, RepoConfig, AccessView, AwayView, ActivityPage, Pairing, RemoteSetting, Harness, HarnessAvailability, CloudPreset, ProjectConfig, ProjectInfo, ProjectSnapshot, ClientMessage, ConfigChecked, DemoSettings, DemoSettingsView, DemoVoiceCheck, ProjectDemoSiteState, DemoSitesView, GithubRepoList, GithubRepoView, TagProposalJob, PageTags, NarrationLanguage, FirstProject, GitSetupPreview, MachineItem, MachineSectionId, MachineView, SetupCheck, SetupFolder, SetupRepoCheck, VoiceSetupView, CardEvent, Item, NewCard, Notice, OwnerHold, PendingRestart, RepoTrust, ServerMessage, SettingsShared, SourceUpdate, SpotInput, TalkRef, AppUpdate, Usage, Waiting, Feedback, ProjectSettings, ProjectSettingsView, DeveloperView } from '../core/types';
 import type { Wish } from '../core/wish';
 import { sameJson } from './sameJson';
 import { noteMessage, watchPageStalls } from './stalls';
@@ -217,8 +217,6 @@ export const api = {
   saveProjectSettings: (project: string, s: ProjectSettings) => saveAgentSettings<ProjectSettingsView>(`/api/c/${encodeURIComponent(project)}/settings`, s),
   /** A project's repositories as configured, with their check, for its settings sheet. */
   projectRepos: (project: string) => call<ProjectReposView>('GET', `/api/c/${encodeURIComponent(project)}/repos`),
-  /** "Archive project": the project leaves the configuration and stops, its cards kept. */
-  archiveProject: (project: string) => call<ConfigSaved>('POST', `/api/c/${encodeURIComponent(project)}/archive-project`),
   /** Saves one repository's entry (named by its path) from the settings sheet; it applies at once. */
   saveProjectRepo: (project: string, repo: RepoConfig) => call<ProjectReposView>('PUT', `/api/c/${encodeURIComponent(project)}/repos`, repo),
   /** The settings of the shown project, with Configuration's models as the base of its own. */
@@ -277,12 +275,6 @@ export const api = {
   developerRestart: (what: 'restart' | 'rebuild') => call<{ requested: string }>('POST', `/api/developer/${what}`),
   /** Has a restart that waits for workers go ahead now; false when none waits. */
   restartNow: () => call<{ restarting: boolean }>('POST', '/api/restart'),
-  /** Has the restart of this project's repositories' agents that waits for them go ahead at once. */
-  restartReposNow: () => call<{ restarting: boolean }>('POST', at('/restart')),
-  /** Pauses the agents at work on a project; cards the Koordinator lets start there wait until they resume. */
-  pauseAgents: (project: string) => call<void>('POST', `/api/c/${encodeURIComponent(project)}/pause`),
-  /** Resumes a project's paused agents, and the cards waiting for that start. */
-  resumeAgents: (project: string) => call<void>('POST', `/api/c/${encodeURIComponent(project)}/resume`),
   /** Installs the newer version of the app once the workers paused, as a restart waits for them. */
   installUpdate: () => call<{ updating: boolean }>('POST', '/api/app-update/install'),
   /** Fast-forwards the checkout Seismic runs from to its upstream; Seismic then restarts with the new code once the workers paused. */
@@ -304,10 +296,6 @@ export const api = {
     return res.ok && total > 0 ? total : null;
   },
   
-  /** The archive, the most recently archived first. */
-  archived: () => call<Item[]>('GET', at('/archive')),
-  /** Archives every finished card of the owner's on the project. */
-  archiveDone: () => call<{ ids: string[] }>('POST', at('/archive')),
   /** Stores a screenshot for a message; the message names it by the id. */
   uploadImage: async (image: Blob, project?: string, signal?: AbortSignal) => {
     const res = await fetch(at('/images', project), { method: 'POST', headers: { 'content-type': image.type }, body: image, signal });
@@ -375,11 +363,6 @@ export const api = {
   /** The issue for Seismic's makers as a small job writes it from the owner's words, reworking the draft so far; `app`: Seismic runs in its app. */
   writeWish: (w: { said: string; answer?: string; title?: string; body?: string; images?: string[]; app: boolean }) =>
     call<{ title: string; body: string; raw?: true; limitedUntil?: string }>('POST', at('/wish'), w),
-  /** Shares outdated pages again, the newest demos first: `count` of them, or all with null. */
-  reshare: (count: number | null, tags = false) => call<void>('POST', at('/reshare'), { count, ...(tags ? { tags } : {}) }),
-  stopReshare: () => call<void>('POST', at('/reshare/stop')),
-  /** "Ausblenden": puts away what the finished run says, and the notice of outdated pages until a newer change. */
-  dismissReshare: () => call<void>('DELETE', at('/reshare')),
   
   /** Seismic's sheet is in view, or (`ids`) these exchanges in a plan's sheet. */
   readTalk: (ids?: number[]) => call<void>('POST', at('/talk/read'), ids ? { ids } : undefined),

@@ -72,6 +72,13 @@ import { AcceptPreference } from './preferences/_preferenceId/accept';
 import { RejectPreference } from './preferences/_preferenceId/reject';
 import { RejectSettingProposal } from './setting-proposals/_proposalId/reject';
 import { TakeSettingProposal } from './setting-proposals/_proposalId/take';
+import { ArchiveProject } from './projects/_projectId/archive';
+import { ProjectCardsArchive } from './projects/_projectId/cards/archive';
+import { PauseProject } from './projects/_projectId/pause';
+import { Reshare } from './projects/_projectId/reshare';
+import { StopReshare } from './projects/_projectId/reshare/stop';
+import { RestartProject } from './projects/_projectId/restart';
+import { ResumeProject } from './projects/_projectId/resume';
 import { OpenThread } from './threads/_threadId/open';
 import { ThreadCard } from './threads/_threadId/card';
 import { OpenFile } from './cards/_cardId/open';
@@ -117,9 +124,9 @@ interface V1Services {
 /** The routes, each given the services it names in its own constructor. */
 export function v1Routes({ apiRequestService, cardService, projectService, hintsService, configurationService }: V1Services): HttpRoute[] {
   const withCards = [Card, Undo, Name, Arrange, TakeWorkstation, KeepWorkstation, AsIdea, Release, Reorder, Unsay, Ask, Consult, PageTags, Unaccept, DismissDuplicate, ApproveMerge, Separate, Dismiss, Keep, Unbuild, StayHere, SplitOff, PlanDoc, Park, Unpark, Drop, Discard, Accept, Merge, Revise, Discuss, Build, Prototype, BuildPrototype, CodeReview, ReopenReviewItem, SkipCodeReview, StopCodeReview, EditHeld, Fold, HandOff, KeepMain, PushChanges, PushMain, Answer, Approve, Message, Pause, Resume, Snooze, StartAt, Wake, Archive, Dequeue, Restore, Share, Start, Stop, Unarchive, Dependencies, Dependency, Ungroup, Groups, Events, Skills, Diff, Versions, App, Plan, History, FeedbackRoute, StandIn, DemoRebuilt].map((Route) => new Route(cardService));
-  const withProjects = [Chats, Chat, Open, Read, Unwait, RecentChat, Canvases, CanvasById, CanvasCards, GroupById, GroupCards, ThreadCard, Preferences, Preference, AcceptPreference, RejectPreference, TakeSettingProposal, RejectSettingProposal].map((Route) => new Route(projectService));
+  const withProjects = [Chats, Chat, Open, Read, Unwait, RecentChat, Canvases, CanvasById, CanvasCards, GroupById, GroupCards, ThreadCard, Preferences, Preference, AcceptPreference, RejectPreference, TakeSettingProposal, RejectSettingProposal, PauseProject, ResumeProject, RestartProject, ProjectCardsArchive, Reshare, StopReshare].map((Route) => new Route(projectService));
   const withHints = [HintsRoute, HintSeen].map((Route) => new Route(hintsService));
-  const withConfiguration = [Configuration, Settings, Setting, Agents].map((Route) => new Route(configurationService));
+  const withConfiguration = [Configuration, Settings, Setting, Agents, ArchiveProject].map((Route) => new Route(configurationService));
   const withRequests = [new OpenFile(cardService, apiRequestService), new OpenThread(projectService, apiRequestService)];
   return [...withCards, ...withRequests, ...withProjects, ...withHints, ...withConfiguration, new Health()];
 }
