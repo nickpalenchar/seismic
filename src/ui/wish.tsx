@@ -6,7 +6,7 @@
 
 
 import { cn } from 'cn';
-import { MessageCircle } from 'lucide-react';
+import { MessageSquareHeart } from 'lucide-react';
 import { useEffect, useRef, useSyncExternalStore } from 'react';
 import { issueUrl, type Wish, withoutFooter } from '../core/wish';
 import { api, ApiError } from './api';
@@ -362,7 +362,7 @@ export function WishLink({ className, onOpen }: { className?: string; onOpen?: (
         openWish();
       }}
     >
-      <BubbleIcon />
+      <MessageSquareHeart className="self-center" size={13} strokeWidth={2} aria-hidden="true" />
       <span className={wishTextClass}>{t.wish.link}</span>
       {draft && <span className="w-draft"> · {t.wish.draftOpen}</span>}
     </button>
@@ -378,8 +378,3 @@ export function WishReplyLink({ wish }: { wish: Wish }) {
   );
 }
 
-function BubbleIcon() {
-  return (
-    <MessageCircle className="self-center" size={13} strokeWidth={2} aria-hidden="true" />
-  );
-}
