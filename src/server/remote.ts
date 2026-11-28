@@ -638,7 +638,7 @@ export class Access implements Gate {
     if (!authority) return refuse(400, 'invalidHost', 'the address this request was sent to is not one a link can be made for');
     const checked = this.check(body.code, true);
     if (checked === 'wrongCode') return refuse(401, 'wrongCode', 'this code is wrong');
-    if (checked === 'codeExpired') return refuse(410, 'codeExpired', 'this code has expired or was used: "Connect a phone" shows a new one');
+    if (checked === 'codeExpired') return refuse(410, 'codeExpired', 'this code has expired or was used: "Connect a device" shows a new one');
     const p = this.pairing!;
     const now = this.now();
     p.spent = now + LINK_MS;

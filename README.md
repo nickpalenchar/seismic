@@ -70,7 +70,7 @@ Set up Seismic with Tailscale and command it on any screen.
 1. **Turn on “Reachable from other devices.”** Seismic keeps running on your computer. It adds one
    `tailscale serve` entry, which gives it an HTTPS address on your tailnet, and leaves your other
    entries alone.
-2. **Scan “Connect a phone.”** The QR code holds a one-time code that lasts five minutes. The phone or
+2. **Scan “Connect a device.”** The QR code holds a one-time code that lasts five minutes. The phone or
    tablet stays paired until you remove it, or until it goes unused for 90 days.
 3. **Run your agents from anywhere.** Answer their questions, watch demos and approve the work from
    the couch or on the road.

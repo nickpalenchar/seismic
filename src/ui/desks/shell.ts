@@ -82,7 +82,7 @@ export const desks = {
   list: () => call<DeskList>('desks'),
   /** Shows workspace `id` in the window; this machine's at `page`, its workspaces page, where given. */
   open: (id: string, page?: string) => call('open_desk', page ? { id, page } : { id }),
-  /** Pairs with the Seismic at `address` by the code of its "Connect a phone", and keeps it on the list. */
+  /** Pairs with the Seismic at `address` by the code of its "Connect a device", and keeps it on the list. */
   add: (address: string, code: string, name: string) => whilePairing(() => call<{ id: string; opened: boolean }>('add_desk', { address, code, name: name.trim() || null })),
   /** Blank gives it back its default name. */
   rename: (id: string, name: string) => call('rename_desk', { id, name }),

@@ -872,7 +872,7 @@ describe('pairing', () => {
       expect((await viaTailnet('/api/projects', { cookie })).status).toBe(200);
     });
 
-    test('a code traded for a link goes from "Connect a phone" once the link has expired unused, and a new code comes', async () => {
+    test('a code traded for a link goes from "Connect a device" once the link has expired unused, and a new code comes', async () => {
       await turnOn();
       const p = await pairing();
       expect((await shellPairs(p.code)).status).toBe(200);
@@ -889,7 +889,7 @@ describe('pairing', () => {
       expect((await view()).pairing?.paired?.name).toBe('iPhone · Safari');
     });
 
-    test('a code traded in its last minute stays in "Connect a phone" as long as its link holds, and the dialog then says the device connected', async () => {
+    test('a code traded in its last minute stays in "Connect a device" as long as its link holds, and the dialog then says the device connected', async () => {
       await turnOn();
       const p = await pairing();
       clock += PAIRING_MS - 10_000;

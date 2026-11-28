@@ -508,7 +508,7 @@ const en = {
     how: "On the computer Seismic runs on: the phone icon at the top of the bar, then scan the QR code with this device's camera. Or type the code shown there here:",
     code: 'Code',
     pair: 'Connect',
-    wrong: 'This code is wrong or has expired. “Connect a phone” on the computer shows a new one.',
+    wrong: 'This code is wrong or has expired. “Connect a device” on the computer shows a new one.',
   },
   push: {
     demo: 'Demo ready',

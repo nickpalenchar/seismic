@@ -9,7 +9,7 @@ machine is a remote one: its agents run over there, and you direct them from her
 
 The app keeps one window. Switching workspaces loads the other machine's Seismic in that window,
 and the one you leave keeps running, its agents included. Phones and browsers do not use
-workspaces: they connect to one Seismic through **Connect a phone**, as before.
+workspaces: they connect to one Seismic through **Connect a device**, as before.
 
 ## First start
 
@@ -37,7 +37,7 @@ machine, to the first remote one), and the setup goes on where it was the next t
      you list in Seismic's settings file.
 3. Make sure this machine reaches that address: the same tailnet, VPN or local network. Seismic
    does not go onto the open internet.
-4. Choose **Connect a phone**. It shows a QR code, the address and a 6-digit code.
+4. Choose **Connect a device**. It shows a QR code, the address and a 6-digit code.
 
 Each device under **Connected devices** has an icon: a smartphone for an iPhone or Android phone, a
 tablet for an iPad, a monitor for a computer.
@@ -54,7 +54,7 @@ start, or on a Mac with **Workspace → New Workspace…**. Fill in:
   `https://studio.tail1234.ts.net`. You can paste the pairing link from the QR code instead: it
   fills in the address and the code. Copy that link without opening it, since opening it pairs
   the device that opened it and uses up the code.
-- **Code**: the 6 digits from **Connect a phone**.
+- **Code**: the 6 digits from **Connect a device**.
 - **Name (optional)**: what the switcher calls the workspace. Empty, it shows the machine's host
   name.
 
@@ -96,7 +96,7 @@ there from every workspace). The cog beside a workspace opens its settings:
 - **Address**: where the other machine answers. To move a workspace, change the address and
   **Pair again** with a code from the new address; the old address stays until pairing succeeds.
   Each address belongs to one workspace.
-- **Pair again**: pair with a new code from **Connect a phone**, for example after this app was
+- **Pair again**: pair with a new code from **Connect a device**, for example after this app was
   removed under **Remote devices** on that machine.
 - **Delete workspace**: takes the workspace off the list. That machine and its agents keep
   running. To unpair this app there too, remove it under **Remote devices** on that machine.

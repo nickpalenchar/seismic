@@ -98,7 +98,7 @@ since *workspace* has also named projects and the Koordinator's workstation pool
 - Before opening the link, the shell separately checks that its URL uses HTTP or HTTPS and
   that its scheme, host and port match the selected workspace's canonical origin. This holds
   for a new workspace and for pairing an existing entry again, including a move to a new address.
-- Redeeming the code spends it immediately. **Connect a phone** shows that the desktop app
+- Redeeming the code spends it immediately. **Connect a device** shows that the desktop app
   claimed it while the link is valid, even past the code's deadline. Opening the link enrolls the
   device with the webview's cookie and name. For up to a day after use, the link still admits a
   browser holding the credential it issued or a later one. It can repeat a pending handover for

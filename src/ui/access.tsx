@@ -276,7 +276,7 @@ export function AccessSection({ on, onConnect }: { on: boolean; onConnect: () =>
 }
 
 /**
- * "Connect a phone": with other devices reaching Seismic, a QR code of the address with a one-time
+ * "Connect a device": with other devices reaching Seismic, a QR code of the address with a one-time
  * code (a new one once it expires) until a phone paired with it, or what became of a code the
  * desktop app took for its window; else what is still missing, to set
  * right here.

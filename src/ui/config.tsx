@@ -114,7 +114,7 @@ export const showAddSite = () => {
   window.dispatchEvent(new Event(ADD_SITE_EVENT));
 };
 
-/** Opens the dialog at "Remote devices" next time, as from "Connect a phone". */
+/** Opens the dialog at "Remote devices" next time, as from "Connect a device". */
 export const showDevicesSection = () => sessionStorage.setItem(SECTION_KEY, 'devices');
 
 /** The section this tab showed last, if any. */
