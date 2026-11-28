@@ -312,7 +312,6 @@ export const api = {
   threadCard: (thread: number) => call<Item>('POST', at(`/threads/${thread}/card`)),
   /** Opens an answer's file with the system's app, or without `file` the thread's directory. */
   openAnswer: (thread: number, file?: string) => call<void>('POST', at(`/threads/${thread}/open`), file === undefined ? {} : { file }),
-  openCardFile: (id: string, file: string, show = false) => call<void>('POST', cardAt(id, '/open'), { file, ...(show ? { show } : {}) }),
   /** Stores a screenshot for a message; the message names it by the id. */
   uploadImage: async (image: Blob, project?: string, signal?: AbortSignal) => {
     const res = await fetch(at('/images', project), { method: 'POST', headers: { 'content-type': image.type }, body: image, signal });

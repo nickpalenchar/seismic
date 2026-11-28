@@ -3,6 +3,7 @@ import { Glob } from 'bun';
 import { join } from 'node:path';
 import { HttpRoute } from '../../routes/httpRoute';
 import { v1Routes } from '../../routes/v1';
+import { ApiRequestService } from '../../services/apiRequestService';
 import { CardService } from '../../services/cardService';
 import { ConfigurationService } from '../../services/configurationService';
 import { HintsService } from '../../services/hintsService';
@@ -13,6 +14,7 @@ import { serverDir } from '../helpers/paths';
 const v1Dir = join(serverDir, 'routes', 'v1');
 const store = new Store(':memory:');
 const routes = v1Routes({
+  apiRequestService: new ApiRequestService({ isLocal: () => false }),
   cardService: new CardService(store.cardRepository, () => []),
   projectService: new ProjectService(() => undefined, () => [], () => undefined),
   hintsService: new HintsService(store.hintRepository),

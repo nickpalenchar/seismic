@@ -11,8 +11,8 @@ import { type ChangeRow, changeRows, diffRows, imageAt, type ShownFile } from '.
 import type { Item } from '../core/types';
 import { barTrigger, DiffTreeLayout, StatusBadge } from './diffTree';
 import { treeOrder } from './diffTreeEntries';
-import { api, cardFile } from './api';
-import { getCardDiff } from './clients/seismic';
+import { cardFile } from './api';
+import { getCardDiff, openCardFile } from './clients/seismic';
 import { addedClass, ChangeNote, DiffStyleSwitch, DiffView, diffSizeClass, FileDiff, Lines, MARK, removedClass } from './diff';
 import { Doc, DocImages, SettlingImage } from './markdown';
 import { useReportedHeight } from './message';
@@ -473,7 +473,7 @@ function FileView({ item, file, rev, changes, onChanges }: { item: Item; file: S
   const url = `${cardFile(item.id, file.path)}?v=${rev}`;
   const open = (show: boolean) => {
     setNote('');
-    api.openCardFile(item.id, file.path, show).catch(() => {
+    openCardFile(item.id, file.path, show).catch(() => {
       
       if (show) setNote(t.files.notHere);
       else location.assign(cardFile(item.id, file.path, true));

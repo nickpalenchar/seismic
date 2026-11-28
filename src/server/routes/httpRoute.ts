@@ -1,10 +1,11 @@
 import { BadRequest } from '../board';
+import { Forbidden } from '../forbidden';
 import { NotFound } from '../notFound';
 
 export type RouteRequest = Request & { params: Record<string, string> };
 
-type Handler = (request: RouteRequest) => unknown | Promise<unknown>;
-type BunHandler = (request: RouteRequest) => Promise<Response>;
+type Handler = (request: RouteRequest, server: Bun.Server<unknown>) => unknown | Promise<unknown>;
+type BunHandler = (request: RouteRequest, server: Bun.Server<unknown>) => Promise<Response>;
 
 const METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'] as const;
 type Method = (typeof METHODS)[number];
@@ -17,6 +18,7 @@ export async function respond(fn: () => unknown | Promise<unknown>): Promise<Res
     return out === undefined || out === null ? new Response(null, { status: 204 }) : Response.json(out);
   } catch (e) {
     if (e instanceof BadRequest) return Response.json({ code: e.code, error: e.message }, { status: 400 });
+    if (e instanceof Forbidden) return Response.json({ code: e.code, error: e.message }, { status: 403 });
     if (e instanceof NotFound) return Response.json({ code: e.code, error: e.message }, { status: 404 });
     if (e instanceof SyntaxError) return Response.json({ code: 'invalid', error: 'invalid JSON' }, { status: 400 });
     throw e;
@@ -49,7 +51,7 @@ export abstract class HttpRoute {
     const out: Partial<Record<Method, BunHandler>> = {};
     for (const method of METHODS) {
       const handler = this[method];
-      if (handler) out[method] = (request) => respond(() => handler.call(this, request));
+      if (handler) out[method] = (request, server) => respond(() => handler.call(this, request, server));
     }
     return out;
   }

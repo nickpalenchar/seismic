@@ -1,0 +1,9 @@
+import { expect, test } from 'bun:test';
+import { ApiRequestService } from '../../services/apiRequestService';
+
+test("the caller is local when the server's access says so", () => {
+  const server = {} as Bun.Server<unknown>;
+  const request = new Request('http://127.0.0.1/');
+  expect(new ApiRequestService({ isLocal: () => true }).isCallerLocal(request, server)).toBe(true);
+  expect(new ApiRequestService({ isLocal: () => false }).isCallerLocal(request, server)).toBe(false);
+});

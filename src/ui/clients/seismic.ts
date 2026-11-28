@@ -145,6 +145,9 @@ export const stopWaiting = async (chat: number, exchange: number, card: string):
 export const getRecentChat = async (project: string): Promise<{ id: number; at: string } | null> =>
   (await call<{ chat: { id: number; at: string } | null }>('GET', `/api/v1/chats/recent?project=${encodeURIComponent(project)}`, undefined, false, TIMEOUT_MS)).chat;
 
+/** "Open on the computer" on a file of the card's work, or with `show` "Show in folder"; only the machine Seismic runs on may. */
+export const openCardFile = (id: string, file: string, show = false): Promise<void> => call<void>('POST', `${getCardById(id)}/open`, { file, ...(show ? { show } : {}) }, false, TIMEOUT_MS);
+
 /** The card's events, oldest first. */
 export const getCardEvents = async (id: string): Promise<CardEvent[]> => (await call<{ events: CardEvent[] }>('GET', `${getCardById(id)}/events`, undefined, false, TIMEOUT_MS)).events;
 

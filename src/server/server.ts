@@ -12,6 +12,7 @@ import { BadRequest } from './board';
 import { bunRoutes, respond } from './routes/httpRoute';
 import { v1Routes } from './routes/v1';
 import { OwnerSettings } from './ownerSettings';
+import { ApiRequestService } from './services/apiRequestService';
 import { CardService } from './services/cardService';
 import { ConfigurationService } from './services/configurationService';
 import { ProjectService } from './services/projectService';
@@ -490,6 +491,7 @@ export function serve(
       ...uiRoutes(development),
       
       ...bunRoutes(v1Routes({
+        apiRequestService: new ApiRequestService(access),
         cardService,
         projectService: new ProjectService((id) => byId.get(id), () => projects.all(), projectOfChat),
         hintsService: new HintsService(access.store.hintRepository),
@@ -837,17 +839,6 @@ export function serve(
             return notFound();
           }
         },
-      },
-      
-      '/api/c/:project/cards/:id/open': {
-        POST: (req, srv) =>
-          access.isLocal(req, srv)
-            ? on(async (c, req) => {
-                const { file, show } = (await req.json().catch(() => ({}))) as { file?: string; show?: boolean };
-                if (typeof file !== 'string') throw new BadRequest('invalid', 'file must be a path');
-                await c.openCardFile(req.params.id!, file, show === true);
-              })(req)
-            : onlyHere(),
       },
       
       '/api/c/:project/threads/:thread/card': { POST: on((c, req) => c.answers.toCard(Number(req.params.thread))) },
