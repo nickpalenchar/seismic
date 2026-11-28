@@ -3,8 +3,12 @@
 
 
 import { readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { once } from 'node:events';
+import { validateHeaderValue } from 'node:http';
+import { createConnection } from 'node:net';
 import { join } from 'node:path';
-import { ownerHeaders } from './owner';
+import { seismicEnv } from '../core/env';
+import { KEY_HEADER, ownerHeaders, ownerKey } from './owner';
 
 
 export interface Instance {
@@ -75,7 +79,7 @@ const alive = (pid: number) => {
   }
 };
 
-const answers = async (url: string, home: string) => {
+const answers = async ({ url }: Instance, home: string) => {
   try {
     return (await fetch(`${url}/api/projects`, { headers: ownerHeaders(home), signal: AbortSignal.timeout(1000) })).ok;
   } catch {
@@ -83,16 +87,60 @@ const answers = async (url: string, home: string) => {
   }
 };
 
-/** The Mac desktop verifies the peer itself before using the owner key. Its child only checks
- * whether a server already answers, and can recognize Seismic's sign-in requirement without a key. */
-export async function answersWithoutKey(url: string) {
+async function inspect(command: string, ...args: string[]) {
+  const child = Bun.spawn([command, ...args], { stdout: 'pipe', stderr: 'ignore', timeout: 500 });
+  const output = await new Response(child.stdout).text();
+  return await child.exited === 0 ? output : '';
+}
+
+/** All owners of the established socket, in the server-to-client direction. */
+function socketOwners(output: string, peer: string): number[] {
+  let pid = 0;
+  const owners: number[] = [];
+  for (const line of output.split('\n')) {
+    if (line.startsWith('p')) pid = Number(line.slice(1));
+    if (line === `n${peer}` && pid > 0) owners.push(pid);
+  }
+  return owners;
+}
+
+/** Verify the Mac desktop's startup probe on the very connection that carries the key.
+ * A generic sign-in refusal identifies Seismic, but cannot identify the home it serves.
+ * Socket errors can arrive while the system utilities are still checking the peer. */
+export async function answersFromRecordedProcess({ port, pid }: Instance, home: string) {
+  if (!Number.isInteger(port) || port < 1 || port > 65535 || !Number.isSafeInteger(pid) || pid < 1) return false;
+  const socket = createConnection({ host: '127.0.0.1', port });
+  socket.on('error', () => {});
+  socket.setTimeout(1000, () => socket.destroy(new Error('instance probe timed out')));
   try {
-    const res = await fetch(new URL('/api/projects', url), { redirect: 'error', signal: AbortSignal.timeout(1000) });
-    if (res.ok) return res.headers.get('x-seismic') === 'projects';
-    return res.status === 401 && (await res.json() as { code?: string }).code === 'notOwner';
+    await once(socket, 'connect');
+    const peer = `127.0.0.1:${port}->127.0.0.1:${socket.localPort}`;
+    const deadline = Date.now() + 500;
+    let owners: number[];
+    do {
+      owners = socketOwners(await inspect('/usr/sbin/lsof', '-nP', '-a', `-iTCP:${port}`, '-sTCP:ESTABLISHED', '-Fpn'), peer);
+      if (owners.length || socket.destroyed) break;
+      await Bun.sleep(25);
+    } while (Date.now() < deadline);
+    if (!owners.length) return false;
+    for (const owner of new Set(owners)) {
+      if (owner !== pid && Number(await inspect('/bin/ps', '-o', 'ppid=', '-p', String(owner))) !== pid) return false;
+    }
+    if (socket.destroyed) return false;
+    const key = ownerKey(home);
+    validateHeaderValue(KEY_HEADER, key);
+    socket.write(`GET /api/projects HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\n${KEY_HEADER}: ${key}\r\nConnection: close\r\n\r\n`);
+    let head = '';
+    for await (const chunk of socket) {
+      head += chunk.toString('latin1').slice(0, 16 - head.length);
+      if (head.length >= 13) return /^HTTP\/1\.[01] 200 /.test(head);
+    }
   } catch {
     return false;
+  } finally {
+    socket.destroy();
   }
+  return false;
 }
 
 /**
@@ -101,7 +149,8 @@ export async function answersWithoutKey(url: string) {
  * (`restartGraceMs` when its entry says so); one that stays silent is another program that got
  * the pid, and the entry is stale.
  */
-export async function running(home: string, self = process.pid, graceMs = 5000, restartGraceMs = RESTART_GRACE_MS, probe = answers): Promise<Instance | null> {
+export async function running(home: string, self = process.pid, graceMs = 5000, restartGraceMs = RESTART_GRACE_MS): Promise<Instance | null> {
+  const probe = process.platform === 'darwin' && seismicEnv('FROM_APP') === '1' ? answersFromRecordedProcess : answers;
   const first = recorded(home);
   if (!first || first.pid === self || !alive(first.pid)) return null;
   const start = Date.now();
@@ -109,7 +158,7 @@ export async function running(home: string, self = process.pid, graceMs = 5000, 
     
     const i = recorded(home);
     if (!i || i.pid !== first.pid || !alive(i.pid)) return null;
-    if (await probe(i.url, home)) return i;
+    if (await probe(i, home)) return i;
     if (Date.now() - start > (i.restarting ? restartGraceMs : graceMs)) return null;
     await new Promise((r) => setTimeout(r, 250));
   }

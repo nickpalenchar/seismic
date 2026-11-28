@@ -61,7 +61,7 @@ import { claudeExecutable, sdkRuntime } from './llms/harnesses/claude';
 import { HarnessCheck, harnessRuntime } from './llms/harnesses';
 import { catalogs } from './llms/harnesses/catalog';
 import { AGY_BRIDGE_FLAG, runAgyMcpBridge } from './llms/harnesses/agyMcp';
-import { answersWithoutKey, claim, release, restarting, running, takenOver } from './instance';
+import { claim, release, restarting, running, takenOver } from './instance';
 import { recordingRuntime, replayRuntime } from './replay';
 import { MachineSetup, welcome } from './machine';
 import { addToPath, extendPath } from './path';
@@ -146,7 +146,7 @@ const configFile = values.config ? resolve(expandHome(values.config)) : join(hom
 
 if (!seismicEnv('SUPERVISED')) {
   const macApp = process.platform === 'darwin' && seismicEnv('FROM_APP') === '1';
-  const other = await running(home, undefined, undefined, undefined, macApp ? answersWithoutKey : undefined);
+  const other = await running(home);
   if (other) {
     
     const link = macApp ? null : await loginLink(other.url, home);

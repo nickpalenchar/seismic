@@ -112,6 +112,10 @@ pub(crate) fn refused_server(home: &Path) -> Option<(u16, Option<i64>)> {
 /// The port and process the home's entry names.
 pub(crate) fn holder(home: &Path) -> Option<(u16, Option<i64>)> {
   let entry = read(&home.join("server.json"))?;
+  entry_holder(&entry)
+}
+
+fn entry_holder(entry: &Value) -> Option<(u16, Option<i64>)> {
   Some((u16::try_from(entry["port"].as_u64()?).ok()?, entry["pid"].as_i64()))
 }
 
@@ -194,13 +198,12 @@ pub(crate) fn pid_at(home: &Path, port: u16) -> Option<i64> {
   holder(home).filter(|(p, _)| *p == port).and_then(|(_, pid)| pid)
 }
 
-/// Whether the refused server at `port` still holds the home: its entry names it and its process
-/// runs, or the entry is being written this moment.
+/// Whether the same server still holds the home, even if the owner has enabled attachment.
 fn holds(home: &Path, port: u16, pid: Option<i64>) -> bool {
   match read_file(&home.join("server.json")) {
     Read::Missing => false,
     Read::Unreadable => true,
-    Read::Json(_) => refused_server(home) == Some((port, pid)),
+    Read::Json(entry) => entry_holder(&entry) == Some((port, pid)) && pid.is_none_or(alive),
   }
 }
 
@@ -292,21 +295,16 @@ pub(crate) fn refuse(app: &AppHandle, seismic: &Seismic, home: &Path, port: u16,
   // over in one step with the last look at the owner's choice: one made later is refused
   let last = seismic.foreign.0.swap(CLOSED, Ordering::SeqCst);
   shell.refuse_local(None);
-  if matches!(outcome, Refusal::Exit) || last == EXIT {
-    seismic.stopping.store(true, Ordering::SeqCst);
-    app.exit(0);
+  if matches!(outcome, Refusal::Exit) || last == EXIT || seismic.stopping.load(Ordering::SeqCst) {
     return Refusal::Exit;
   }
   // a shutdown chosen in the last moment, while the server fell silent: taken as one chosen before,
   // the app waiting for that server to end; one gone already needs none
   if last == SHUT_DOWN && matches!(outcome, Refusal::Silent) && shut_down(seismic, home, port, pid, &projects) {
-    while holds(home, port, pid) {
-      if seismic.stopping.load(Ordering::SeqCst) {
-        return Refusal::Exit;
-      }
-      thread::sleep(Duration::from_millis(400));
+    outcome = wait_for_stop(seismic, home, port, pid);
+    if matches!(outcome, Refusal::Exit) {
+      return outcome;
     }
-    outcome = Refusal::Over;
   }
   // back to "Seismic is starting …" until the next server answers
   if let Some(w) = hosts::local_view(app).filter(shows_screen) {
@@ -339,11 +337,22 @@ fn patience(home: &Path) -> Duration {
   Duration::from_secs(if restarting { 90 } else { 30 })
 }
 
+fn wait_for_stop(seismic: &Seismic, home: &Path, port: u16, pid: Option<i64>) -> Refusal {
+  loop {
+    if seismic.stopping.load(Ordering::SeqCst) || seismic.foreign.0.load(Ordering::SeqCst) == EXIT {
+      return Refusal::Exit;
+    }
+    if !holds(home, port, pid) {
+      return Refusal::Over;
+    }
+    thread::sleep(Duration::from_millis(400));
+  }
+}
+
 fn wait(app: &AppHandle, seismic: &Seismic, home: &Path, port: u16, pid: Option<i64>, projects: &Result<Option<PathBuf>, ()>) -> Refusal {
   // in this machine's place: a remote host the owner uses stays in the window meanwhile
   let screen = || hosts::local_view(app);
   let mut answered = Instant::now();
-  let mut shutting_down = false;
   loop {
     if screen().is_some_and(|w| !shows_screen(&w)) {
       // a server's page there (attached until the owner turned attaching off) lets go as for a switch
@@ -357,7 +366,7 @@ fn wait(app: &AppHandle, seismic: &Seismic, home: &Path, port: u16, pid: Option<
     }
     if choice == SHUT_DOWN {
       if shut_down(seismic, home, port, pid, projects) {
-        shutting_down = true;
+        return wait_for_stop(seismic, home, port, pid);
       } else if let Some(w) = screen() {
         let _ = w.eval("window.seismicForeign?.('failed')");
       }
@@ -367,10 +376,10 @@ fn wait(app: &AppHandle, seismic: &Seismic, home: &Path, port: u16, pid: Option<
     }
     // gone: its entry is (it gave it up, or its process ended), or it may be shown now; a moment
     // without an answer is not enough
-    if !holds(home, port, pid) {
+    if !holds(home, port, pid) || refused_in(home) == Some(false) {
       return Refusal::Over;
     }
-    if !shutting_down && answered.elapsed() > patience(home) {
+    if answered.elapsed() > patience(home) {
       return Refusal::Silent;
     }
     thread::sleep(Duration::from_millis(400));
@@ -506,9 +515,26 @@ mod tests {
     fs::write(home.join("server.json"), r#"{"port":4417,"pid":1,"app":true}"#).unwrap();
     fs::remove_file(home.join("settings.json")).unwrap();
     assert_eq!(refused_at(&home, true), Some(false));
-    assert!(!holds(&home, 4417, Some(1)));
+    assert!(holds(&home, 4417, Some(1)));
     fs::remove_file(home.join("server.json")).unwrap();
     assert!(!holds(&home, 4417, Some(1)));
     let _ = fs::remove_dir_all(&home);
+  }
+
+  #[test]
+  fn quit_can_end_an_accepted_shutdown_wait_while_the_server_holds_the_home() {
+    let home = std::env::temp_dir().join(format!("seismic-foreign-{}", uuid::Uuid::new_v4()));
+    fs::create_dir_all(&home).unwrap();
+    let pid = i64::from(std::process::id());
+    fs::write(home.join("server.json"), json!({"port": 4417, "pid": pid}).to_string()).unwrap();
+    fs::write(home.join("settings.json"), r#"{"developerMode":true,"attachRunningServers":true}"#).unwrap();
+    assert!(holds(&home, 4417, Some(pid)));
+    let seismic = Seismic::default();
+    seismic.foreign.0.store(EXIT, Ordering::SeqCst);
+    assert!(matches!(wait_for_stop(&seismic, &home, 4417, Some(pid)), Refusal::Exit));
+    seismic.foreign.0.store(CLOSED, Ordering::SeqCst);
+    seismic.stopping.store(true, Ordering::SeqCst);
+    assert!(matches!(wait_for_stop(&seismic, &home, 4417, Some(pid)), Refusal::Exit));
+    fs::remove_dir_all(home).unwrap();
   }
 }

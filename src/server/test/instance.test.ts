@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, expect, test } from 'bun:test';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { serverDir } from './helpers/paths';
-import { answersWithoutKey, claim, INSTANCE_FILE, recorded, release, restarting, running, takenOver } from '../instance';
+import { answersFromRecordedProcess, claim, INSTANCE_FILE, recorded, release, restarting, running, takenOver } from '../instance';
 import { ownerHeaders } from '../owner';
 import { gitRepo, until } from './helpers/testing';
 
@@ -15,20 +15,29 @@ afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
 const entry = (pid: number, port: number) => ({ pid, port, url: `http://127.0.0.1:${port}`, version: '0.1.0' });
 
-test('the Mac replacement startup probe carries no owner credential and requires a Seismic response', async () => {
-  let response = () => new Response('unrelated listener');
-  const requests: Request[] = [];
-  const server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch(req) { requests.push(req); return response(); } });
+test.skipIf(process.platform !== 'darwin')('the Mac startup probe requires the recorded process and the right home', async () => {
+  const other = Bun.spawn(['/bin/sleep', '30']);
+  let requests = 0;
+  const headers = ownerHeaders(dir);
+  const server = Bun.serve({ port: 0, hostname: '127.0.0.1', fetch(req) {
+    requests++;
+    return req.headers.get('x-seismic-key') === headers['x-seismic-key']
+      ? Response.json([], { headers: { 'x-seismic': 'projects' } })
+      : Response.json({ code: 'notOwner' }, { status: 401 });
+  } });
   try {
-    expect(await answersWithoutKey(server.url.href)).toBe(false);
-    response = () => Response.json({ code: 'notOwner' }, { status: 401 });
-    expect(await answersWithoutKey(server.url.href)).toBe(true);
-    response = () => Response.json([], { headers: { 'x-seismic': 'projects' } });
-    expect(await answersWithoutKey(server.url.href)).toBe(true);
-    expect(requests).toHaveLength(3);
-    expect(requests.every((req) => !req.headers.has('x-seismic-key') && !req.headers.has('cookie'))).toBe(true);
+    expect(await answersFromRecordedProcess(entry(other.pid, server.port!), dir)).toBe(false);
+    expect(requests).toBe(0);
+    expect(await answersFromRecordedProcess(entry(process.pid, server.port!), dir)).toBe(true);
+    expect(await answersFromRecordedProcess(entry(process.ppid, server.port!), dir)).toBe(true);
+    const differentHome = join(dir, 'other-home');
+    mkdirSync(differentHome);
+    expect(await answersFromRecordedProcess(entry(process.pid, server.port!), differentHome)).toBe(false);
+    expect(requests).toBe(3);
   } finally {
     server.stop(true);
+    other.kill();
+    await other.exited;
   }
 });
 

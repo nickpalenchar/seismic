@@ -508,7 +508,11 @@ fn serve(app: AppHandle, seismic: Arc<Seismic>, updates: Arc<update::Updates>, h
     }
     if let Some((port, pid)) = refused.filter(|_| given_up.is_none()) {
       match foreign::refuse(&app, &seismic, &home, port, pid) {
-        foreign::Refusal::Exit => return,
+        foreign::Refusal::Exit => {
+          seismic.stopping.store(true, Ordering::SeqCst);
+          app.exit(0);
+          return;
+        }
         foreign::Refusal::Over => continue,
         foreign::Refusal::Silent => {
           given_up = Some((port, pid));

@@ -295,14 +295,15 @@ cycling through terminals.
   there is no exact binding), then checks who accepted the particular TCP connection before
   sending the owner key. Both checks require the process named in the entry or its child
   (`lsof`). A supervisor can outlive its server and another process can take the port between
-  requests. The replacement's own startup check recognizes Seismic's sign-in response without
-  sending a key. The refusal screen displays the port as text because a separate browser
-  connection can send existing loopback cookies after the port has changed hands.
+  requests. The Mac replacement verifies its startup connection the same way and requires the
+  server to accept the key for this home. The refusal screen displays the port as text because a
+  separate browser connection can send existing loopback cookies after the port has changed hands.
   A "Shut down"
   caught by the screen's closing look as the server falls silent counts only if the server accepts
-  it, and the app then waits for it to end as for any shutdown; a settings or
-  entry file met half written (the server writes them in place) changes no decision. After a shutdown the app's server starts with that
-  server's projects file (`--config`, from its `GET /api/v1/configuration`, asked again at the
+  it, and the app then waits for it to end as for any shutdown. An accepted shutdown waits for the
+  server to give up the home even if attachment settings change. Native Quit exits during either
+  wait. An unreadable settings or entry file changes no decision. After a shutdown the app's server
+  starts with that server's projects file (`--config`, from its `GET /api/v1/configuration`, asked again at the
   shutdown, and forgotten when the next refusal starts) where it was not the home's; one with repositories from its command line has none, and the saved projects come
   instead. Leaving a server page for the screen goes through the attachment
   decision, as a host switch does.
