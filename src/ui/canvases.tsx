@@ -453,7 +453,7 @@ export function CanvasDialog({ project, canvases, canvas, onClose, onDone }: { p
         id="canvas-dialog"
         glass
         className={cn(
-          'box-border flex w-[600px] flex-col overflow-hidden px-6 pt-6 pb-5 short:overflow-y-auto [&>:not(.cd-icons)]:shrink-0',
+          'box-border flex w-[600px] flex-col overflow-y-auto px-6 pt-6 pb-5 [&>:not(.cd-icons)]:shrink-0',
           
           'short:[&_[data-slot=icon-grid]]:flex-none short:[&_[data-slot=icon-grid]]:overflow-visible short:[&_[data-slot=icon-grid]>*]:scroll-mt-2 short:[&_[data-slot=icon-grid]>*]:scroll-mb-20 short:[&_[data-slot=emoji-picker-viewport]]:flex-none short:[&_[data-slot=emoji-picker-viewport]]:!overflow-visible short:[&_[data-slot=emoji-picker-viewport]]:![contain:none] short:[&_[data-slot=emoji-picker-emoji]]:scroll-mt-2 short:[&_[data-slot=emoji-picker-emoji]]:scroll-mb-20',
         )}
@@ -497,7 +497,7 @@ export function CanvasDialog({ project, canvases, canvas, onClose, onDone }: { p
           }}
         />
         <p className={cdProblem(!!(touched && problem))}>{isMain ? t.canvases.mainKeeps : touched && problem ? problem : ' '}</p>
-        <IconPicker className="cd-icons short:shrink-0" icon={icon} view={draft ?? {}} panelClassName={cdPanel} onChange={(c) => set(c)} />
+        <IconPicker className="cd-icons min-h-[260px] short:shrink-0" icon={icon} view={draft ?? {}} panelClassName={cdPanel} onChange={(c) => set(c)} />
         {failed && <p className={cdProblem(true)}>{failed}</p>}
         <div className="mt-4 flex gap-2 short:sticky short:-bottom-5 short:z-1 short:-mb-5 short:bg-surface short:px-0 short:pt-3 short:pb-5">
           <Button type="submit" variant="primary" disabled={busy || !!problem}>
