@@ -88,6 +88,8 @@ not how it is built; a change users notice updates them in the same change.
   Docs, comments and prompts are in English and quote the English labels.
 - Prompts and skills for agents: fix unwanted behaviour by removing the instruction that causes
   it, not by adding a prohibition. Forbid nothing an agent would not do without being told to.
+- Only macOS 15 and later is supported; code and code reviews do not care about older macOS
+  (`docs/design.md`, Platform quirks).
 - The colleagues use Windows or Linux: features must work there; macOS-only tools (e.g. `say`)
   only as an additional option.
 - Demo videos and voice recordings never go into git.

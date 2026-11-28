@@ -409,6 +409,12 @@ Formats to stay compatible with:
 
 Platform quirks:
 
+- **macOS 15 (Sequoia) and later is the only supported macOS** (2026-11-28). Older versions are
+  neither tested nor supported: Seismic does not refuse to start on them and does not warn, it may
+  work, and nothing is promised. Code, reviews and docs do not care about macOS below 15: no
+  fallbacks for older APIs, no findings that something breaks there. (`minimumSystemVersion` in
+  `desktop/tauri.conf.json` stays at its old value: raising it would make macOS refuse to open the
+  app.) The user docs list this under system requirements, with memory.
 - Windows and Linux must work; macOS-only tools only as an extra. On Windows spawned programs run
   without a window, there is no SIGTERM, and every spawn blocks the server's thread.
 - Windows has no process group: a tree is ended whole only by a job object its first process joins

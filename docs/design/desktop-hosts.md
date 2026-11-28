@@ -49,8 +49,7 @@ the projects and agents of the selected installation.
   Only the active local host can change the list. Window controls act on the invoking
   webview's window without accepting a target label. The microphone is scoped to the displayed
   host's own origin, with no grant on bundled pages. Only the local host receives
-  local file paths. macOS 11 disables native media capture because its older delegate gives
-  only frame URLs, which cannot establish the caller's effective origin.
+  local file paths.
 - Create the blank webview on the UI thread and install native guards before loading the first
   host document. WebView2's controller is thread-bound and WebKitGTK's media policy needs
   to see the first commit.
