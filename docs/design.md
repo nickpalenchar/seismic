@@ -289,11 +289,16 @@ cycling through terminals.
   without an answer does not end the screen (only its entry going, or 30 s without an answer, 90
   while it restarts, as `watch` waits). After that silence the app goes on as if it were gone (a
   server it starts finds the entry stale); should it answer while the app's server holds the
-  home, the app asks it to stop as "Shut down" would (both would run agents on one home), and
-  before that claim it is refused again once it answers; a settings or
+  home (watched from its claim on, not from when the window shows it), the app asks it to stop as
+  "Shut down" would (both would run agents on one home), and before that claim it is refused again
+  once it answers. The owner's key goes to the refused port only while what listens there is the
+  process its entry names or that process's child (`lsof`): a supervisor can outlive its server,
+  and another program can take the port; elsewhere the address opens unsigned. A "Shut down"
+  caught by the screen's closing look as the server falls silent counts only if the server accepts
+  it, and the app then waits for it to end as for any shutdown; a settings or
   entry file met half written (the server writes them in place) changes no decision. After a shutdown the app's server starts with that
-  server's projects file (`--config`, from its `GET /api/v1/configuration`) where it was not the
-  home's; one with repositories from its command line has none, and the saved projects come
+  server's projects file (`--config`, from its `GET /api/v1/configuration`, asked again at the
+  shutdown, and forgotten when the next refusal starts) where it was not the home's; one with repositories from its command line has none, and the saved projects come
   instead. Leaving a server page for the screen goes through the attachment
   decision, as a host switch does.
   Servers an app started, a crashed app's included (the takeover), are shown as before. Rejected:

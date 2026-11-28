@@ -121,7 +121,33 @@ pub(crate) fn still_watched(given_up: (u16, Option<i64>)) -> bool {
   if !pid.is_none_or(alive) {
     return false;
   }
-  !(crate::answers(port) && crate::ask_stop(port, true))
+  !(serves(port, pid) && crate::answers(port) && crate::ask_stop(port, true))
+}
+
+/// Whether what listens on `port` is the Seismic process `pid` an entry names (the server itself, or
+/// the supervisor whose child it is): only then may it get the owner's key. A supervisor can outlive
+/// its server, and another program can take the port it gave up.
+fn serves(port: u16, pid: Option<i64>) -> bool {
+  let Some(pid) = pid else { return false };
+  let listeners = listening(port);
+  !listeners.is_empty() && listeners.iter().all(|&l| l == pid || parent(l) == Some(pid))
+}
+
+/// The processes listening on TCP `port` on this machine.
+fn listening(port: u16) -> Vec<i64> {
+  let out = std::process::Command::new("lsof").args(["-nP", &format!("-iTCP:{port}"), "-sTCP:LISTEN", "-t"]).output();
+  out.map(|o| String::from_utf8_lossy(&o.stdout).split_whitespace().filter_map(|p| p.parse().ok()).collect()).unwrap_or_default()
+}
+
+/// The parent of process `pid`.
+fn parent(pid: i64) -> Option<i64> {
+  let out = std::process::Command::new("ps").args(["-o", "ppid=", "-p", &pid.to_string()]).output().ok()?;
+  String::from_utf8_lossy(&out.stdout).trim().parse().ok()
+}
+
+/// The process of the entry while it names `port`.
+fn pid_at(home: &Path, port: u16) -> Option<i64> {
+  holder(home).filter(|(p, _)| *p == port).and_then(|(_, pid)| pid)
 }
 
 /// Whether the refused server at `port` still holds the home: its entry names it and its process
@@ -199,8 +225,11 @@ pub fn foreign_server(app: AppHandle, webview: Webview, choice: String) -> Resul
   if choice == "open" {
     let port = webview.url().ok().and_then(|u| u.query_pairs().find(|(k, _)| k == "foreign").and_then(|(_, v)| v.parse::<u16>().ok()));
     let port = port.ok_or("page")?;
-    // off the main thread: it asks the server first
-    thread::spawn(move || crate::open_in_browser(&crate::login_link(port, "/", true)));
+    // off the main thread: it asks the server first; signed in only where it is that Seismic
+    thread::spawn(move || {
+      let link = if serves(port, pid_at(&crate::home(), port)) { crate::login_link(port, "/", true) } else { format!("http://127.0.0.1:{port}/") };
+      crate::open_in_browser(&link);
+    });
     return Ok(());
   }
   let choice = match choice.as_str() {
@@ -222,11 +251,14 @@ pub fn foreign_server(app: AppHandle, webview: Webview, choice: String) -> Resul
 /// Shows why the window does not show the server at `port`, and waits for the owner or for that
 /// server to go.
 pub(crate) fn refuse(app: &AppHandle, seismic: &Seismic, home: &Path, port: u16) -> Refusal {
-  let projects = projects_of(port);
+  // a projects file carried over from an earlier refusal belongs to that one
+  *seismic.config.lock().unwrap() = None;
+  let pid = pid_at(home, port);
+  let projects = if serves(port, pid) { projects_of(port) } else { Err(()) };
   let shell = hosts::shell(app);
   shell.refuse_local(Some(port));
   seismic.foreign.0.store(NONE, Ordering::SeqCst);
-  let outcome = wait(app, seismic, home, port, &projects);
+  let mut outcome = wait(app, seismic, home, port, pid, &projects);
   // over in one step with the last look at the owner's choice: one made later is refused
   let last = seismic.foreign.0.swap(CLOSED, Ordering::SeqCst);
   shell.refuse_local(None);
@@ -235,11 +267,16 @@ pub(crate) fn refuse(app: &AppHandle, seismic: &Seismic, home: &Path, port: u16)
     app.exit(0);
     return Refusal::Exit;
   }
-  // a shutdown chosen in the last moment: the app goes on with a server of its own either way, so
-  // that one is asked to stop (it may be gone already) and its projects come along
-  if last == SHUT_DOWN {
-    crate::ask_stop(port, true);
-    carry_over(seismic, home, &projects);
+  // a shutdown chosen in the last moment, while the server fell silent: taken as one chosen before,
+  // the app waiting for that server to end; one gone already needs none
+  if last == SHUT_DOWN && matches!(outcome, Refusal::Silent) && shut_down(seismic, home, port, pid, &projects) {
+    while holds(home, port) {
+      if seismic.stopping.load(Ordering::SeqCst) {
+        return Refusal::Exit;
+      }
+      thread::sleep(Duration::from_millis(400));
+    }
+    outcome = Refusal::Over;
   }
   // back to "Seismic is starting …" until the next server answers
   if let Some(w) = hosts::local_view(app).filter(shows_screen) {
@@ -248,14 +285,24 @@ pub(crate) fn refuse(app: &AppHandle, seismic: &Seismic, home: &Path, port: u16)
   outcome
 }
 
-/// The app's server starts on the projects the refused server had, where they are in a file of its
-/// own rather than the home's.
-fn carry_over(seismic: &Seismic, home: &Path, projects: &Result<Option<PathBuf>, ()>) {
+/// Asks the refused server to stop, as Quit stops the app's own (workers in the middle of a turn
+/// pause first); whether it accepted. Then the app's server starts on its projects, where they are in
+/// a file of its own rather than the home's: asked again now, as the server may not have answered
+/// when the screen came up.
+fn shut_down(seismic: &Seismic, home: &Path, port: u16, pid: Option<i64>, earlier: &Result<Option<PathBuf>, ()>) -> bool {
+  if !serves(port, pid) {
+    return false;
+  }
+  let projects = projects_of(port).or_else(|()| earlier.clone());
+  if !crate::ask_stop(port, true) {
+    return false;
+  }
   if let Ok(Some(file)) = projects {
-    if !home_file(home, file) {
-      *seismic.config.lock().unwrap() = Some(file.clone());
+    if !home_file(home, &file) {
+      *seismic.config.lock().unwrap() = Some(file);
     }
   }
+  true
 }
 
 /// How long the refused server may not answer before it counts as gone though its process runs:
@@ -265,7 +312,7 @@ fn patience(home: &Path) -> Duration {
   Duration::from_secs(if restarting { 90 } else { 30 })
 }
 
-fn wait(app: &AppHandle, seismic: &Seismic, home: &Path, port: u16, projects: &Result<Option<PathBuf>, ()>) -> Refusal {
+fn wait(app: &AppHandle, seismic: &Seismic, home: &Path, port: u16, pid: Option<i64>, projects: &Result<Option<PathBuf>, ()>) -> Refusal {
   // in this machine's place: a remote host the owner uses stays in the window meanwhile
   let screen = || hosts::local_view(app);
   let mut answered = Instant::now();
@@ -281,16 +328,14 @@ fn wait(app: &AppHandle, seismic: &Seismic, home: &Path, port: u16, projects: &R
     if seismic.stopping.load(Ordering::SeqCst) || choice == EXIT {
       return Refusal::Exit;
     }
-    // as Quit stops the app's own: workers in the middle of a turn pause first
     if choice == SHUT_DOWN {
-      if crate::ask_stop(port, true) {
+      if shut_down(seismic, home, port, pid, projects) {
         shutting_down = true;
-        carry_over(seismic, home, projects);
       } else if let Some(w) = screen() {
         let _ = w.eval("window.seismicForeign?.('failed')");
       }
     }
-    if crate::running(home) == Some(port) {
+    if serves(port, pid) && crate::answers(port) {
       answered = Instant::now();
     }
     // gone: its entry is (it gave it up, or its process ended), or it may be shown now; a moment
@@ -309,6 +354,21 @@ fn wait(app: &AppHandle, seismic: &Seismic, home: &Path, port: u16, projects: &R
 mod tests {
   use super::*;
   use serde_json::json;
+
+  #[test]
+  fn the_owner_key_goes_only_to_the_process_the_entry_names() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let me = i64::from(std::process::id());
+    assert!(serves(port, Some(me)));
+    // the supervisor of the process that listens counts as the server
+    assert!(serves(port, parent(me)));
+    assert!(!serves(port, Some(me + 100_000)));
+    assert!(!serves(port, None));
+    drop(listener);
+    // nobody listens: nothing to send the key to
+    assert!(!serves(port, Some(me)));
+  }
 
   #[test]
   fn a_server_the_app_started_is_shown() {

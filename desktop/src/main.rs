@@ -523,6 +523,21 @@ fn start(
       return local_ended(app, seismic, home, Some(format!("Seismic could not be started: {e}")));
     }
   };
+  // the given-up server is watched from the moment this one holds the home (its entry names this
+  // child), which may be long before the window shows it; beside the wait, as a stalled server's
+  // request takes seconds to give up
+  let watching = Arc::new(AtomicBool::new(asleep.is_some()));
+  let _unwatched = Unwatch(Arc::clone(&watching));
+  if let Some(old) = *asleep {
+    let watching = Arc::clone(&watching);
+    let (home, id) = (home.to_path_buf(), i64::from(child.id()));
+    thread::spawn(move || {
+      while watching.load(Ordering::SeqCst) && (foreign::holder(&home).and_then(|(_, pid)| pid) != Some(id) || foreign::still_watched(old)) {
+        thread::sleep(Duration::from_secs(1));
+      }
+      watching.store(false, Ordering::SeqCst);
+    });
+  }
   let started = Instant::now();
   while !answers(port) {
     if let Ok(Some(status)) = child.try_wait() {
@@ -538,17 +553,6 @@ fn start(
   }
   attach(port, true);
   update::server_ready(updates);
-  // the watch runs beside the wait: a stalled server's request takes seconds to give up
-  let watching = Arc::new(AtomicBool::new(asleep.is_some()));
-  if let Some(old) = *asleep {
-    let watching = Arc::clone(&watching);
-    thread::spawn(move || {
-      while watching.load(Ordering::SeqCst) && foreign::still_watched(old) {
-        thread::sleep(Duration::from_secs(1));
-      }
-      watching.store(false, Ordering::SeqCst);
-    });
-  }
   let status = child.wait();
   if !watching.swap(false, Ordering::SeqCst) {
     *asleep = None;
@@ -565,6 +569,15 @@ fn start(
     Err(e) => return local_ended(app, seismic, home, Some(e.to_string())),
   }
   Started::Ended
+}
+
+/// Ends the watch of a given-up server (`start`) however the start ends.
+struct Unwatch(Arc<AtomicBool>);
+
+impl Drop for Unwatch {
+  fn drop(&mut self) {
+    self.0.store(false, Ordering::SeqCst);
+  }
 }
 
 /// Keep the remote document alive while its local server is down. Rejoin the normal

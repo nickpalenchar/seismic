@@ -53,7 +53,7 @@
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 2h13a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-5" /><path d="M10 10 2.5 2.5C2 2 2 2.5 2 5v3a2 2 0 0 0 2 2h6z" /><path d="M22 17v-1a2 2 0 0 0-2-2h-1" /><path d="M4 14a2 2 0 0 0-2 2v4a2 2 0 0 0 2 2h16.5l1-.5.5.5-8-8H4z" /><path d="M6 18h.01" /><path d="m2 2 20 20" /></svg>
       <h1 id="title"></h1>
       <p id="why"></p>
-      <p id="view"><span id="view-text"></span> <a id="address" href="#"></a>.</p>
+      <p id="view"><span id="view-text"></span> <a id="address"></a>.</p>
       <div class="row">
         <button id="shut-down" class="primary" type="button"></button>
         <button id="exit" type="button"></button>
@@ -79,6 +79,7 @@
         $('view-text').textContent = f.view;
         const address = $('address');
         address.textContent = `http://127.0.0.1:${port}`;
+        address.href = `http://127.0.0.1:${port}/`;
         // in the system's browser, signed in (src/foreign.rs): the window itself stays on this screen
         address.onclick = (e) => {
           e.preventDefault();
