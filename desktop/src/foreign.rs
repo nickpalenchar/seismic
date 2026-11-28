@@ -112,6 +112,18 @@ pub(crate) fn holder(home: &Path) -> Option<(u16, Option<i64>)> {
   Some((u16::try_from(entry["port"].as_u64()?).ok()?, entry["pid"].as_i64()))
 }
 
+/// A refused server given up as silent (`Refusal::Silent`, its port and process) once the app's own
+/// server holds the home: should it answer again, both would run agents on the same home, so it is
+/// asked to stop, as **Shut down server and continue** would. Whether it still needs watching: not
+/// once its process is gone or it accepted the stop.
+pub(crate) fn still_watched(given_up: (u16, Option<i64>)) -> bool {
+  let (port, pid) = given_up;
+  if !pid.is_none_or(alive) {
+    return false;
+  }
+  !(crate::answers(port) && crate::ask_stop(port, true))
+}
+
 /// Whether the refused server at `port` still holds the home: its entry names it and its process
 /// runs, or the entry is being written this moment.
 fn holds(home: &Path, port: u16) -> bool {
@@ -225,11 +237,27 @@ pub(crate) fn refuse(app: &AppHandle, seismic: &Seismic, home: &Path, port: u16)
     app.exit(0);
     return Refusal::Exit;
   }
+  // a shutdown chosen in the last moment: the app goes on with a server of its own either way, so
+  // that one is asked to stop (it may be gone already) and its projects come along
+  if last == SHUT_DOWN {
+    crate::ask_stop(port, true);
+    carry_over(seismic, home, &projects);
+  }
   // back to "Seismic is starting …" until the next server answers
   if let Some(w) = hosts::local_view(app).filter(shows_screen) {
     let _ = w.navigate(window::bundled_url("/"));
   }
   outcome
+}
+
+/// The app's server starts on the projects the refused server had, where they are in a file of its
+/// own rather than the home's.
+fn carry_over(seismic: &Seismic, home: &Path, projects: &Result<Option<PathBuf>, ()>) {
+  if let Ok(Some(file)) = projects {
+    if !home_file(home, file) {
+      *seismic.config.lock().unwrap() = Some(file.clone());
+    }
+  }
 }
 
 /// How long the refused server may not answer before it counts as gone though its process runs:
@@ -259,12 +287,7 @@ fn wait(app: &AppHandle, seismic: &Seismic, home: &Path, port: u16, projects: &R
     if choice == SHUT_DOWN {
       if crate::ask_stop(port, true) {
         shutting_down = true;
-        // the app's server starts on the projects that one had, where they are in a file of its own
-        if let Ok(Some(file)) = projects {
-          if !home_file(home, file) {
-            *seismic.config.lock().unwrap() = Some(file.clone());
-          }
-        }
+        carry_over(seismic, home, projects);
       } else if let Some(w) = screen() {
         let _ = w.eval("window.seismicForeign?.('failed')");
       }

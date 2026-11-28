@@ -451,8 +451,10 @@ fn serve(app: AppHandle, seismic: Arc<Seismic>, updates: Arc<update::Updates>, h
       fail(&app, format!("Seismic could not open its local host: {error}"));
     }
   };
-  // the refused server that stopped answering for good while its process ran (foreign.rs)
+  // the refused server that stopped answering for good while its process ran (foreign.rs); `asleep`
+  // keeps it while the app's own server holds the home, for as long as its process runs
   let mut given_up = None;
+  let mut asleep = None;
   loop {
     seismic.port.store(0, Ordering::SeqCst);
     if seismic.stopping.load(Ordering::SeqCst) {
@@ -471,6 +473,7 @@ fn serve(app: AppHandle, seismic: Arc<Seismic>, updates: Arc<update::Updates>, h
         foreign::Refusal::Over => continue,
         foreign::Refusal::Silent => {
           given_up = foreign::holder(&home);
+          asleep = given_up;
           continue;
         }
       }
@@ -486,7 +489,7 @@ fn serve(app: AppHandle, seismic: Arc<Seismic>, updates: Arc<update::Updates>, h
       seismic.remember_page(page);
       continue;
     }
-    if let Started::Ended = start(&app, &seismic, &updates, &home, &attach) {
+    if let Started::Ended = start(&app, &seismic, &updates, &home, &attach, &mut asleep) {
       return;
     }
   }
@@ -500,8 +503,16 @@ enum Started {
   Retry,
 }
 
-/// Starts the server, shows its project once it answers, and waits for it to end.
-fn start(app: &AppHandle, seismic: &Seismic, updates: &update::Updates, home: &Path, attach: &dyn Fn(u16, bool)) -> Started {
+/// Starts the server, shows its project once it answers, and waits for it to end. A refused server
+/// given up as silent (`asleep`) is asked to stop should it answer again meanwhile.
+fn start(
+  app: &AppHandle,
+  seismic: &Seismic,
+  updates: &update::Updates,
+  home: &Path,
+  attach: &dyn Fn(u16, bool),
+  asleep: &mut Option<(u16, Option<i64>)>,
+) -> Started {
   let Some(log) = log_file(home) else {
     return local_ended(app, seismic, home, Some(format!("Seismic cannot write to {}.", home.display())));
   };
@@ -527,7 +538,22 @@ fn start(app: &AppHandle, seismic: &Seismic, updates: &update::Updates, home: &P
   }
   attach(port, true);
   update::server_ready(updates);
-  match child.wait() {
+  // the watch runs beside the wait: a stalled server's request takes seconds to give up
+  let watching = Arc::new(AtomicBool::new(asleep.is_some()));
+  if let Some(old) = *asleep {
+    let watching = Arc::clone(&watching);
+    thread::spawn(move || {
+      while watching.load(Ordering::SeqCst) && foreign::still_watched(old) {
+        thread::sleep(Duration::from_secs(1));
+      }
+      watching.store(false, Ordering::SeqCst);
+    });
+  }
+  let status = child.wait();
+  if !watching.swap(false, Ordering::SeqCst) {
+    *asleep = None;
+  }
+  match status {
     Ok(status) if status.code() == Some(update::EXIT) && !seismic.stopping.load(Ordering::SeqCst) => {
       let local_page = hosts::local_view(app).and_then(|w| window::page(&w, &Own::Local(Some(port))));
       seismic.remember_page(local_page);

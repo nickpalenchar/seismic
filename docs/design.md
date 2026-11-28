@@ -236,7 +236,8 @@ cycling through terminals.
   agents.
 - **macOS permissions: a Setup step and Settings → OS Permissions, in the Mac app** (2026-11-28):
   macOS counts the server, every agent and every command they run as part of the app that started
-  them, so the app's permissions are the agents' too. On this machine's page in the Mac app, Setup
+  them, so the app's permissions are the agents' too (attached to a server the app did not start,
+  only the microphone is the app's: the window holds it; the rest are the terminal's). On this machine's page in the Mac app, Setup
   has a Permissions step after the recommended features (it never blocks: with permissions
   missing, its button reads "Proceed without n permissions"), and OS Permissions in Settings lists
   the same, as one list, all recommended: each permission's mark (✓, ✗, or a yellow ? where macOS
@@ -275,7 +276,10 @@ cycling through terminals.
   Configuration → Advanced → "Enable developer mode" shows a Developer section (last in the list),
   whose "Attach to running servers" lets the app show such a server as before, its permissions
   then those of what started it; turned off while the app shows one, the app leaves it for the
-  screen at once. Both live in the home's `settings.json` (`developerMode`, `attachRunningServers`),
+  screen at once. Both show only on this machine's page in the Mac app (not by the selected host's
+  platform: they decide what this Mac's app shows, and a remote host's page would change that
+  host's home); the screen itself, keeping Configuration out of reach, says to shut the server
+  down first, turn them on, and start the server again. Both live in the home's `settings.json` (`developerMode`, `attachRunningServers`),
   because the shell has to decide before any server answers; developer mode off clears the other.
   Windows and Linux have no such permissions: there the app shows any server on the home, and
   Settings has neither control. A stop the server refuses (`POST /api/stop` not answering
@@ -283,7 +287,9 @@ cycling through terminals.
   wait for. The refused server holds the home while the process its entry names runs: a moment
   without an answer does not end the screen (only its entry going, or 30 s without an answer, 90
   while it restarts, as `watch` waits). After that silence the app goes on as if it were gone (a
-  server it starts finds the entry stale) and refuses it again only once it answers; a settings or
+  server it starts finds the entry stale); should it answer while the app's server holds the
+  home, the app asks it to stop as "Shut down" would (both would run agents on one home), and
+  before that claim it is refused again once it answers; a settings or
   entry file met half written (the server writes them in place) changes no decision. After a shutdown the app's server starts with that
   server's projects file (`--config`, from its `GET /api/v1/configuration`) where it was not the
   home's; one with repositories from its command line has none, and the screen says the saved

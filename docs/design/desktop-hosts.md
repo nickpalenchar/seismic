@@ -224,8 +224,8 @@ the projects and agents of the selected installation.
   server, a slow proxy) no longer consumes the only copy. A late answer also reaches stores
   that have already loaded, and restores the old view if the owner has yet to use the new one
   (2026-11-24).
-  When the shell is attached to a terminal's server (only with developer mode's "Attach to running
-  servers", `docs/design.md`), it finishes writing the snapshot and
+  When the shell is attached to a terminal's server (on a Mac only with developer mode's "Attach
+  to running servers", `docs/design.md`; on Windows and Linux whenever one runs), it finishes writing the snapshot and
   rechecks the local server and displayed host for activity. It then holds
   input in that webview, samples the live drafts again, and compares the host revision and
   window presentation on the native event thread. Closing a macOS window hides it, so a rebuild

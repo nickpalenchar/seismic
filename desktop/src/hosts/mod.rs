@@ -831,6 +831,9 @@ pub fn leave_local(app: &AppHandle, page: Url) -> Result<(), String> {
     let mut views = state.views.lock().unwrap();
     match views.active.as_ref() {
       Some(view) if view.host != LOCAL => return Ok(()),
+      // the owner is switching to a remote host: that takes the window, and This Machine shows the
+      // screen later
+      Some(_) if views.pending.as_ref().is_some_and(|p| p.host != LOCAL) => return Ok(()),
       Some(_) => {}
       None => {
         drop(views);

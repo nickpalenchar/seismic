@@ -164,6 +164,15 @@ export const currentHost = (all: HostList | null) => all?.list.find((d) => d.id 
 export const onThisMachine = (all: HostList | null) => all?.current === LOCAL;
 
 /**
+ * Whether the page is this machine's Seismic in the Mac app: what concerns the Mac itself (its
+ * permissions, which server the app may show) is decided there, not by a remote host's platform.
+ */
+export function useOnThisMac(): boolean {
+  const hosts = useHosts();
+  return inApp() && window.seismicApp?.platform === 'macos' && onThisMachine(hosts);
+}
+
+/**
  * Goes to this machine's hosts page (`query`: `?new`, `?edit=<id>`): in place on this
  * machine's page, else the window switches there.
  */

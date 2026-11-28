@@ -28,7 +28,7 @@ window.SEISMIC_STRINGS = {
     "exit": "Stop and Exit",
     "stopping": "Shutting down the server … Agents in the middle of a turn pause first.",
     "stopFailed": "The server did not answer. Try again, or stop it where it was started.",
-    "developer": "Working on Seismic itself? Configuration → Advanced → Developer mode lets the app attach to running servers."
+    "developer": "Working on Seismic itself? Shut the server down, then in the app turn on Configuration → Advanced → Enable developer mode and Developer → Attach to running servers. Quit the app and start your server again: the app then attaches to it."
   }
 };
 

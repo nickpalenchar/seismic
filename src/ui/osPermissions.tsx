@@ -4,7 +4,7 @@ import { cn } from 'cn';
 import { Button, ExternalLink } from './components/button';
 import { Callout, CalloutTitle } from './components/callout';
 import { Spinner } from './components/spinner';
-import { inApp, onThisMachine, type OsPermission, type OsPermissionState, osPermissions, useHosts } from './hosts/shell';
+import { type OsPermission, type OsPermissionState, osPermissions, useOnThisMac } from './hosts/shell';
 import { t } from './strings';
 
 export const OS_PERMISSIONS_GUIDE = 'https://seismic.im/docs/macos-permissions/';
@@ -22,12 +22,9 @@ const readAsked = (): OsPermission[] => {
   }
 };
 
-const mac = () => window.seismicApp?.platform === 'macos';
-
 /** Whether this page may check and ask for the permissions: this machine's page in the Mac app. */
 export function useCanGrantOsPermissions(): boolean {
-  const hosts = useHosts();
-  return inApp() && mac() && onThisMachine(hosts);
+  return useOnThisMac();
 }
 
 type States = Partial<Record<OsPermission, OsPermissionState>>;

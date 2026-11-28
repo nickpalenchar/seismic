@@ -60,12 +60,24 @@ choices:
   says so.
 - **Stop and Exit** quits the app and leaves that server running.
 
-If you work on Seismic itself and want the app on a server you started with `bun start`, turn on
-**Configuration → Advanced → Enable developer mode**, then **Configuration → Developer → Attach to
-running servers**. The app then shows that server as it is, and the permissions of the server and
-its agents are those of the terminal app you started it from ([below](#seismic-in-a-browser)),
-whatever **OS Permissions** shows for Seismic. Turning the option off, or developer mode, which
-turns it off too, takes effect at once: the app leaves that server and shows the screen above.
+If a server the screen shows stops answering for good while its process still runs, the app
+starts its own after a while; should that server answer again later, the app asks it to stop, as
+**Shut down server and continue** would, since one home serves one Seismic.
+
+If you work on Seismic itself and want the app on a server you started with `bun start`:
+
+1. On the screen, choose **Shut down server and continue**. The settings are in the app's own
+   Seismic, which the screen keeps you from.
+2. Turn on **Configuration → Advanced → Enable developer mode**, then **Configuration → Developer →
+   Attach to running servers**. Both are only in the Mac app, on this computer's Seismic.
+3. Quit the app, start your server with `bun start`, and open the app again: it shows that server.
+
+The app then shows that server as it is. What the server and its agents do (Screen Recording,
+Accessibility, App Management, Automation, Files & Folders) is asked in the name of the terminal
+app you started it from ([below](#seismic-in-a-browser)), whatever **OS Permissions** shows for
+Seismic. The microphone is the exception: you talk to the app's window, so it stays the app's, and
+**Grant** there still applies. Turning the option off, or developer mode, which turns it off too,
+takes effect at once: the app leaves that server and shows the screen above.
 
 On Windows and Linux no permission depends on what started the server, so the app shows any
 Seismic running on the computer, and Settings has no developer mode.
