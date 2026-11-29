@@ -132,9 +132,9 @@ const about = byText('About Seismic');
 about?.dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 0 }));
 await new Promise((r) => setTimeout(r, 1500));
 out.browserButton = [...document.querySelectorAll('button')].some((b) => /^Open in browser$/.test(b.textContent));
-// on a Mac the bar is the title bar: the page may move the window (desktop/capabilities/window.json)
+// on a Mac the bar is the title bar: the page may move the window, through the shell's own command (desktop/src/window/mod.rs)
 if (window.seismicApp?.platform === 'macos')
-  out.drag = await window.__TAURI_INTERNALS__.invoke('plugin:window|start_dragging').then(() => 'allowed', (e) => String(e));
+  out.drag = await window.__TAURI_INTERNALS__.invoke('host_start_dragging').then(() => 'allowed', (e) => String(e));
 await report(out);
 `;
 const harness = Bun.serve({
