@@ -380,13 +380,13 @@ describe('the first project', () => {
     expect(JSON.parse(readFileSync(join(home, 'projects.json'), 'utf8'))).toEqual([{ planBaselines: true, archive: 'manual', rightClick: 'groups', suggest: { category: true, complexity: true, priority: true }, suggestLabels: true, suggestCards: true, suggestMerges: true, codeReviews: { on: false, mode: 'auto' }, modelFeedback: false, repos: [{ path: repo, clones: CLONES }] }]);
   });
 
-  test('says of a folder before it is saved whether it holds a repository, and its main branch', () => {
+  test('says of a folder before it is saved whether it holds a repository, and its main branch', async () => {
     const repo = gitRepo(join(dir, 'shop'));
     git(repo, 'branch', '-m', 'master');
     mkdirSync(join(dir, 'empty'));
-    expect(setup().folder({ path: `${repo}/` })).toEqual({ repo: true, branch: 'master' });
-    expect(setup().folder({ path: join(dir, 'empty') })).toEqual({ repo: false, folder: true });
-    expect(setup().folder({ path: join(dir, 'nirgends') })).toEqual({ repo: false });
+    expect(await setup().folder({ path: `${repo}/` })).toEqual({ repo: true, branch: 'master' });
+    expect(await setup().folder({ path: join(dir, 'empty') })).toEqual({ repo: false, folder: true });
+    expect(await setup().folder({ path: join(dir, 'nirgends') })).toEqual({ repo: false });
   });
 
   test('a folder without a repository is refused', async () => {

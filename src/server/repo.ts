@@ -3,11 +3,19 @@ import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, parse } from 'node:path';
 import type { RepoAdapter, RepoInfo } from '../adapters/types';
 import { type OtherDoc, type PlanDoc, parsePlanDoc, type Workstream } from '../core/plan-doc';
-import { defaultBranch, gitOrNull } from './workstations';
+import { defaultBranch, defaultBranchAsync, gitAsync, gitOrNull } from './workstations';
 
 export function repoInfo(path: string): RepoInfo {
   if (gitOrNull(path, 'rev-parse', '--git-dir') === null) throw new Error(`${path} is not a git repository`);
   return { path, remote: gitOrNull(path, 'remote', 'get-url', 'origin'), branch: defaultBranch(path) };
+}
+
+/** `repoInfo` without blocking the server, for the code that runs in it; the plugin's scripts and tests read it synchronously. */
+export async function repoInfoAsync(path: string): Promise<RepoInfo> {
+  const orNull = (...args: string[]) => gitAsync(path, ...args).catch(() => null);
+  if ((await orNull('rev-parse', '--git-dir')) === null) throw new Error(`${path} is not a git repository`);
+  const [remote, branch] = await Promise.all([orNull('remote', 'get-url', 'origin'), defaultBranchAsync(path)]);
+  return { path, remote, branch };
 }
 
 /**

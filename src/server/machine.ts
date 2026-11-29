@@ -25,7 +25,7 @@ import type { ProjectRuntime } from './project';
 import type { Config } from './config';
 import { previewGitSetup, setUpGit, withoutGit } from './gitSetup';
 import { saveClaudeToken } from './hosts';
-import { repoInfo } from './repo';
+import { repoInfoAsync } from './repo';
 import { COMPILED } from './resources';
 import { agentSetting, agentsAsNow, configuredHarnesses, saveFirstHarnesses, saveHarnesses } from './settings';
 import { claudeExecutable, sdkClaude } from './llms/harnesses/claude';
@@ -632,10 +632,10 @@ export class MachineSetup {
   }
 
   /** A folder the owner names for the first project: whether it holds a repository, and its main branch. */
-  folder(input: unknown): SetupFolder {
+  async folder(input: unknown): Promise<SetupFolder> {
     const path = folderOf(input);
     try {
-      return { repo: true, branch: repoInfo(path).branch };
+      return { repo: true, branch: (await repoInfoAsync(path)).branch };
     } catch {
       return withoutGit(path) ? { repo: false, folder: true } : { repo: false };
     }
@@ -762,6 +762,6 @@ export class MachineSetup {
       throw e;
     }
     const { restarting, applied } = saved;
-    return { project, branch: folder ? '' : repoInfo(path).branch, opens: restarting || !!applied };
+    return { project, branch: folder ? '' : (await repoInfoAsync(path)).branch, opens: restarting || !!applied };
   }
 }

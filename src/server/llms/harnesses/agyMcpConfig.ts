@@ -1,8 +1,7 @@
 import { Database } from 'bun:sqlite';
-import { spawnSync } from 'node:child_process';
 import { appendFileSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { GIT } from '../../workstations';
+import { checkoutFact } from './checkoutFacts';
 import { AGY_BRIDGE_COMMAND, AGY_SERVER, AGY_WINDOWS_BRIDGE } from './agyMcp';
 
 const configPath = '.agents/mcp_config.json';
@@ -14,9 +13,8 @@ const configFiles = [
 ];
 
 function ignoreFiles(cwd: string) {
-  const exclude = spawnSync(GIT, ['-C', cwd, 'rev-parse', '--path-format=absolute', '--git-path', 'info/exclude'], { encoding: 'utf8', windowsHide: true });
-  if (exclude.status !== 0) return;
-  const path = exclude.stdout.trim();
+  const path = checkoutFact(cwd, 'rev-parse', '--path-format=absolute', '--git-path', 'info/exclude');
+  if (!path) return;
   const content = existsSync(path) ? readFileSync(path, 'utf8') : '';
   const missing = [...configFiles.map(({ path }) => path), lockPath].map((name) => '/' + name).filter((line) => !content.split('\n').includes(line));
   if (!missing.length) return;

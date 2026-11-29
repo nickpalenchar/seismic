@@ -255,23 +255,23 @@ test("a symbolic ref's target is read whole, and one git would refuse is not rea
     expect(symbolicTarget(`ref: ${bad}\n`)).toBeNull();
 });
 
-test('a restart installs the dependencies only when package.json or bun.lock changed', () => {
+test('a restart installs the dependencies only when package.json or bun.lock changed', async () => {
   const start = git(repo, 'rev-parse', 'HEAD');
   const install = [process.execPath, '-e', "require('fs').writeFileSync('installed', '')"];
   commit('src/a.ts', 'b');
   commit('docs/package.json', '{}');
-  expect(installDependencies(repo, start, install)).toEqual({ ran: false });
+  expect(await installDependencies(repo, start, install)).toEqual({ ran: false });
   expect(existsSync(join(repo, 'installed'))).toBe(false);
   commit('bun.lock', '{}');
-  expect(installDependencies(repo, start, install)).toMatchObject({ ran: true, ok: true });
+  expect(await installDependencies(repo, start, install)).toMatchObject({ ran: true, ok: true });
   expect(existsSync(join(repo, 'installed'))).toBe(true);
   const after = commit('package.json', '{}');
-  expect(installDependencies(repo, after, install)).toEqual({ ran: false });
+  expect(await installDependencies(repo, after, install)).toEqual({ ran: false });
 });
 
-test('a rebuild installs the dependencies whatever changed', () => {
+test('a rebuild installs the dependencies whatever changed', async () => {
   const install = [process.execPath, '-e', "require('fs').writeFileSync('reinstalled', '')"];
-  expect(reinstallDependencies(repo, install)).toMatchObject({ ran: true, ok: true });
+  expect(await reinstallDependencies(repo, install)).toMatchObject({ ran: true, ok: true });
   expect(existsSync(join(repo, 'reinstalled'))).toBe(true);
 });
 
@@ -286,14 +286,14 @@ test("the owner's rebuild turns a restart that waits into a rebuild, and a later
   expect(gone).toEqual(['rebuild']);
 });
 
-test('an install that fails is told, not thrown', () => {
+test('an install that fails is told, not thrown', async () => {
   const start = git(repo, 'rev-parse', 'HEAD');
   commit('package.json', '{}');
-  const failed = installDependencies(repo, start, [process.execPath, '-e', "console.error('no network'); process.exit(1)"]);
+  const failed = await installDependencies(repo, start, [process.execPath, '-e', "console.error('no network'); process.exit(1)"]);
   expect(failed).toEqual({ ran: true, ok: false, output: 'no network' });
-  expect(installDependencies(repo, start, [join(repo, 'no-such-bun')])).toMatchObject({ ran: true, ok: false });
+  expect(await installDependencies(repo, start, [join(repo, 'no-such-bun')])).toMatchObject({ ran: true, ok: false });
   
-  expect(installDependencies(repo, 'f'.repeat(40), [process.execPath, '-e', '']).ran).toBe(true);
+  expect((await installDependencies(repo, 'f'.repeat(40), [process.execPath, '-e', ''])).ran).toBe(true);
 });
 
 test('a restart waits until nothing is busy, or until its patience is out', async () => {

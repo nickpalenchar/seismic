@@ -1,8 +1,7 @@
 
 
 
-import { spawnSync } from 'node:child_process';
-import { GIT } from '../../workstations';
+import { checkoutFact } from './checkoutFacts';
 import { messageOf } from '../../../core/text';
 import { SEISMIC_PLUGIN } from '../../demo';
 import { claudeConnected } from './claude';
@@ -19,8 +18,7 @@ function portable(spec: AgentSpec, name: string): AgentSpec {
   if (spec.cwd.startsWith('ssh://')) throw new Error(`${name} sessions currently require a local directory`);
   if (spec.watch) throw new Error(`${name} does not yet support folder change tracking`);
   if (!spec.role || spec.role === 'worker' || spec.role === 'review') {
-    const git = spawnSync(GIT, ['-C', spec.cwd, 'rev-parse', '--is-inside-work-tree'], { encoding: 'utf8', windowsHide: true });
-    if (git.status !== 0 || git.stdout.trim() !== 'true') throw new Error(`${name} workers and code reviews require a local Git checkout`);
+    if (checkoutFact(spec.cwd, 'rev-parse', '--is-inside-work-tree') !== 'true') throw new Error(`${name} workers and code reviews require a local Git checkout`);
   }
   const skills = skillListing([...new Map([...seismicSkills(), ...(spec.skills ?? [])].map((s) => [s.name, s] as const)).values()]);
   const { plugins: _, skills: __, ...rest } = spec;

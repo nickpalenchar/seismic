@@ -6,8 +6,7 @@ import { bothNames, seismicEnv } from '../../../core/env';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 import { homedir } from 'node:os';
 import { realpathSync } from 'node:fs';
-import { spawnSync } from 'node:child_process';
-import { GIT } from '../../workstations';
+import { checkoutFact } from './checkoutFacts';
 import { AGENT_EFFORTS, type ModelInfo, type Usage, type UsageLimit } from '../../../core/types';
 import type { UsageSource } from '../../usage';
 import { z } from 'zod';
@@ -100,8 +99,7 @@ const configLayers = z.object({ layers: z.array(z.object({ name: z.object({ type
  * checkout's top level and, for a linked worktree, the main checkout's, as the file system has them.
  */
 export function projectRoots(cwd: string): string[] {
-  const r = spawnSync(GIT, ['-C', cwd, 'rev-parse', '--path-format=absolute', '--show-toplevel', '--git-common-dir'], { encoding: 'utf8', windowsHide: true });
-  const [top, common] = r.status === 0 ? r.stdout.trim().split('\n') : [];
+  const [top, common] = checkoutFact(cwd, 'rev-parse', '--path-format=absolute', '--show-toplevel', '--git-common-dir')?.split('\n') ?? [];
   const real = (p: string) => { try { return realpathSync(p); } catch { return p; } };
   const roots = [top ? real(top) : real(cwd), ...(common && basename(common) === '.git' ? [real(dirname(common))] : [])];
   return [...new Set(roots)];

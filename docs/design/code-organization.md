@@ -109,6 +109,24 @@ It may also represent external services and the communication between them (exte
 - Servies that interact with an external service should end its class name with client:
     - `LinearClient`
 
+### Client Layer
+
+- relevant paths: `src/server/clients/`
+
+A client is the one place that talks to something outside the process: a program (git), a service,
+a machine. Decided 2026-11-28, starting with `GitClient` (`clients/gitClient.ts`).
+
+#### Client Layer Rules
+
+- A client is a class with a no-argument constructor, one instance per server (`singleton(Client)`;
+  it becomes an injectable component with the DI work above). Services and other code take it as a
+  default constructor parameter.
+- Its methods are async: a client never holds the event loop while the outside answers (`spawnSync`
+  stalled the server; see `stalls.log`). Sync callers that remain are on the way out.
+- A client does not know services or repositories. File name is the class name (`gitClient.ts`).
+- `GitClient` runs git on this machine; a workstation on another machine still goes through its host
+  (`workstations.ts`).
+
 ### Router Layer
 
 Represents endpoints that are registered to the server, which can be called in an API by the frontend.

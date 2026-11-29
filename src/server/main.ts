@@ -254,17 +254,19 @@ let exitCode = RESTART;
 const live = () => projects?.all() ?? [];
 /** Starts the server again once no worker is in the middle of a turn, or when the owner says so. */
 const busy = () => live().flatMap((c) => c.busy().map((card) => ({ project: c.id, card })));
-const leave = (reason: RestartReason, forced = false) => {
+let shuttingDown = false;
+const leave = async (reason: RestartReason, forced = false) => {
   server?.stop(true);
   if (reason === 'stop') return shutdown(0, forced);
   if (reason === 'update') return shutdown(UPDATE);
   if (own && ranFrom) {
     
-    const done = reason === 'rebuild' ? reinstallDependencies(own) : installDependencies(own, ranFrom);
+    const done = reason === 'rebuild' ? await reinstallDependencies(own) : await installDependencies(own, ranFrom);
     if (done.ran && done.ok) console.log(`Seismic: installed the new dependencies in ${own}`);
     else if (done.ran) console.error(`Seismic: installing the new dependencies in ${own} failed; starting again anyway\n${done.output}`);
   }
-  
+
+  if (shuttingDown) return;
   shutdown(reason === 'takeover' ? TAKEOVER : exitCode);
 };
 const restarter = new Restarter({
@@ -273,8 +275,8 @@ const restarter = new Restarter({
   held: () => (live().some((c) => c.commander.holding()) ? ['voice'] : []),
   go: (reason, forced) => {
     
-    if (reason === 'takeover') return void setTimeout(() => leave(reason), 100);
-    leave(reason, forced);
+    if (reason === 'takeover') return void setTimeout(() => void leave(reason), 100);
+    void leave(reason, forced);
   },
 });
 
@@ -401,7 +403,8 @@ listModels(machine.harnesses());
 
 welcome(home, projects.all());
 const shutdown = async (code: number, forced = false) => {
-  
+  shuttingDown = true;
+
   const agents = forced ? endAgentsHere(true) : undefined;
   projects?.shutdown();
   for (const m of usage) m.stop();

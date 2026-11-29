@@ -10,6 +10,9 @@ import { inert } from '../core/inert';
 import type { OwnerHold, RestartReason } from '../core/types';
 import { gitDirs } from './readTree';
 import { COMPILED } from './resources';
+import { GitClient } from './clients/gitClient';
+import { singleton } from './lib/singleton';
+import { spawnOutput } from './spawn';
 import { gitAsync, gitOrNull } from './workstations';
 
 
@@ -207,17 +210,17 @@ const INSTALL = [process.execPath, 'install', '--frozen-lockfile'];
  * package.json or bun.lock (unknown counts as changed), so the new code finds what it imports.
  * Never throws: a failed install is for the log, and the restart goes ahead anyway.
  */
-export function installDependencies(checkout: string, from: string, command = INSTALL): Install {
-  const changed = gitOrNull(checkout, 'diff', '--name-only', from, 'HEAD', '--', 'package.json', 'bun.lock');
+export async function installDependencies(checkout: string, from: string, command = INSTALL, git = singleton(GitClient)): Promise<Install> {
+  const changed = await git.outputOrNull(checkout, 'diff', '--name-only', from, 'HEAD', '--', 'package.json', 'bun.lock');
   if (changed === '') return { ran: false };
   return reinstallDependencies(checkout, command);
 }
 
 /** Installs the checkout's dependencies whatever changed: the rebuild the owner asks for. Never throws, as above. */
-export function reinstallDependencies(checkout: string, command = INSTALL): Install & { ran: true } {
+export async function reinstallDependencies(checkout: string, command = INSTALL): Promise<Install & { ran: true }> {
   try {
-    const r = Bun.spawnSync(command, { cwd: checkout, stdout: 'pipe', stderr: 'pipe' });
-    return { ran: true, ok: r.exitCode === 0, output: (r.stdout.toString() + r.stderr.toString()).trim() };
+    const r = await spawnOutput(command, { cwd: checkout });
+    return { ran: true, ok: r.code === 0, output: (r.stdout + r.stderr).trim() };
   } catch (e) {
     return { ran: true, ok: false, output: String(e) };
   }
