@@ -18,7 +18,7 @@ use std::{
   path::{Path, PathBuf},
   sync::atomic::{AtomicU16, AtomicU8, Ordering},
   thread,
-  time::Duration,
+  time::{Duration, SystemTime},
 };
 
 use serde_json::Value;
@@ -389,25 +389,69 @@ fn wait_for_stop(seismic: &Seismic, home: &Path, port: u16, pid: Option<i64>) ->
 #[derive(Debug, PartialEq)]
 enum Checked {
   Answers,
-  /// it does not answer, but its port is taken (busy, hung), or it restarts
+  /// it does not answer (busy, hung, restarting), or what it is cannot be told
   Silent,
   /// see `Refusal::Stale`
   Stale,
 }
 
-/// Checks the refused server at `port` now, as the owner asked on the screen.
+/// Checks the refused server at `port` now, as the owner asked on the screen. An entry is stale only
+/// on proof that its pid went to another program: that process started after the entry was last
+/// written, which the server or its supervisor never does (a server writes its entry once it runs,
+/// a supervisor rewrites it while it restarts). What the port or a restart flag shows is no such
+/// proof: a server closes its port while it restarts, and a hung one may not accept. Where the
+/// entry cannot be read, or the process's start cannot be told, nothing is decided.
 fn check(home: &Path, port: u16, pid: Option<i64>) -> Checked {
   if crate::answers_at(port, pid) {
     return Checked::Answers;
   }
-  // whatever holds the port: a server that hangs keeps it, and is never replaced
-  let restarting = read(&home.join("server.json")).is_some_and(|e| e["restarting"] == true);
-  if restarting || taken(port) { Checked::Silent } else { Checked::Stale }
+  let entry = home.join("server.json");
+  let written = match read_file(&entry) {
+    Read::Json(e) if entry_holder(&e) == Some((port, pid)) => fs::metadata(&entry).and_then(|m| m.modified()).ok(),
+    _ => None,
+  };
+  match (written, pid.and_then(started)) {
+    (Some(written), Some(started)) if reused(started, written) => Checked::Stale,
+    _ => Checked::Silent,
+  }
 }
 
-/// Whether anything listens on `port` (IPv4 loopback, where a server listens).
-fn taken(port: u16) -> bool {
-  std::net::TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), Duration::from_millis(500)).is_ok()
+/// Whether a process that started at `started` is a later one than the one that wrote an entry at
+/// `written`, the start being known to the second (`started`).
+fn reused(started: SystemTime, written: SystemTime) -> bool {
+  started >= written + Duration::from_secs(2)
+}
+
+/// When process `pid` started, from its elapsed time (`ps`).
+#[cfg(target_os = "macos")]
+fn started(pid: i64) -> Option<SystemTime> {
+  let (ok, out) = output_within(std::process::Command::new("/bin/ps").args(["-o", "etime=", "-p", &pid.to_string()]))?;
+  SystemTime::now().checked_sub(ok.then(|| elapsed(&out)).flatten()?)
+}
+
+// off a Mac no server is refused
+#[cfg(not(target_os = "macos"))]
+fn started(_: i64) -> Option<SystemTime> {
+  None
+}
+
+/// `ps`'s elapsed time, `[[dd-]hh:]mm:ss`.
+#[cfg(any(target_os = "macos", test))]
+fn elapsed(text: &str) -> Option<Duration> {
+  let text = text.trim();
+  let (days, clock) = match text.split_once('-') {
+    Some((days, clock)) => (days.parse::<u64>().ok()?, clock),
+    None => (0, text),
+  };
+  let mut seconds = 0;
+  let parts: Vec<&str> = clock.split(':').collect();
+  if !(2..=3).contains(&parts.len()) {
+    return None;
+  }
+  for part in parts {
+    seconds = seconds * 60 + part.parse::<u64>().ok()?;
+  }
+  Some(Duration::from_secs(days * 86_400 + seconds))
 }
 
 fn wait(app: &AppHandle, seismic: &Seismic, home: &Path, port: u16, pid: Option<i64>, projects: &Result<Option<PathBuf>, ()>) -> Refusal {
@@ -456,24 +500,47 @@ mod tests {
   use super::*;
   use serde_json::json;
 
+  #[test]
+  fn an_entry_is_stale_only_when_its_process_started_after_it_was_written() {
+    let written = SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+    // the server, or its supervisor rewriting the entry as it restarts, started before
+    assert!(!reused(written - Duration::from_secs(3_600), written));
+    assert!(!reused(written, written));
+    // its start is known to the second only
+    assert!(!reused(written + Duration::from_secs(1), written));
+    assert!(reused(written + Duration::from_secs(2), written));
+  }
+
+  #[test]
+  fn ps_tells_the_elapsed_time() {
+    assert_eq!(elapsed("00:05"), Some(Duration::from_secs(5)));
+    assert_eq!(elapsed("  12:34\n"), Some(Duration::from_secs(754)));
+    assert_eq!(elapsed("01:02:03"), Some(Duration::from_secs(3_723)));
+    assert_eq!(elapsed("2-01:02:03"), Some(Duration::from_secs(2 * 86_400 + 3_723)));
+    assert_eq!(elapsed(""), None);
+    assert_eq!(elapsed("5"), None);
+  }
+
   #[cfg(target_os = "macos")]
   #[test]
-  fn the_check_finds_an_entry_stale_only_when_its_port_is_free() {
+  fn the_check_finds_an_entry_stale_only_on_proof_its_pid_was_reused() {
     let home = std::env::temp_dir().join(format!("seismic-foreign-{}", uuid::Uuid::new_v4()));
     fs::create_dir_all(&home).unwrap();
     let me = i64::from(std::process::id());
-    // a listener of this process stands in for the server: it holds the port but never answers
-    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-    let port = listener.local_addr().unwrap().port();
-    fs::write(home.join("server.json"), json!({ "port": port, "pid": me }).to_string()).unwrap();
+    // nothing answers on this port: this process stands in for a server between two listeners
+    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    let entry = home.join("server.json");
+    fs::write(&entry, json!({ "port": port, "pid": me }).to_string()).unwrap();
     assert_eq!(check(&home, port, Some(me)), Checked::Silent);
-    // the server ended without giving its entry up, its pid since taken by a program (here this
-    // process) that does not listen there
-    drop(listener);
+    // written long before this process started: the pid went to it since
+    let file = fs::File::options().write(true).open(&entry).unwrap();
+    file.set_modified(SystemTime::now() - Duration::from_secs(86_400)).unwrap();
     assert_eq!(check(&home, port, Some(me)), Checked::Stale);
-    // a server that restarts may not listen for a while
-    fs::write(home.join("server.json"), json!({ "port": port, "pid": me, "restarting": true }).to_string()).unwrap();
+    // an entry met half written, or one that names another server now, decides nothing
+    fs::write(&entry, r#"{"port":4"#).unwrap();
+    fs::File::options().write(true).open(&entry).unwrap().set_modified(SystemTime::now() - Duration::from_secs(86_400)).unwrap();
     assert_eq!(check(&home, port, Some(me)), Checked::Silent);
+    assert_eq!(check(&home, port, None), Checked::Silent);
     fs::remove_dir_all(&home).unwrap();
   }
 
