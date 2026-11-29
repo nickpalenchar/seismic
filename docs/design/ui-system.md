@@ -111,6 +111,8 @@ scripts/desktop-strings.ts` writes and a test keeps current (2026-11-24).
   for every conversation's scroll box (`components/ai/conversation.tsx`), on every screen: text in
   it wraps anywhere, a wide table or code block scrolls inside itself, and anything still wider is
   clipped (decided 2026-11-28, after the agent's one-line gist of a long path panned the chat).
+  The clip sits on the list inside the box (`overflow-x: clip`), not on the box: use-stick-to-bottom
+  lets go of the bottom on a wheel up only where the computed `overflow` is exactly `auto`.
 - **Polish before handover**: look closely at screenshots of new UI and fix what is off (text
   vertically centred with neighbouring buttons, enough padding to the edges of its block, controls
   such as a remove × where the eye expects them).
