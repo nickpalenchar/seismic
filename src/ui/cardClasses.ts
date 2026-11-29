@@ -83,7 +83,7 @@ export const conversationBox =
   'conv flex flex-col max-h-[min(520px,60vh)] max-w-[100ch] [.split-talk_&]:flex-1 [.split-talk_&]:min-h-0 [.split-talk_&]:max-h-none [.split-talk_&]:max-w-none max-[760px]:[.split-talk_&]:min-h-[240px] max-[760px]:[.split-talk_&]:max-h-[min(520px,60vh)]';
 
 
-export const conversationList = 'talk py-1 px-1 flex flex-col gap-2';
+export const conversationList = 'talk py-1 px-1 flex flex-col gap-2 [overflow-wrap:anywhere] [&_.p-table]:[overflow-wrap:normal]';
 
 /** The options an agent's question offers (`single` as radio buttons, `multiple` as checkboxes), the owner's own answer last. */
 export const choicesClass = (mode?: 'single' | 'multiple', className?: string) =>
