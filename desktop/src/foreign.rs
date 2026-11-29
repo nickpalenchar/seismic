@@ -16,14 +16,14 @@ use std::{
   path::{Path, PathBuf},
   sync::atomic::{AtomicU16, AtomicU8, Ordering},
   thread,
-  time::{Duration, Instant},
+  time::Duration,
 };
 
 use serde_json::Value;
 use tauri::{AppHandle, Manager, Url, Webview};
 
 #[cfg(target_os = "macos")]
-use std::net::TcpStream;
+use std::{net::TcpStream, time::Instant};
 
 use crate::{hosts, window, Seismic};
 
@@ -162,13 +162,41 @@ pub(crate) fn accepted_by(stream: &TcpStream, port: u16, pid: i64) -> Option<boo
 
 #[cfg(target_os = "macos")]
 fn tcp_sockets(port: u16, state: &str) -> String {
-  std::process::Command::new("/usr/sbin/lsof")
-    .args(["-nP", "-a", &format!("-iTCP:{port}"), &format!("-sTCP:{state}"), "-Fpn"])
-    .output()
-    .ok()
-    .filter(|out| out.status.success())
-    .and_then(|out| String::from_utf8(out.stdout).ok())
-    .unwrap_or_default()
+  let mut lsof = std::process::Command::new("/usr/sbin/lsof");
+  lsof.args(["-nP", "-a", &format!("-iTCP:{port}"), &format!("-sTCP:{state}"), "-Fpn"]);
+  output_within(&mut lsof).filter(|(ok, _)| *ok).map(|(_, out)| out).unwrap_or_default()
+}
+
+/// How long a check of who listens or accepted (`lsof`, `ps`) may take: one that takes longer
+/// finds no one, and the request it guards fails rather than hold up the shell.
+#[cfg(target_os = "macos")]
+const CHECK_PATIENCE: Duration = Duration::from_secs(2);
+
+/// What `command` writes, and whether it succeeded, once it ends within `CHECK_PATIENCE`; `None`
+/// (and the command ended) when it takes longer.
+#[cfg(target_os = "macos")]
+fn output_within(command: &mut std::process::Command) -> Option<(bool, String)> {
+  use std::{io::Read, process::Stdio};
+  let mut child = command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
+  let mut stdout = child.stdout.take()?;
+  // read beside the wait, so that a full pipe cannot keep the command from ending
+  let reader = thread::spawn(move || {
+    let mut out = String::new();
+    stdout.read_to_string(&mut out).map(|_| out)
+  });
+  let deadline = Instant::now() + CHECK_PATIENCE;
+  let status = loop {
+    match child.try_wait() {
+      Ok(Some(status)) => break status,
+      Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(5)),
+      _ => {
+        let _ = child.kill();
+        let _ = child.wait();
+        return None;
+      }
+    }
+  };
+  Some((status.success(), reader.join().ok()?.ok()?))
 }
 
 #[cfg(any(target_os = "macos", test))]
@@ -199,8 +227,8 @@ fn owned_by(owners: Vec<i64>, pid: i64) -> bool {
 /// The parent of process `pid`.
 #[cfg(target_os = "macos")]
 fn parent(pid: i64) -> Option<i64> {
-  let out = std::process::Command::new("/bin/ps").args(["-o", "ppid=", "-p", &pid.to_string()]).output().ok()?;
-  String::from_utf8_lossy(&out.stdout).trim().parse().ok()
+  let (_, out) = output_within(std::process::Command::new("/bin/ps").args(["-o", "ppid=", "-p", &pid.to_string()]))?;
+  out.trim().parse().ok()
 }
 
 /// The process of the entry while it names `port`.
@@ -371,31 +399,39 @@ fn wait_for_stop(seismic: &Seismic, home: &Path, port: u16, pid: Option<i64>) ->
   }
 }
 
-/// The most the time between two failed probes adds to the silence: about one pass of `wait`. What
-/// the loop does between probes (an upload decision the owner takes in `leave_local`, a stop the
-/// server refuses) is no sign of the server's, so longer than a pass counts as no more than one.
-const PROBE_GAP: Duration = Duration::from_secs(1);
+/// The pause between two passes of `wait`.
+const POLL: Duration = Duration::from_millis(400);
 
-/// How long the refused server has not answered, counted over the probes that ran: from the first
-/// failed probe since its last answer, the time each failed probe waited in full, the time between
-/// two of them only up to `PROBE_GAP`. An answer clears it.
+/// How long the refused server has not answered, counted over the probes that ran rather than by
+/// the clock: each failed probe adds the time it waited on the server (`crate::probe_at`: to
+/// connect, to be accepted, for its answer; not this machine's checks of who listens), and one
+/// `POLL` for the pause since the probe before it, where that one failed too and nothing else ran
+/// between them. What else the loop does (an upload decision the owner takes in `leave_local`, a
+/// stop the server refuses) adds nothing, however long it takes. An answer clears it.
 #[derive(Default)]
 struct Silence {
-  since: Option<Instant>,
   silent: Duration,
+  /// the last probe failed, and the loop only paused since
+  failing: bool,
 }
 
 impl Silence {
-  /// A probe from `started` to `ended`, and whether the server answered it; the silence after it.
-  fn probed(&mut self, answered: bool, started: Instant, ended: Instant) -> Duration {
+  /// A probe, whether the server answered it and how long it waited on the server; the silence
+  /// after it.
+  fn probed(&mut self, answered: bool, waited: Duration) -> Duration {
     if answered {
       *self = Self::default();
       return Duration::ZERO;
     }
-    let gap = self.since.map_or(Duration::ZERO, |since| started.saturating_duration_since(since).min(PROBE_GAP));
-    self.silent += gap + ended.saturating_duration_since(started);
-    self.since = Some(ended);
+    self.silent += waited + if self.failing { POLL } else { Duration::ZERO };
+    self.failing = true;
     self.silent
+  }
+
+  /// The loop did something other than pause since the last probe: the time until the next one is
+  /// not the server's.
+  fn interrupted(&mut self) {
+    self.failing = false;
   }
 }
 
@@ -407,6 +443,7 @@ fn wait(app: &AppHandle, seismic: &Seismic, home: &Path, port: u16, pid: Option<
     if screen().is_some_and(|w| !shows_screen(&w)) {
       // a server's page there (attached until the owner turned attaching off) lets go as for a switch
       let _ = hosts::leave_local(app, screen_url(port));
+      silence.interrupted();
     }
     // taken once, so that no choice made meanwhile is lost
     let choice = seismic.foreign.0.swap(NONE, Ordering::SeqCst);
@@ -415,14 +452,15 @@ fn wait(app: &AppHandle, seismic: &Seismic, home: &Path, port: u16, pid: Option<
       return Refusal::Exit;
     }
     if choice == SHUT_DOWN {
+      silence.interrupted();
       if shut_down(seismic, home, port, pid, projects) {
         return wait_for_stop(seismic, home, port, pid);
       } else if let Some(w) = screen() {
         let _ = w.eval("window.seismicForeign?.('failed')");
       }
     }
-    let started = Instant::now();
-    let silent = silence.probed(crate::answers_at(port, pid), started, Instant::now());
+    let (answered, waited) = crate::probe_at(port, pid);
+    let silent = silence.probed(answered, waited);
     // gone: its entry is (it gave it up, or its process ended), or it may be shown now; a moment
     // without an answer is not enough
     if !holds(home, port, pid) || refused_in(home) == Some(false) {
@@ -431,7 +469,7 @@ fn wait(app: &AppHandle, seismic: &Seismic, home: &Path, port: u16, pid: Option<
     if silent > patience(home) {
       return Refusal::Silent;
     }
-    thread::sleep(Duration::from_millis(400));
+    thread::sleep(POLL);
   }
 }
 
@@ -442,36 +480,39 @@ mod tests {
 
   #[test]
   fn only_probes_that_went_unanswered_count_as_silence() {
-    let t0 = Instant::now();
-    let at = |ms: u64| t0 + Duration::from_millis(ms);
+    let ms = Duration::from_millis;
     let patience = Duration::from_secs(30);
-    // the owner takes 40 s over an upload before the first probe, which fails: not silent
+    // the first failed probe adds only its own wait, however long the loop was held up before it
     let mut silence = Silence::default();
-    assert!(silence.probed(false, at(40_000), at(40_010)) < patience);
-    // nor after one answered probe, a 40 s wait and one that fails
+    assert_eq!(silence.probed(false, ms(10)), ms(10));
     let mut silence = Silence::default();
-    silence.probed(true, at(0), at(10));
-    assert!(silence.probed(false, at(40_000), at(40_010)) < patience);
-    // a wait between two failed probes counts as one pass
-    let mut silence = Silence::default();
-    silence.probed(false, at(0), at(10));
-    assert_eq!(silence.probed(false, at(40_000), at(40_010)), Duration::from_millis(1_020));
-    // failed probes 400 ms apart for longer than the patience are
+    silence.probed(true, ms(10));
+    assert_eq!(silence.probed(false, ms(10)), ms(10));
+    // failed probes one pause apart add the pause
+    assert_eq!(silence.probed(false, ms(10)), ms(420));
+    // what the loop did between two of them (the owner's upload decision, a refused stop) adds
+    // nothing: just short of the patience, one more quick failed probe after it stays short
     let mut silence = Silence::default();
     let mut silent = Duration::ZERO;
-    for pass in 0..80 {
-      silent = silence.probed(false, at(pass * 410), at(pass * 410 + 10));
+    while silent + ms(400) < patience {
+      silent = silence.probed(false, ms(10));
+    }
+    silence.interrupted();
+    assert_eq!(silence.probed(false, ms(10)), silent + ms(10));
+    // failed probes a pause apart for longer than the patience are silent
+    for _ in 0..3 {
+      silent = silence.probed(false, ms(10));
     }
     assert!(silent > patience);
     // as are probes the server holds up to their timeout, each counted in full
     let mut silence = Silence::default();
-    for pass in 0..6 {
-      silent = silence.probed(false, at(pass * 6_000), at(pass * 6_000 + 5_600));
+    for _ in 0..6 {
+      silent = silence.probed(false, ms(5_500));
     }
     assert!(silent > patience);
     // an answer clears the silence
-    assert_eq!(silence.probed(true, at(40_000), at(40_010)), Duration::ZERO);
-    assert_eq!(silence.probed(false, at(40_400), at(40_410)), Duration::from_millis(10));
+    assert_eq!(silence.probed(true, ms(10)), Duration::ZERO);
+    assert_eq!(silence.probed(false, ms(10)), ms(10));
   }
 
   #[test]
