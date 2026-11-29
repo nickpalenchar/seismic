@@ -57,7 +57,7 @@ server's port and two choices:
   first) and the app starts its own, on the same projects where that server read them from a
   file (`--config`, or the home's own). A server started with repositories on its command line
   had no file: the app then starts with the projects saved in Seismic's settings.
-- **Stop and Exit** quits the app and leaves that server running.
+- **Exit, leave server running** quits the app and leaves that server running.
 
 If a server the screen shows stops answering for good while its process still runs, the app
 starts its own after a while; should that server answer again later, the app asks it to stop, as

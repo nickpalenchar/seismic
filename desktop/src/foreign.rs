@@ -14,7 +14,7 @@
 use std::{
   fs,
   path::{Path, PathBuf},
-  sync::atomic::{AtomicU8, Ordering},
+  sync::atomic::{AtomicU16, AtomicU8, Ordering},
   thread,
   time::{Duration, Instant},
 };
@@ -28,9 +28,10 @@ use std::net::TcpStream;
 use crate::{hosts, window, Seismic};
 
 /// What the owner chose on the screen, until the shell takes it; `CLOSED` while no refusal runs, so
-/// that a choice either reaches the refusal or is refused, never lost between the two.
+/// that a choice either reaches the refusal or is refused, never lost between the two. The port is
+/// that of the server the screen now refuses: a page still showing an earlier one has no say.
 #[derive(Default)]
-pub(crate) struct Choice(AtomicU8);
+pub(crate) struct Choice(AtomicU8, AtomicU16);
 
 const CLOSED: u8 = 0;
 const NONE: u8 = 1;
@@ -54,6 +55,15 @@ pub(crate) enum Refusal {
 /// any app may attach to with developer mode and its option on, and off a Mac any.
 pub(crate) fn attachable(entry: &Value, settings: &Value, mac: bool) -> bool {
   !mac || entry["app"] == true || (settings["developerMode"] == true && settings["attachRunningServers"] == true)
+}
+
+/// Whether the owner's developer option has the app attach to any server on the home (Configuration
+/// → Developer → "Attach to running servers"). The app then works as it did before the refusal: it
+/// does not check who listens on the port or accepted a connection before it sends the owner's key,
+/// and a developer grants the permissions of the terminal as they come up.
+#[cfg(target_os = "macos")]
+pub(crate) fn attaches_any(home: &Path) -> bool {
+  read(&home.join("settings.json")).is_some_and(|s| s["developerMode"] == true && s["attachRunningServers"] == true)
 }
 
 /// A file of the home as read this moment: missing, or not readable yet (the server writes its files
@@ -252,6 +262,11 @@ fn home_file(home: &Path, file: &Path) -> bool {
   file == own || fs::canonicalize(file).ok().is_some_and(|f| fs::canonicalize(&own).is_ok_and(|o| o == f))
 }
 
+/// The port of the server the screen at `url` is about.
+fn screen_port(url: &Url) -> Option<u16> {
+  url.query()?.strip_prefix("foreign=")?.parse().ok()
+}
+
 pub(crate) fn is_screen(url: &Url) -> bool {
   window::bundled_page(url, "/index.html") && url.query().is_some_and(|q| q.starts_with("foreign="))
 }
@@ -263,7 +278,8 @@ fn shows_screen(w: &Webview) -> bool {
 /// The owner's choice on the screen: `shutDown` or `exit`, refused once that refusal is over.
 #[tauri::command]
 pub fn foreign_server(app: AppHandle, webview: Webview, choice: String) -> Result<(), String> {
-  if !shows_screen(&webview) {
+  let foreign = &app.state::<std::sync::Arc<Seismic>>().foreign;
+  if !webview.url().is_ok_and(|url| is_screen(&url) && screen_port(&url) == Some(foreign.1.load(Ordering::SeqCst))) {
     return Err("page".into());
   }
   let choice = match choice.as_str() {
@@ -271,7 +287,7 @@ pub fn foreign_server(app: AppHandle, webview: Webview, choice: String) -> Resul
     "exit" => EXIT,
     _ => return Err("choice".into()),
   };
-  let state = &app.state::<std::sync::Arc<Seismic>>().foreign.0;
+  let state = &foreign.0;
   let mut now = state.load(Ordering::SeqCst);
   while now != CLOSED {
     match state.compare_exchange(now, choice, Ordering::SeqCst, Ordering::SeqCst) {
@@ -290,22 +306,28 @@ pub(crate) fn refuse(app: &AppHandle, seismic: &Seismic, home: &Path, port: u16,
   let projects = projects_of(port, pid);
   let shell = hosts::shell(app);
   shell.refuse_local(Some(port));
+  seismic.foreign.1.store(port, Ordering::SeqCst);
   seismic.foreign.0.store(NONE, Ordering::SeqCst);
   let mut outcome = wait(app, seismic, home, port, pid, &projects);
   // over in one step with the last look at the owner's choice: one made later is refused
-  let last = seismic.foreign.0.swap(CLOSED, Ordering::SeqCst);
-  shell.refuse_local(None);
+  let mut last = seismic.foreign.0.swap(CLOSED, Ordering::SeqCst);
   if matches!(outcome, Refusal::Exit) || last == EXIT || seismic.stopping.load(Ordering::SeqCst) {
+    shell.refuse_local(None);
     return Refusal::Exit;
   }
   // a shutdown chosen in the last moment, while the server fell silent: taken as one chosen before,
-  // the app waiting for that server to end; one gone already needs none
+  // the app waiting for that server to end (the screen stays, its Exit still counts); one gone
+  // already needs none
   if last == SHUT_DOWN && matches!(outcome, Refusal::Silent) && shut_down(seismic, home, port, pid, &projects) {
+    seismic.foreign.0.store(NONE, Ordering::SeqCst);
     outcome = wait_for_stop(seismic, home, port, pid);
-    if matches!(outcome, Refusal::Exit) {
-      return outcome;
+    last = seismic.foreign.0.swap(CLOSED, Ordering::SeqCst);
+    if matches!(outcome, Refusal::Exit) || last == EXIT {
+      shell.refuse_local(None);
+      return Refusal::Exit;
     }
   }
+  shell.refuse_local(None);
   // back to "Seismic is starting …" until the next server answers
   if let Some(w) = hosts::local_view(app).filter(shows_screen) {
     let _ = w.navigate(window::bundled_url("/"));
@@ -360,7 +382,7 @@ fn wait(app: &AppHandle, seismic: &Seismic, home: &Path, port: u16, pid: Option<
     }
     // taken once, so that no choice made meanwhile is lost
     let choice = seismic.foreign.0.swap(NONE, Ordering::SeqCst);
-    // quitting from the screen leaves that server running, as "Stop and Exit" does
+    // quitting from the screen leaves that server running, as "Exit, leave server running" does
     if seismic.stopping.load(Ordering::SeqCst) || choice == EXIT {
       return Refusal::Exit;
     }
@@ -390,6 +412,29 @@ fn wait(app: &AppHandle, seismic: &Seismic, home: &Path, port: u16, pid: Option<
 mod tests {
   use super::*;
   use serde_json::json;
+
+  #[test]
+  fn the_screen_names_the_port_of_its_server() {
+    assert_eq!(screen_port(&screen_url(4417)), Some(4417));
+    assert_eq!(screen_port(&window::bundled_url("/index.html?updating")), None);
+  }
+
+  #[cfg(target_os = "macos")]
+  #[test]
+  fn developer_attachment_needs_both_options() {
+    let home = std::env::temp_dir().join(format!("seismic-attach-{}", std::process::id()));
+    fs::create_dir_all(&home).unwrap();
+    assert!(!attaches_any(&home));
+    for (text, attaches) in [
+      (r#"{"developerMode":true}"#, false),
+      (r#"{"attachRunningServers":true}"#, false),
+      (r#"{"developerMode":true,"attachRunningServers":true}"#, true),
+    ] {
+      fs::write(home.join("settings.json"), text).unwrap();
+      assert_eq!(attaches_any(&home), attaches, "{text}");
+    }
+    fs::remove_dir_all(&home).unwrap();
+  }
 
   #[test]
   fn the_loopback_binding_takes_precedence_over_other_listeners() {

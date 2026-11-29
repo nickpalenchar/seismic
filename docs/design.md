@@ -271,7 +271,7 @@ cycling through terminals.
   grants its agents do not have. On launch, or when such a server appears while nothing local is
   shown, the window shows a full screen instead (`desktop/ui/index.html?foreign=<port>`,
   `desktop/src/foreign.rs`): "Shut down server and continue" stops it as Quit would (workers pause
-  first) and the app starts its own; "Stop and Exit" quits and leaves it running. While a remote
+  first) and the app starts its own; "Exit, leave server running" quits the app and leaves the server running. While a remote
   host fills the window, This Machine leads to that screen. For work on Seismic itself,
   Configuration → Advanced → "Enable developer mode" shows a Developer section (last in the list),
   whose "Attach to running servers" lets the app show such a server as before, its permissions
@@ -294,7 +294,9 @@ cycling through terminals.
   once it answers. On macOS the shell checks the IPv4 loopback listener (a wildcard only when
   there is no exact binding), then checks who accepted the particular TCP connection before
   sending the owner key. Both checks require the process named in the entry or its child
-  (`lsof`). A supervisor can outlive its server and another process can take the port between
+  (`lsof`). With "Attach to running servers" on, nothing is checked: the app works as it did
+  before the refusal, and a developer grants the terminal's permissions as they come up
+  (decided 2026-11-28). A supervisor can outlive its server and another process can take the port between
   requests. The Mac replacement verifies its startup connection the same way and requires the
   server to accept the key for this home. The refusal screen displays the port as text because a
   separate browser connection can send existing loopback cookies after the port has changed hands.

@@ -73,6 +73,8 @@ const SERVER: &str = if cfg!(windows) { "seismic-server.exe" } else { "seismic-s
 const DEFAULT_PORT: u16 = 4417;
 /// How long the server may take to answer after it was started.
 const START_PATIENCE: Duration = Duration::from_secs(120);
+/// How long the sign-in of a server that answered is tried again before the app gives up.
+const SIGN_IN_PATIENCE: Duration = Duration::from_secs(15);
 const KEY_HEADER: &str = "X-Seismic-Key";
 const STOP_ONCE_HEADER: &str = "X-Seismic-Stop-Once: 1\r\n";
 
@@ -173,14 +175,16 @@ fn local_pid(port: u16) -> Option<i64> {
 }
 
 /// A local HTTP request. On a Mac, authenticate only on the socket accepted by the named server
-/// or its supervisor's child. No reconnect or redirect can forward the credential.
+/// or its supervisor's child; with the owner's developer option attaching to any server, nobody
+/// checks (the app works as it did before the refusal). No reconnect or redirect can forward the
+/// credential.
 fn request(port: u16, _pid: Option<i64>, method: &str, path: &str, header: &str, body: &str) -> Option<TcpStream> {
   #[cfg(target_os = "macos")]
-  let pid = _pid.filter(|&pid| foreign::serves(port, pid))?;
+  let pid = if HOME.get().is_some_and(|home| foreign::attaches_any(home)) { None } else { Some(_pid.filter(|&pid| foreign::serves(port, pid))?) };
   let addr = SocketAddr::from(([127, 0, 0, 1], port));
   let mut s = TcpStream::connect_timeout(&addr, Duration::from_millis(500)).ok()?;
   #[cfg(target_os = "macos")]
-  {
+  if let Some(pid) = pid {
     // connect can finish before the server accepts. Wait briefly for this connection's peer.
     let deadline = Instant::now() + Duration::from_millis(500);
     loop {
@@ -522,6 +526,12 @@ fn serve(app: AppHandle, seismic: Arc<Seismic>, updates: Arc<update::Updates>, h
       }
     }
     if let Some(port) = answering {
+      // the entry may have been claimed by a server the window may not show between the two reads
+      // above: the screen comes first
+      if foreign::refused_in(&home) == Some(true) {
+        thread::sleep(Duration::from_millis(100));
+        continue;
+      }
       attach(port, false);
       update::server_ready(&updates);
       if matches!(watch(&app, &seismic, &home), Started::Ended) {
@@ -683,7 +693,18 @@ fn watch(app: &AppHandle, seismic: &Seismic, home: &Path) -> Started {
 fn navigate(app: &AppHandle, seismic: &Seismic, port: u16, handed_over: bool) -> Result<(), String> {
   let first = seismic.first.lock().unwrap().take();
   let next = first.or_else(|| hosts::local_route(app)).unwrap_or_else(|| "/".into());
-  let link = login_link(port, &next, false).ok_or("Could not verify the server for sign-in.")?;
+  // a server that restarts between its answer and this request, or a check of the connection that
+  // times out for a moment, gets the start's window rather than ending the app
+  let started = Instant::now();
+  let link = loop {
+    if let Some(link) = login_link(port, &next, false) {
+      break link;
+    }
+    if seismic.stopping.load(Ordering::SeqCst) || started.elapsed() > SIGN_IN_PATIENCE {
+      return Err("Could not verify the server for sign-in.".into());
+    }
+    thread::sleep(Duration::from_millis(250));
+  };
   let page = Url::parse(&link).map_err(|e| e.to_string())?;
   hosts::connect_local(app, port, page, handed_over)
 }
