@@ -52,7 +52,7 @@ export function MessageHead({ by, actions = 0, children }: { by: string; actions
   return (
     <div className={cn('who text-2xs font-semibold has-[>.msg-card]:flow-root',
       'group-[.q]/message:text-waiting-strong group-[.q.ended]/message:text-muted-foreground group-[.paused]/message:text-muted-foreground',
-      'group-[:is(.thinking,.paused)]/message:flex group-[:is(.thinking,.paused)]/message:items-center group-[:is(.thinking,.paused)]/message:gap-x-2 group-[:is(.thinking,.paused)]/message:min-h-5 group-[:is(.thinking,.paused)]/message:whitespace-nowrap',
+      'group-[:is(.thinking,.paused)]/message:flex group-[:is(.thinking,.paused)]/message:items-center group-[:is(.thinking,.paused)]/message:gap-x-2 group-[:is(.thinking,.paused)]/message:min-h-5 group-[:is(.thinking,.paused)]/message:whitespace-nowrap group-[:is(.thinking,.paused)]/message:flex-wrap',
       'group-[.action]/message:flex group-[.action]/message:items-center group-[.action]/message:gap-1.5 group-[.action]/message:text-muted-foreground group-[.action]/message:uppercase group-[.action]/message:tracking-[.06em] group-[.action]/message:text-2xs group-[.action]/message:[&_.t]:normal-case group-[.action]/message:[&_.t]:tracking-normal group-[.action]/message:[&_.action-mark]:flex-none', author[by] ?? 'text-idea-strong', actions === 1 && 'pr-6', actions > 1 && 'pr-13')}>
       {children}
     </div>

@@ -62,7 +62,7 @@ export function Msg({
       {(who || agent || at || head) && (
         <MessageHead by={by} actions={actions}>
           {who}
-          {agent && <MessageMeta className="agent-model ml-2 [overflow-wrap:anywhere] group-[:is(.thinking,.paused)]/message:ml-0 group-[:is(.thinking,.paused)]/message:[overflow-wrap:normal]">{t.config.agents.harnesses[agent.harness]}{agent.model ? ` · ${agent.model}` : ''}</MessageMeta>}
+          {agent && <MessageMeta className="agent-model ml-2 [overflow-wrap:anywhere] group-[:is(.thinking,.paused)]/message:ml-0 group-[:is(.thinking,.paused)]/message:[overflow-wrap:normal] group-[:is(.thinking,.paused)]/message:min-w-0 group-[:is(.thinking,.paused)]/message:max-w-full group-[:is(.thinking,.paused)]/message:truncate">{t.config.agents.harnesses[agent.harness]}{agent.model ? ` · ${agent.model}` : ''}</MessageMeta>}
           {at && <MessageMeta className="t ml-1">{time(at)}</MessageMeta>}
           {working && <WorkingBar color={workingColor[by] ?? 'var(--idea)'} />}
           {head}
@@ -146,7 +146,7 @@ export function Body({ md }: { md: string }) {
             </p>
           );
         case 'list':
-          return <ListTree key={i} list={b.list} className="p-list max-w-[76ch] mt-3 mb-0 pl-0 list-none text-sm [&_li]:my-1 [&_li]:pl-6 [&_li]:relative [&_li]:before:content-['•'] [&_li]:before:absolute [&_li]:before:left-[7px] [&_li]:before:text-muted-foreground [&_li.done]:before:content-['✓'] [&_li.done]:before:left-1 [&_li.done]:before:text-approved [&_li.done]:before:font-bold [&_li.open]:before:content-['○'] [&_li.open]:before:left-[3px] [&_.p-list]:mt-0.5 [&_.p-list]:text-inherit [&:is(ol)]:list-decimal [&:is(ol)]:pl-6 [&:is(ol)>li]:pl-0.5 [&:is(ol)>li]:before:content-none [.msg_&]:mt-1 [.msg_&]:text-sm" />;
+          return <ListTree key={i} list={b.list} className="p-list max-w-[76ch] mt-3 mb-0 pl-0 list-none text-sm [&_li]:my-1 [&_li]:pl-6 [&_li]:relative [&_li]:before:content-['•'] [&_li]:before:absolute [&_li]:before:left-[7px] [&_li]:before:text-muted-foreground [&_li.done]:before:content-['✓'] [&_li.done]:before:left-1 [&_li.done]:before:text-approved [&_li.done]:before:font-bold [&_li.open]:before:content-['○'] [&_li.open]:before:left-[3px] [&_.p-list]:mt-0.5 [&_.p-list]:text-inherit [&:is(ol)]:list-decimal [&:is(ol)]:pl-6 [&:is(ol)>li]:pl-0.5 [&:is(ol)>li]:before:content-none [.msg_&]:mt-1 [.msg_&]:text-sm break-words [.msg_&]:[overflow-wrap:anywhere]" />;
         case 'table':
           return (
             <div key={i} className="p-table max-w-full overflow-auto mt-2.5 [&_table]:border-collapse [&_table]:text-sm [&_table]:tabular-nums [&_th]:font-semibold [&_:is(th,td)]:text-left [&_:is(th,td)]:align-top [&_:is(th,td)]:py-1 [&_:is(th,td)]:pr-3 [&_:is(th,td)]:pl-0 [&_:is(th,td)]:border-b [&_:is(th,td)]:border-border [.msg_&]:mt-1.5 [.msg_&_table]:text-sm">
@@ -304,7 +304,7 @@ export function AnswerFiles({ thread, files }: { thread: number; files?: AnswerF
       ))}
       <div className="file-chips flex flex-wrap gap-1 items-center">
         {others.map((f) => (
-          <span key={f.name} className="file-chip inline-flex items-stretch border border-border rounded-lg overflow-hidden font-sans text-xs">
+          <span key={f.name} className="file-chip inline-flex max-w-full min-w-0 [overflow-wrap:anywhere] items-stretch border border-border rounded-lg overflow-hidden font-sans text-xs">
             <button className="file-open bg-transparent py-0.5 pr-1.5 pl-2 text-foreground cursor-pointer [font:inherit] hover:bg-border" title={t.answer.open(f.caption)} onMouseDown={(e) => e.preventDefault()} onClick={() => void open(f.name)}>
               <span className="file-mark text-question">{fileMark(f.name)}</span> {f.name}
             </button>

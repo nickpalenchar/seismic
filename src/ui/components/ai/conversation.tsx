@@ -34,7 +34,7 @@ export function Conversation({ className, boxRef, said, entries, start, contentC
   if (!scrolling) {
     return (
       <div ref={boxRef} className={cn('relative', className)} role="log">
-        <div className={contentClassName}>{children}</div>
+        <div className={cn('overflow-x-clip', contentClassName)}>{children}</div>
       </div>
     );
   }
@@ -48,7 +48,7 @@ export function Conversation({ className, boxRef, said, entries, start, contentC
       role="log"
       {...props}
     >
-      <StickToBottom.Content className={contentClassName} scrollClassName="min-h-0 flex-1 overflow-y-auto overflow-x-hidden [scrollbar-gutter:stable]">{children}</StickToBottom.Content>
+      <StickToBottom.Content className={cn('overflow-x-clip', contentClassName)} scrollClassName="min-h-0 flex-1 [scrollbar-gutter:stable]">{children}</StickToBottom.Content>
       <Follow said={said} entries={entries} start={start} />
       <ConversationScrollButton />
     </StickToBottom>

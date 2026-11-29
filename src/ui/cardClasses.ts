@@ -96,7 +96,7 @@ export const choicesClass = (mode?: 'single' | 'multiple', className?: string) =
  */
 export const choiceClass = ({ on, picked, other, alone }: { on?: boolean; picked?: boolean; other?: boolean; alone?: boolean }) =>
   cn(
-    "choice flex items-start gap-2 text-left bg-card border border-border rounded-xs py-1 pr-3 pl-2 text-sm text-foreground cursor-pointer max-w-full hover:border-muted-foreground before:content-[''] before:flex-none before:size-[14px] before:mt-0.5 before:box-border before:border-[1.5px] before:border-solid before:border-muted-foreground before:bg-card group-[.single]/choices:before:rounded-full group-[.multiple]/choices:before:rounded-xs [.prototype-variants_&]:basis-full",
+    "choice flex items-start gap-2 text-left [overflow-wrap:anywhere] bg-card border border-border rounded-xs py-1 pr-3 pl-2 text-sm text-foreground cursor-pointer max-w-full hover:border-muted-foreground before:content-[''] before:flex-none before:size-[14px] before:mt-0.5 before:box-border before:border-[1.5px] before:border-solid before:border-muted-foreground before:bg-card group-[.single]/choices:before:rounded-full group-[.multiple]/choices:before:rounded-xs [.prototype-variants_&]:basis-full",
     on && 'on border-waiting hover:border-waiting bg-waiting/8 before:border-waiting group-[.single]/choices:before:bg-[radial-gradient(var(--waiting)_0_3.5px,var(--card)_4px)] group-[.multiple]/choices:before:choice-checked',
     picked && 'picked border-idea/55',
     other && 'other basis-full box-border cursor-text [&_textarea]:flex-1 [&_textarea]:min-w-0 [&_textarea]:m-0 [&_textarea]:resize-none [&_textarea]:[font:inherit] [&_textarea]:text-inherit [&_textarea]:leading-[inherit] [&_textarea]:[field-sizing:content] [&_textarea]:min-h-lh',
