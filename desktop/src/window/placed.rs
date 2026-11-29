@@ -104,7 +104,7 @@ impl Placed {
       fullscreen: b("fullscreen"),
       minimized: b("minimized"),
       visible: v["visible"].as_bool().unwrap_or(true),
-      next: v["next"].as_str().filter(|n| n.starts_with('/')).unwrap_or("/").to_string(),
+      next: v["next"].as_str().filter(|n| super::is_saved_host_route(n)).unwrap_or("/").to_string(),
       focused: b("focused"),
       drafts: serde_json::from_value(v["drafts"].clone()).unwrap_or_default(),
       draft_checkpoint: v["draftCheckpoint"].as_str().and_then(|id| Uuid::parse_str(id).ok()),
@@ -401,6 +401,17 @@ mod tests {
     assert_eq!(primary(&[local.clone(), remote.clone()]).map(|p| p.host.as_str()), Some("studio"));
     remote.primary = false;
     assert_eq!(primary(&[local, remote]).map(|p| p.host.as_str()), Some(LOCAL));
+  }
+
+  #[test]
+  fn a_legacy_refusal_route_opens_the_landing_page_and_keeps_drafts() {
+    let saved = Placed {
+      host: LOCAL.into(), next: "/index.html?foreign=4417".into(),
+      drafts: vec![("seismic-drafts-lab".into(), "kept".into())], ..Default::default()
+    };
+    let restored = Placed::read(&saved.json()).unwrap();
+    assert_eq!(restored.next, "/");
+    assert_eq!(restored.drafts, saved.drafts);
   }
 
   #[test]

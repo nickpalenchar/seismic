@@ -109,7 +109,7 @@ impl HostView {
   }
 
   fn start_load(&mut self, url: &Url) {
-    let route = remote_route(&self.own, url);
+    let route = host_route(&self.own, url);
     // History restores the committed URL. A rejected redirect target must
     // keep the route that led there until a host document verifies.
     let restores_failure = self.problem.is_some() && route.as_ref().is_some_and(|route|
@@ -137,12 +137,8 @@ impl HostView {
   }
 }
 
-fn remote_route(own: &Own, url: &Url) -> Option<String> {
+fn host_route(own: &Own, url: &Url) -> Option<String> {
   (own.at(url) && window::is_host_route(url)).then(|| crate::next_of(url))
-}
-
-fn is_saved_host_route(origin: &str, next: &str) -> bool {
-  Url::parse(&format!("{origin}{next}")).is_ok_and(|url| window::is_host_route(&url))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -364,13 +360,7 @@ impl Shell {
     let hosts = Hosts::load(&home);
     let valid = |p: &&Placed| hosts.get(&p.host).is_some_and(|d| d.origin == p.origin);
     let restore = window::placed::primary(&saved).filter(valid).filter(|p| p.host != LOCAL).map(|p| p.host.clone());
-    let parked = saved.iter().filter(valid).cloned().map(|mut p| {
-      // An older shell could save the URL of a spent pairing link.
-      if p.origin.as_ref().is_some_and(|origin| !is_saved_host_route(origin, &p.next)) {
-        p.next = "/".into();
-      }
-      (p.host.clone(), p)
-    }).collect();
+    let parked = saved.into_iter().filter(|p| valid(&p)).map(|p| (p.host.clone(), p)).collect();
     Shell {
       hosts: Mutex::new(hosts),
       views: Mutex::new(Views { parked, restore, ..Default::default() }),
@@ -670,8 +660,9 @@ fn capture_after<T>(
 /// The outgoing view's drafts and route take precedence over any older parked copy.
 fn saved_view(view: &HostView, sample: Option<window::drafts::Sample>) -> Result<Placed, String> {
   let (next, sampled) = match sample {
-    Some(sample) if matches!(&view.own, Own::Remote(origin)
-      if !sample.host || !is_saved_host_route(origin, &sample.next)) => (view.next.clone(), sample.entries),
+    Some(sample) if !window::is_saved_host_route(&sample.next) || (matches!(&view.own, Own::Remote(_)) && !sample.host) => {
+      (view.next.clone(), sample.entries)
+    }
     Some(sample) => (sample.next, sample.entries),
     // Only a host document that reported its activation owes a departure checkpoint.
     None if view.departure.activation > 0.0 => (view.next.clone(), view.departure.drafts.clone().ok_or("drafts")?),
@@ -734,7 +725,7 @@ fn mount(app: &AppHandle, target: Destination, turn: u64, mut outgoing: Capture)
     }
     let loading = (matches!(target.own, Own::Remote(_)) && target.problem.is_none()).then(|| views.load());
     let watched = loading.map(|token| (label.clone(), token));
-    let provisional = loading.map(|_| ProvisionalLoad { route: remote_route(&target.own, &target.url) });
+    let provisional = loading.map(|_| ProvisionalLoad { route: host_route(&target.own, &target.url) });
     let new = HostView {
       label,
       host: target.host.clone(),
@@ -860,10 +851,29 @@ pub fn leave_local(app: &AppHandle, page: Url) -> Result<(), String> {
     if state.views.lock().unwrap().turn != turn {
       return Err("superseded".into());
     }
-    local_view(app).ok_or("window")?.navigate(page).map_err(|e| e.to_string())?;
+    let view = local_view(app).ok_or("window")?;
+    let url = view.url().ok();
+    {
+      let mut views = state.views.lock().unwrap();
+      if let Some(active) = views.active.as_mut().filter(|v| v.label == view.label()) {
+        if let Some(next) = url.as_ref().and_then(|url| host_route(&active.own, url)).filter(|next| *next != active.next) {
+          active.next = next;
+          views.draft_generation += 1;
+        }
+      }
+    }
+    view.navigate(page).map_err(|e| e.to_string())?;
     hold.awaiting_navigation();
     Ok(())
   }))
+}
+
+/// The last route for This Machine, including while it is showing the bundled screen.
+pub(crate) fn local_route(app: &AppHandle) -> Option<String> {
+  let state = shell(app);
+  let views = state.views.lock().unwrap();
+  views.active.as_ref().filter(|v| v.host == LOCAL).map(|v| &v.next)
+    .or_else(|| views.parked.get(LOCAL).map(|p| &p.next)).cloned()
 }
 
 fn attach_local(app: &AppHandle, state: &Arc<Shell>, port: u16, page: Url, handed_over: bool) -> Result<(), String> {
@@ -1210,10 +1220,6 @@ pub fn page_loaded(app: &AppHandle, label: &str, url: &Url) {
   let shell = shell(app);
   let mut windows = shell.views.lock().unwrap();
   let Some(window) = windows.active.as_mut().filter(|v| v.label == label) else { return };
-  let next = crate::next_of(url);
-  if url.path() != "/login" {
-    window.local_reloading = None;
-  }
   if matches!(window.own, Own::Remote(_)) {
     if window.loading.is_none() || window.loading != window.committed_load {
       return;
@@ -1230,6 +1236,8 @@ pub fn page_loaded(app: &AppHandle, label: &str, url: &Url) {
     thread::spawn(move || verify_load(&app, &label, token));
     return;
   }
+  let Some(next) = host_route(&window.own, url) else { return };
+  window.local_reloading = None;
   if window.next != next {
     window.next = next;
     windows.draft_generation += 1;
@@ -1360,7 +1368,7 @@ fn verify_load(app: &AppHandle, label: &str, token: u64) {
       view.failed_document = None;
       let recovered = view.problem.take().is_some();
       view.visible_load = VisibleLoad::Settled;
-      if is_saved_host_route(&origin, &next) && view.remember_route(activation, next) {
+      if window::is_saved_host_route(&next) && view.remember_route(activation, next) {
         views.draft_generation += 1;
       }
       drop(views);
@@ -1377,7 +1385,7 @@ fn verify_load(app: &AppHandle, label: &str, token: u64) {
     let shown = webview.url().ok();
     let at_origin = shown.as_ref().is_some_and(|url| view.own.at(url));
     if committed {
-      if let Some(route) = shown.as_ref().and_then(|url| remote_route(&view.own, url)) {
+      if let Some(route) = shown.as_ref().and_then(|url| host_route(&view.own, url)) {
         view.failed_document = Some(route);
       }
     }
@@ -1508,10 +1516,8 @@ pub fn departure(shell: &Shell, label: &str, activation: f64, url: &str, entries
       Own::Local(_) => activation == window.departure.activation,
     };
     if recorded && accepts_route {
-      if let Ok(url) = Url::parse(url) {
-        if window.own.at(&url) && (!matches!(window.own, Own::Remote(_)) || window::is_host_route(&url)) {
-          window.remember_route(activation, crate::next_of(&url));
-        }
+      if let Some(next) = Url::parse(url).ok().and_then(|url| host_route(&window.own, &url)) {
+        window.remember_route(activation, next);
       }
     }
     if confirmed || recorded {
@@ -1607,6 +1613,25 @@ mod tests {
     assert!(view.remember_route(2.0, "/p/new".into()));
     assert!(!view.remember_route(1.0, "/p/old".into()));
     assert_eq!(view.next, "/p/new");
+  }
+
+  #[test]
+  fn a_bundled_refusal_keeps_the_parked_local_route() {
+    let mut view = HostView {
+      label: "local-refusal-1".into(), host: LOCAL.into(), own: Own::Local(None), next: "/p/lab?view=table#card".into(),
+      provisional: None, requested: None, failed_document: None, problem: None, drafts: vec![], draft_checkpoint: None,
+      awaiting_drafts: false, departure: Departure::default(), route_activation: 0.0, loading: None, committed_load: None,
+      visible_load: VisibleLoad::Settled, local_reloading: None, revalidated: false,
+    };
+    let screen = crate::foreign::screen_url(4417);
+    assert!(host_route(&view.own, &screen).is_none());
+    assert_eq!(saved_view(&view, None).unwrap().next, view.next);
+    view.own = Own::Local(Some(4417));
+    assert!(host_route(&view.own, &screen).is_none());
+    let sample = window::drafts::Sample { next: "/index.html?foreign=4417".into(), entries: vec![], host: false };
+    assert_eq!(saved_view(&view, Some(sample)).unwrap().next, view.next);
+    let page = Url::parse("http://127.0.0.1:4417/p/lab?view=table#card").unwrap();
+    assert_eq!(host_route(&view.own, &page).as_deref(), Some(view.next.as_str()));
   }
 
   #[test]

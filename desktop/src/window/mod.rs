@@ -564,6 +564,12 @@ const HOST_DOCUMENT: &str = r#"() => {
 /// Authentication endpoints, including the action of the pairing form, are transient.
 pub(super) fn is_host_route(url: &Url) -> bool {
   !matches!(url.path(), "/login" | "/pair")
+    && !(url.path() == "/index.html" && url.query_pairs().any(|(key, _)| key == "foreign" || key == "updating"))
+}
+
+/// A saved route has only the path, query and fragment. Older snapshots may hold a transient page.
+pub(super) fn is_saved_host_route(next: &str) -> bool {
+  next.starts_with('/') && Url::parse(&format!("http://127.0.0.1{next}")).is_ok_and(|url| is_host_route(&url))
 }
 
 /// Read the live route and draft activation of the same document that passed the marker check.
@@ -586,7 +592,7 @@ pub fn host_document(webview: &Webview, origin: &str, timeout: Duration) -> Opti
 
 /// The window's page, where it is at the window's own origin: its path, query and fragment.
 pub fn page(w: &Webview, own: &Own) -> Option<String> {
-  w.url().ok().filter(|u| own.at(u)).map(|u| crate::next_of(&u))
+  w.url().ok().filter(|u| own.at(u) && is_host_route(u)).map(|u| crate::next_of(&u))
 }
 
 #[cfg(test)]

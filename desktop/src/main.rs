@@ -681,7 +681,8 @@ fn watch(app: &AppHandle, seismic: &Seismic, home: &Path) -> Started {
 
 /// Shows the project once it answers, signed in.
 fn navigate(app: &AppHandle, seismic: &Seismic, port: u16, handed_over: bool) -> Result<(), String> {
-  let next = seismic.first.lock().unwrap().take().unwrap_or_else(|| "/".into());
+  let first = seismic.first.lock().unwrap().take();
+  let next = first.or_else(|| hosts::local_route(app)).unwrap_or_else(|| "/".into());
   let link = login_link(port, &next, false).ok_or("Could not verify the server for sign-in.")?;
   let page = Url::parse(&link).map_err(|e| e.to_string())?;
   hosts::connect_local(app, port, page, handed_over)

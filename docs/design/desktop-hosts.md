@@ -195,6 +195,8 @@ the projects and agents of the selected installation.
 - Before replacing a webview, the shell samples its last route and unsent drafts, including edits
   held in memory when session storage is full. The shell keeps that copy for the host and
   restores it only at its saved origin. A bundled status page uses the latest departure checkpoint.
+  The Mac refusal screen keeps This Machine's last server route when it is left or replaced.
+  A saved refusal URL from an older desktop opens the server's normal landing page.
   Resolve pending attachments before redeeming a pairing code, since the resulting link lasts
   only a minute. Run the health check above (`/api/v1/health`, then `/api/projects` for an earlier
   Seismic) before redeeming it too, so a timeout or a proxy error leaves the code usable for the
