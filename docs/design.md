@@ -298,10 +298,12 @@ cycling through terminals.
   the clock and so counted waits that were not the server's (the owner deciding on an upload as
   the app leaves its page, a refused stop, the shell's own `lsof`), and on expiry it started a
   second server on a home whose server was still alive. The screen's **Check again** checks at
-  once and says whether the server answers; where the process the entry names neither answers
-  nor listens on the port (a server that ended without giving its entry up, its pid since taken
-  by another program; one that restarts is spared), the entry is stale and the app goes on as if
-  the server were gone (a server it starts finds the entry stale too). Should the given-up server
+  once and says whether the server answers; where it does not answer and its port is free (a
+  server that ended without giving its entry up, its pid since taken by another program; one that
+  restarts is spared), the entry is stale and the app goes on as if
+  the server were gone (a server it starts finds the entry stale too). Only whether anything holds the port counts,
+  not which process: a server that hangs keeps its port and is never replaced (the owner's call,
+  2026-11-29). Should the given-up server
   answer while the app's server holds the home (watched from its claim on, not from when the
   window shows it), the app asks it to stop as "Continue (kill server)" would (both would run agents on one
   home), and before that claim it is refused again

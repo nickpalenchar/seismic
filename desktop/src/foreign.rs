@@ -47,10 +47,10 @@ pub(crate) enum Refusal {
   Exit,
   /// The server is gone, or may be shown now.
   Over,
-  /// The owner's check found its entry stale: the process it names runs, but neither answers nor
-  /// listens on the port (another program got the pid after the server ended without giving its
-  /// entry up). The shell goes on as if it were gone (a server it starts finds the entry stale too),
-  /// and refuses it again only once it answers.
+  /// The owner's check found its entry stale: the process it names runs, but nothing listens on the
+  /// port (another program got the pid after the server ended without giving its entry up). The
+  /// shell goes on as if it were gone (a server it starts finds the entry stale too), and refuses it
+  /// again only once it answers.
   Stale,
 }
 
@@ -389,7 +389,7 @@ fn wait_for_stop(seismic: &Seismic, home: &Path, port: u16, pid: Option<i64>) ->
 #[derive(Debug, PartialEq)]
 enum Checked {
   Answers,
-  /// it does not answer, but what listens on its port is its process (busy, hung), or it restarts
+  /// it does not answer, but its port is taken (busy, hung), or it restarts
   Silent,
   /// see `Refusal::Stale`
   Stale,
@@ -400,20 +400,14 @@ fn check(home: &Path, port: u16, pid: Option<i64>) -> Checked {
   if crate::answers_at(port, pid) {
     return Checked::Answers;
   }
+  // whatever holds the port: a server that hangs keeps it, and is never replaced
   let restarting = read(&home.join("server.json")).is_some_and(|e| e["restarting"] == true);
-  if restarting || pid.is_none_or(|pid| listens(port, pid)) { Checked::Silent } else { Checked::Stale }
+  if restarting || taken(port) { Checked::Silent } else { Checked::Stale }
 }
 
-/// Whether process `pid` (or its child) listens on `port`.
-#[cfg(target_os = "macos")]
-fn listens(port: u16, pid: i64) -> bool {
-  serves(port, pid)
-}
-
-// off a Mac no server is refused
-#[cfg(not(target_os = "macos"))]
-fn listens(_: u16, _: i64) -> bool {
-  true
+/// Whether anything listens on `port` (IPv4 loopback, where a server listens).
+fn taken(port: u16) -> bool {
+  std::net::TcpStream::connect_timeout(&([127, 0, 0, 1], port).into(), Duration::from_millis(500)).is_ok()
 }
 
 fn wait(app: &AppHandle, seismic: &Seismic, home: &Path, port: u16, pid: Option<i64>, projects: &Result<Option<PathBuf>, ()>) -> Refusal {
@@ -464,23 +458,22 @@ mod tests {
 
   #[cfg(target_os = "macos")]
   #[test]
-  fn the_check_finds_an_entry_stale_only_when_its_process_does_not_listen() {
+  fn the_check_finds_an_entry_stale_only_when_its_port_is_free() {
     let home = std::env::temp_dir().join(format!("seismic-foreign-{}", uuid::Uuid::new_v4()));
     fs::create_dir_all(&home).unwrap();
     let me = i64::from(std::process::id());
-    // this process stands in for the server: it listens but never answers
+    // a listener of this process stands in for the server: it holds the port but never answers
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
     fs::write(home.join("server.json"), json!({ "port": port, "pid": me }).to_string()).unwrap();
     assert_eq!(check(&home, port, Some(me)), Checked::Silent);
-    // the pid went to a program that does not listen there
+    // the server ended without giving its entry up, its pid since taken by a program (here this
+    // process) that does not listen there
     drop(listener);
     assert_eq!(check(&home, port, Some(me)), Checked::Stale);
     // a server that restarts may not listen for a while
     fs::write(home.join("server.json"), json!({ "port": port, "pid": me, "restarting": true }).to_string()).unwrap();
     assert_eq!(check(&home, port, Some(me)), Checked::Silent);
-    // an entry without a process tells nothing to give up on
-    assert_eq!(check(&home, port, None), Checked::Silent);
     fs::remove_dir_all(&home).unwrap();
   }
 
