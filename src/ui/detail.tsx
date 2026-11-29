@@ -2095,11 +2095,11 @@ const clipLine = (s: string) => {
 function Gist({ text }: { text: string }) {
   const line = clipLine(text);
   const full = text.trim();
-  if (line === full) return <div className="hint">{line}</div>;
+  if (line === full) return <div className="hint [overflow-wrap:anywhere]">{line}</div>;
   return (
-    <div className="hint gist group/gist">
+    <div className="hint gist group/gist [overflow-wrap:anywhere]">
       <span className="gist-line group-hover/gist:hidden">{line}</span>
-      <span className="gist-full hidden whitespace-pre-line [overflow-wrap:anywhere] group-hover/gist:block">{full}</span>
+      <span className="gist-full hidden whitespace-pre-line group-hover/gist:block">{full}</span>
     </div>
   );
 }

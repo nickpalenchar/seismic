@@ -240,7 +240,7 @@ export function KoordinatorTalk({ on, project, talk: all, chat, chatModel, chats
   }, [on, autoOpenUnread]);
   return (
     <>
-      {talk.length ? <Conversation talk={talk} fresh={fresh} items={items} onOpen={onOpen} draft={draft} pending={waiting} /> : waiting.length ? <div className={cn(conversationList, conversationBox, 'overflow-auto')}>
+      {talk.length ? <Conversation talk={talk} fresh={fresh} items={items} onOpen={onOpen} draft={draft} pending={waiting} /> : waiting.length ? <div className={cn(conversationList, conversationBox, 'overflow-y-auto overflow-x-hidden')}>
         {waiting.map((entry) => <PendingMessage key={entry.id} text={entry.text} images={entry.images} />)}
       </div> : (
         <div className={cn(conversationList, conversationBox, 'fresh-chat items-center justify-center text-center [&_.hint]:max-w-[280px] [&_.hint]:m-0')}>

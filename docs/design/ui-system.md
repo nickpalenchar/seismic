@@ -107,7 +107,10 @@ scripts/desktop-strings.ts` writes and a test keeps current (2026-11-24).
   and card layout, departing only where the small screen requires. A tap on a button while the
   keyboard is open does what the button does on the first tap, never just closing the keyboard.
   Its pages scroll only up and down: what comes out wider than the screen is clipped, never a
-  sideways pan (decided 2026-11-19, after the Needs you page could slide sideways).
+  sideways pan (decided 2026-11-19, after the Needs you page could slide sideways). The same holds
+  for every conversation's scroll box (`components/ai/conversation.tsx`), on every screen: text in
+  it wraps anywhere, a wide table or code block scrolls inside itself, and anything still wider is
+  clipped (decided 2026-11-28, after the agent's one-line gist of a long path panned the chat).
 - **Polish before handover**: look closely at screenshots of new UI and fix what is off (text
   vertically centred with neighbouring buttons, enough padding to the edges of its block, controls
   such as a remove × where the eye expects them).
