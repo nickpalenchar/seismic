@@ -12,7 +12,10 @@
       @keyframes breathe { 50% { opacity: .45; } }
       #foreign { max-width: 30rem; display: grid; gap: 14px; justify-items: start; color: var(--foreground); }
       [hidden] { display: none !important; }
-      #foreign svg { width: 48px; height: 48px; color: var(--muted-foreground); }
+      #foreign > svg { width: 48px; height: 48px; color: var(--muted-foreground); }
+      /* as the page's destructive Alert (src/ui/components/alert.tsx) */
+      .alert { display: flex; gap: 12px; align-items: flex-start; width: 100%; box-sizing: border-box; padding: 12px 16px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); color: var(--destructive); font-size: 14px; }
+      .alert svg { width: 16px; height: 16px; flex: none; margin-top: 2px; }
       h1 { margin: 0; font-size: 20px; font-weight: 600; }
       p { margin: 0; color: var(--muted-foreground); overflow-wrap: anywhere; }
       .row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
@@ -54,10 +57,15 @@
       <p id="why"></p>
       <div class="row">
         <button id="shut-down" class="primary" type="button"></button>
-        <button id="exit" type="button"></button>
         <button id="check" type="button"></button>
+        <button id="exit" type="button"></button>
       </div>
       <p id="result" role="status"></p>
+      <div id="error" class="alert" role="alert" hidden>
+        <!-- Lucide's circle-alert (ISC License, as above) -->
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10" /><line x1="12" x2="12" y1="8" y2="12" /><line x1="12" x2="12.01" y1="16" y2="16" /></svg>
+        <span id="error-text"></span>
+      </div>
     </main>
     <script>
       // ?updating: the shell installs an update (src/update.rs) and then starts the app again
@@ -83,6 +91,16 @@
           button.replaceChildren(Object.assign(document.createElement('span'), { className: 'spinner' }), label);
         };
         let checking;
+        // a status line, or what went wrong in the alert box: one at a time
+        const status = (text) => {
+          $('result').textContent = text;
+          $('error').hidden = true;
+        };
+        const failed = (text) => {
+          $('result').textContent = '';
+          $('error-text').textContent = text;
+          $('error').hidden = false;
+        };
         const idle = () => {
           clearTimeout(checking);
           shutDown.disabled = check.disabled = exit.disabled = false;
@@ -93,25 +111,25 @@
         exit.textContent = f.exit;
         shutDown.onclick = async () => {
           busy(shutDown, f.shutDown);
-          $('result').textContent = f.stopping;
+          status(f.stopping);
           try {
             await invoke('foreign_server', { choice: 'shutDown' });
           } catch {
             idle();
-            $('result').textContent = f.stopFailed;
+            failed(f.stopFailed);
           }
         };
         // the shell checks at once and tells the outcome (window.seismicForeign); a stale entry ends
         // the screen
         check.onclick = async () => {
           busy(check, f.checkAgain);
-          $('result').textContent = f.checking;
+          status(f.checking);
           try {
             await invoke('foreign_server', { choice: 'check' });
-            checking = setTimeout(() => { idle(); $('result').textContent = ''; }, 15000);
+            checking = setTimeout(() => { idle(); status(''); }, 15000);
           } catch {
             idle();
-            $('result').textContent = '';
+            status('');
           }
         };
         exit.onclick = () => {
@@ -122,7 +140,8 @@
         // there and answers ('running') or does not ('silent')
         window.seismicForeign = (what) => {
           idle();
-          $('result').textContent = { running: f.running, silent: f.silent }[what] ?? f.stopFailed;
+          if (what === 'running') status(f.running);
+          else failed(what === 'silent' ? f.silent : f.stopFailed);
         };
         shutDown.focus();
       }

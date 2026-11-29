@@ -53,18 +53,18 @@ such a server running on this computer, it does not show it. It shows **Seismic 
 running** instead (while another host is open, choosing **This Machine** shows it), with the
 server's port and three choices:
 
-- **Shut down server and continue** stops that server (agents in the middle of a turn pause
+- **Continue (kill server)** stops that server (agents in the middle of a turn pause
   first) and the app starts its own, on the same projects where that server read them from a
   file (`--config`, or the home's own). A server started with repositories on its command line
   had no file: the app then starts with the projects saved in Seismic's settings.
 - **Check again** checks that server at once and says whether it still runs and answers.
-- **Exit, leave server running** quits the app and leaves that server running.
+- **Quit** quits the app and leaves that server running.
 
 The screen stays for as long as that server's process runs, even when it does not answer, and
 goes on by itself as soon as the server stops. If **Check again** finds that the process the
 server left behind is no longer a Seismic server at all (it ended without cleaning up), the app
-starts its own; should that server answer again later, the app asks it to stop, as **Shut down
-server and continue** would, since one home serves one Seismic.
+starts its own; should that server answer again later, the app asks it to stop, as **Continue (kill
+server)** would, since one home serves one Seismic.
 
 People who work on Seismic itself can let the app show a server started with `bun start`: its
 **Configuration → Advanced → Enable developer mode** and **Developer → Attach to running

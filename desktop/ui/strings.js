@@ -22,9 +22,9 @@ window.SEISMIC_STRINGS = {
   },
   "foreign": {
     "title": "Seismic is already running",
-    "why": "A Seismic server not started by this app is already running (port {0}). To go on, that server has to be shut down.",
-    "shutDown": "Shut down server and continue",
-    "exit": "Exit, leave server running",
+    "why": "A Seismic server not started by this app is already running (port {0}). If you continue, the current server will be terminated.",
+    "shutDown": "Continue (kill server)",
+    "exit": "Quit",
     "stopping": "Shutting down the server … Agents in the middle of a turn pause first.",
     "stopFailed": "The server did not answer. Try again, or stop it where it was started.",
     "checkAgain": "Check again",

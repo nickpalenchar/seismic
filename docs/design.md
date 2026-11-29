@@ -277,8 +277,8 @@ cycling through terminals.
   its `server.json`) runs with the permissions of whatever started it, so the list above would show
   grants its agents do not have. On launch, or when such a server appears while nothing local is
   shown, the window shows a full screen instead (`desktop/ui/index.html?foreign=<port>`,
-  `desktop/src/foreign.rs`): "Shut down server and continue" stops it as Quit would (workers pause
-  first) and the app starts its own; "Exit, leave server running" quits the app and leaves the server running. While a remote
+  `desktop/src/foreign.rs`): "Continue (kill server)" stops it as Quit would (workers pause
+  first) and the app starts its own; "Quit" quits the app and leaves the server running. While a remote
   host fills the window, This Machine leads to that screen. For work on Seismic itself,
   Configuration → Advanced → "Enable developer mode" shows a Developer section (last in the list),
   whose "Attach to running servers" lets the app show such a server as before, its permissions
@@ -303,7 +303,7 @@ cycling through terminals.
   by another program; one that restarts is spared), the entry is stale and the app goes on as if
   the server were gone (a server it starts finds the entry stale too). Should the given-up server
   answer while the app's server holds the home (watched from its claim on, not from when the
-  window shows it), the app asks it to stop as "Shut down" would (both would run agents on one
+  window shows it), the app asks it to stop as "Continue (kill server)" would (both would run agents on one
   home), and before that claim it is refused again
   once it answers. On macOS the shell checks the IPv4 loopback listener (a wildcard only when
   there is no exact binding), then checks who accepted the particular TCP connection before
@@ -314,9 +314,8 @@ cycling through terminals.
   requests. The Mac replacement verifies its startup connection the same way and requires the
   server to accept the key for this home. The refusal screen displays the port as text because a
   separate browser connection can send existing loopback cookies after the port has changed hands.
-  A "Shut down"
-  caught by the screen's closing look as the server falls silent counts only if the server accepts
-  it, and the app then waits for it to end as for any shutdown. An accepted shutdown waits for the
+  A choice that reaches
+  the screen only as it closes (its server gone, or found stale) is refused. An accepted shutdown waits for the
   server to give up the home even if attachment settings change. Native Quit exits during either
   wait. An unreadable settings or entry file changes no decision. After a shutdown the app's server
   starts with that server's projects file (`--config`, from its `GET /api/v1/configuration`, asked again at the

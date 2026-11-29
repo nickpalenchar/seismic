@@ -135,7 +135,7 @@ fn entry_holder(entry: &Value) -> Option<(u16, Option<i64>)> {
 
 /// A refused server given up as stale (`Refusal::Stale`, its port and process) once the app's own
 /// server holds the home: should it answer again, both would run agents on the same home, so it is
-/// asked to stop, as **Shut down server and continue** would. Whether it still needs watching: not
+/// asked to stop, as **Continue (kill server)** would. Whether it still needs watching: not
 /// once its process is gone or it accepted the stop.
 pub(crate) fn still_watched(given_up: (u16, Option<i64>)) -> bool {
   let (port, pid) = given_up;
@@ -431,7 +431,7 @@ fn wait(app: &AppHandle, seismic: &Seismic, home: &Path, port: u16, pid: Option<
     }
     // taken once, so that no choice made meanwhile is lost
     let choice = seismic.foreign.0.swap(NONE, Ordering::SeqCst);
-    // quitting from the screen leaves that server running, as "Exit, leave server running" does
+    // quitting from the screen leaves that server running, as its "Quit" does
     if seismic.stopping.load(Ordering::SeqCst) || choice == EXIT {
       return Refusal::Exit;
     }
