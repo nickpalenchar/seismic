@@ -13,6 +13,8 @@ window.SEISMIC_STRINGS = {
     "retrying": "Trying …",
     "help": "Recovery help",
     "others": "Switch host",
+    "newHost": "New host",
+    "thisMachine": "this machine",
     "switching": "Switching to {0} …",
     "gone": "{0} is no longer available.",
     "drafts": "Couldn’t save the drafts from this host. Reconnect it or use Forward to return to its page, then try again.",

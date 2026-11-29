@@ -1,8 +1,8 @@
-import type { ConfigProblem } from '../core/types';
+import type { ConfigChecked } from '../core/types';
 
 /**
  * Whether a Seismic with no running project is a fresh one, which opens first-run setup, or one that
- * has a configuration that did not start: a problem of one of its projects (its repository is gone,
- * its folder is no folder, it failed to start), or a configuration that cannot be read at all.
+ * has saved projects or a configuration problem that needs recovery.
  */
-export const isFirstRun = (problems: ConfigProblem[]): boolean => !problems.some((p) => p.project !== undefined || p.code === 'invalid');
+export const isFirstRun = ({ projects, problems }: Pick<ConfigChecked, 'projects' | 'problems'>): boolean =>
+  projects.length === 0 && !problems.some((p) => p.project !== undefined || p.code === 'invalid');

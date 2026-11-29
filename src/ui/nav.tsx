@@ -554,7 +554,7 @@ function HostSwitcher() {
       </div>
       {open && (
         <NavList className={cn(list, 'border-t border-border p-1')}>
-          {all.list.map((d) => (
+          {all.list.filter((d) => d.setUp !== false || d.id === shown.id).map((d) => (
             <Entry
               key={d.id}
               sub

@@ -114,7 +114,7 @@ export async function saveSettings(changes: Partial<OwnerSettingChanges>): Promi
 }
 
 /** Seismic's configuration: its projects and their repositories, as the Configuration sheet shows them. */
-export const getConfiguration = async (): Promise<ConfigView> => (await call<{ configuration: ConfigView }>('GET', '/api/v1/configuration', undefined, false, TIMEOUT_MS)).configuration;
+export const getConfiguration = async (timeoutMs = TIMEOUT_MS): Promise<ConfigView> => (await call<{ configuration: ConfigView }>('GET', '/api/v1/configuration', undefined, false, timeoutMs)).configuration;
 
 /**
  * The configuration saved with the sheet's Save: what came of it (applied at once, or a restart to

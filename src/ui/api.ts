@@ -187,7 +187,7 @@ export type AddSiteInput =
 export const api = {
   exportProjects: (ids: string[], as: 'csv' | 'json') => download(`/api/projects/export?as=${as}${ids.map((id) => `&project=${encodeURIComponent(id)}`).join('')}`, `seismic-projects.${as}`),
   /** The running projects, as each shows itself. */
-  projects: async () => (await call<{ projects: ProjectInfo[] }>('GET', '/api/v1/projects')).projects,
+  projects: async (timeoutMs?: number) => (await call<{ projects: ProjectInfo[] }>('GET', '/api/v1/projects', undefined, undefined, timeoutMs)).projects,
   /** What waits for the owner on each project, by project id, as the project's connection sends it. */
   waiting: () => call<Record<string, Waiting>>('GET', '/api/waiting'),
   activity: (project: string, all: boolean, before?: number) => call<ActivityPage>('GET', `/api/activity?project=${encodeURIComponent(project)}${all ? '&all=1' : ''}${before ? `&before=${before}` : ''}`),

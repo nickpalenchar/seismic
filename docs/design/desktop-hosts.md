@@ -145,6 +145,29 @@ the projects and agents of the selected installation.
   **Exit setup** provides a way back on platforms without the macOS Host menu. Show it
   only when another host is available and confirm before switching. From a remote setup
   it goes to this machine. From local setup it goes to the first remote.
+- **This machine stays off the switchers until it is set up** (2026-11-28). After **Remote
+  connection** on the first start, this machine's Seismic has no project, and offering it beside
+  the remote would lead into a setup the owner declined. Set up means a project is configured
+  (`GET /api/v1/configuration`), not that one runs (`/api/v1/projects` lists running projects
+  only): a machine whose projects failed to start stays listed, so the owner can reach it to set
+  it right. The shell asks with the owner key on each list read and once the local server
+  attaches, and reports the answer as each entry's `setUp`; an unknown answer counts as set up,
+  so a failed probe never hides the host. One probe runs at a time, as any page, remote ones
+  too, may read the list as often as it likes: reads meanwhile make it ask once more. An answer
+  counts only while the server that gave it is still this machine's (the shell counts the local
+  servers, as a replacement may reuse the port), so a late one cannot undo a newer one. A replacement
+  preserves visibility until its first probe settles. A failed first probe makes the host visible.
+  Where visibility changes, the page reads the list
+  again and the macOS Host menu is made anew. The bundled recovery page also hides the local
+  host when it is known to have no project. It still offers **New host**, including when
+  there is no other host to switch to. **New host** (`/hosts?new`) reads the saved configuration
+  without checking repositories. With nothing configured it opens setup at the first step,
+  whose two choices are offered even over setup already under way. With configured projects
+  or when Seismic does not answer within five seconds, it opens the Hosts page.
+  A saved projects file that does not read counts as configured (the configuration's
+  `unreadable`), as its machine has an error to set right. The shell's requests that carry the
+  owner key follow no redirect, as the HTTP client would send the key on to its target. Filtering in the page alone was rejected because
+  only the shell can reach the local server from a remote page.
 - Keep long names and addresses readable by wrapping them. The **Learn more** link sits outside
   the radio label so it can be used independently. **Delete host** belongs in the cog
   dialog, away from the rows used to switch hosts.

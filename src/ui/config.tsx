@@ -3012,13 +3012,13 @@ function Hosts({ hosts, onChange }: { hosts: HostConfig[]; onChange: (hosts: Hos
 
 const DETAILED: ConfigProblem['code'][] = ['invalid', 'adapterGone', 'repoSettings', 'hostName', ...START_FAILED];
 
-export function ConfigurationProblems({ problems, retried }: { problems: ConfigProblem[]; retried?: () => void }) {
+export function ConfigurationProblems({ problems }: { problems: ConfigProblem[] }) {
   if (!problems.length) return null;
   return (
     <section className="cfg-machine-problems mb-5" aria-label={t.config.configurationProblems}>
       <h3 className="mt-0 mb-1 text-base">{t.config.configurationProblems}</h3>
       {problems.map((problem, i) => (
-        <Problem key={i} problem={problem} where="" {...(retried ? { retried } : {})} />
+        <Problem key={i} problem={problem} where="" />
       ))}
     </section>
   );
@@ -3028,9 +3028,8 @@ export function ConfigurationProblems({ problems, retried }: { problems: ConfigP
  * A problem of the configuration: what is wrong, the technical detail folded away where it says
  * what to fix, and a button that has the Koordinator create a task that fixes it (with the detail, which it reads).
  * What did not start as saved tries again with "Try again", where `retried` is given (called after it);
- * with `retryAny` every problem does, as on the page where no project runs and any fix is made outside.
  */
-export function Problem({ problem, where, ask, retried, retryAny, onShow }: { problem: ConfigProblem; where: string; ask?: (text: string) => void; retried?: () => void; retryAny?: boolean;  onShow?: (() => void) | undefined }) {
+export function Problem({ problem, where, ask, retried, onShow }: { problem: ConfigProblem; where: string; ask?: (text: string) => void; retried?: () => void; onShow?: (() => void) | undefined }) {
   const [asked, setAsked] = useState(false);
   const [retrying, setRetrying] = useState(false);
   const [error, setError] = useState('');
@@ -3070,7 +3069,7 @@ export function Problem({ problem, where, ask, retried, retryAny, onShow }: { pr
           </CollapsibleContent>
         </Collapsible>
       )}
-      {retried && (retryAny || problem.code === 'invalid' || START_FAILED.includes(problem.code)) && (
+      {retried && (problem.code === 'invalid' || START_FAILED.includes(problem.code)) && (
         <Button size="small" disabled={retrying} onClick={() => void retry()}>
           {t.config.retry}
         </Button>

@@ -20,7 +20,7 @@ use tauri::{ipc::CapabilityBuilder, AppHandle, Manager, Url, Webview, Window};
 use uuid::Uuid;
 
 use attachments::OnBack;
-pub use list::{Hosts, LOCAL};
+pub use list::{Host, Hosts, LOCAL};
 use remote::Health;
 
 use crate::window::{self, placed::Placed, Own};
@@ -353,6 +353,22 @@ pub struct Shell {
   /// The label families with a capability (`grant`).
   granted: Mutex<HashSet<String>>,
   attachment_decision: Mutex<()>,
+  /// Whether this machine's Seismic has a project configured, as its server last said, and the
+  /// one probe that asks it (`probe_local_set_up`).
+  local_set_up: Mutex<LocalSetUp>,
+}
+
+/// The published setup status, held through a replacement server's first probe.
+/// `server` counts the local servers attached and gone, so an answer counts only for the server
+/// that gave it, also where a replacement reuses its port. Taken after `views` where both are held.
+#[derive(Default)]
+struct LocalSetUp {
+  known: Option<bool>,
+  server: u64,
+  awaiting_first_probe: bool,
+  /// A probe runs; `again`: a read came meanwhile, so it asks once more when it is done.
+  probing: bool,
+  again: bool,
 }
 
 impl Shell {
@@ -368,7 +384,73 @@ impl Shell {
       machine: OnceLock::new(),
       granted: Mutex::default(),
       attachment_decision: Mutex::default(),
+      local_set_up: Mutex::default(),
     }
+  }
+
+  /// Whether host `host` is set up: a remote one always is, this machine's once it has a project
+  /// (and while its server has not said otherwise). One not set up stays off the switchers, as
+  /// "New host" sets it up.
+  pub fn set_up(&self, host: &Host) -> bool {
+    !host.local() || self.local_set_up.lock().unwrap().known.unwrap_or(true)
+  }
+
+  /// The local server to ask now: its port, and its count to hand back with the answer.
+  fn local_server(&self) -> Option<(u16, u64)> {
+    let views = self.views.lock().unwrap();
+    let port = views.local_port?;
+    Some((port, self.local_set_up.lock().unwrap().server))
+  }
+
+  /// Keeps what server `server` at `port` said, only while it is still this machine's server: an
+  /// answer of one that has gone since, or was replaced on the same port, is dropped. Both locks are
+  /// held through the check and the write, so no change of server comes between. Whether that
+  /// changed whether the host is visible. A replacement may keep the host hidden until it first
+  /// answers. On failure, its setup status is unknown and the host becomes visible.
+  fn know_local_set_up(&self, (port, server): (u16, u64), set_up: Option<bool>) -> bool {
+    let views = self.views.lock().unwrap();
+    let mut local = self.local_set_up.lock().unwrap();
+    if views.local_port != Some(port) || local.server != server {
+      return false;
+    }
+    let was_hidden = local.known == Some(false);
+    if local.awaiting_first_probe || set_up.is_some() {
+      local.known = set_up;
+    }
+    local.awaiting_first_probe = false;
+    was_hidden != (local.known == Some(false))
+  }
+
+  /// This machine's server went: answers on their way are dropped and visibility is preserved.
+  /// Called with `views` held.
+  fn local_server_gone(&self) {
+    self.local_set_up.lock().unwrap().server += 1;
+  }
+
+  /// A server attached to this machine: keep visibility until its first probe settles.
+  /// Called with `views` held.
+  fn local_server_changed(&self) {
+    let mut local = self.local_set_up.lock().unwrap();
+    local.server += 1;
+    local.awaiting_first_probe = true;
+  }
+
+  /// Whether a probe is to start: none runs yet. One that runs is asked to go once more instead.
+  fn start_probe(&self) -> bool {
+    let mut local = self.local_set_up.lock().unwrap();
+    if local.probing {
+      local.again = true;
+      return false;
+    }
+    local.probing = true;
+    true
+  }
+
+  /// Whether the running probe is to ask again (a read came meanwhile); else it ends.
+  fn probe_again(&self) -> bool {
+    let mut local = self.local_set_up.lock().unwrap();
+    local.probing = std::mem::take(&mut local.again);
+    local.probing
   }
 
   pub fn machine(&self) -> &str {
@@ -389,6 +471,7 @@ impl Shell {
       return false;
     }
     views.local_port = None;
+    self.local_server_gone();
     if views.pending.as_ref().is_some_and(|p| p.host == LOCAL) {
       views.turn += 1;
       views.finish(Err("unreachable".into()));
@@ -432,10 +515,38 @@ impl Shell {
       }
     };
     let list: Vec<_> = self.hosts.lock().unwrap().list.iter().map(|d| {
-      json!({ "id": d.id, "name": d.shown_name(self.machine()), "origin": d.origin, "local": d.local(), "open": current.as_ref() == Some(&d.id) })
+      json!({ "id": d.id, "name": d.shown_name(self.machine()), "origin": d.origin, "local": d.local(), "setUp": self.set_up(d), "open": current.as_ref() == Some(&d.id) })
     }).collect();
     json!({ "current": current, "problem": problem, "list": list })
   }
+}
+
+/// Asks this machine's server, off the UI thread, whether it has a project configured (also one
+/// that did not start: its host stays reachable to set right); where the answer changes what the
+/// shell knew, the page reads the list again and the menu is made anew. One probe at a time: reads
+/// that come while it runs make it ask once more, with the server current then.
+pub fn probe_local_set_up(app: &AppHandle) {
+  if !shell(app).start_probe() {
+    return;
+  }
+  let app = app.clone();
+  std::thread::spawn(move || loop {
+    let state = shell(&app);
+    if let Some(server) = state.local_server() {
+      // a saved file that does not read is a configuration to set right, not a fresh machine
+      let configured = crate::get(server.0, "/api/v1/configuration").and_then(|answer| {
+        let unreadable = answer.pointer("/configuration/unreadable").and_then(|u| u.as_bool()) == Some(true);
+        answer.pointer("/configuration/projects").and_then(|p| p.as_array()).map(|p| unreadable || !p.is_empty())
+      });
+      if state.know_local_set_up(server, configured) {
+        let handle = app.clone();
+        let _ = app.run_on_main_thread(move || changed(&handle));
+      }
+    }
+    if !state.probe_again() {
+      break;
+    }
+  });
 }
 
 pub fn active_view(app: &AppHandle) -> Option<Webview> {
@@ -813,10 +924,12 @@ pub fn connect_local(app: &AppHandle, port: u16, page: Url, handed_over: bool) -
   let previous = {
     let mut views = state.views.lock().unwrap();
     views.attaching_local = true;
+    state.local_server_changed();
     views.local_port.replace(port)
   };
   let attached = attach_local(app, &state, port, page, handed_over && previous.is_none());
   state.views.lock().unwrap().attaching_local = false;
+  probe_local_set_up(app);
   attached
 }
 
@@ -1592,6 +1705,87 @@ pub fn placed(app: &AppHandle, draft_generation: u64, mut drafts: HashMap<String
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn this_machine_counts_as_set_up_until_its_server_says_it_has_no_project() {
+    let home = std::env::temp_dir().join(format!("seismic-set-up-{}", Uuid::new_v4()));
+    let shell = Shell::new(home, vec![]);
+    shell.views.lock().unwrap().local_port = Some(4417);
+    let server = shell.local_server().unwrap();
+    let local = Host { id: LOCAL.into(), name: String::new(), origin: None };
+    let studio = Host { id: "studio".into(), name: String::new(), origin: Some("https://studio".into()) };
+    assert!(shell.set_up(&local));
+    assert!(shell.know_local_set_up(server, Some(false)));
+    assert!(!shell.set_up(&local) && shell.set_up(&studio));
+    assert!(!shell.know_local_set_up(server, Some(false)));
+    assert!(shell.know_local_set_up(server, Some(true)));
+    assert!(shell.set_up(&local));
+  }
+
+  #[test]
+  fn an_answer_of_a_server_that_has_gone_is_dropped() {
+    let home = std::env::temp_dir().join(format!("seismic-set-up-{}", Uuid::new_v4()));
+    let shell = Shell::new(home, vec![]);
+    let local = Host { id: LOCAL.into(), name: String::new(), origin: None };
+    shell.views.lock().unwrap().local_port = Some(5000);
+    let first = shell.local_server().unwrap();
+    // a replacement on another port, and one on the same port
+    shell.views.lock().unwrap().local_port = Some(5001);
+    assert!(!shell.know_local_set_up(first, Some(false)));
+    shell.views.lock().unwrap().local_port = Some(5000);
+    shell.local_server_changed();
+    assert!(!shell.know_local_set_up(first, Some(false)));
+    assert!(shell.set_up(&local));
+  }
+
+  #[test]
+  fn a_replacement_server_keeps_the_host_hidden_until_it_answers() {
+    let home = std::env::temp_dir().join(format!("seismic-set-up-{}", Uuid::new_v4()));
+    let shell = Shell::new(home, vec![]);
+    let local = Host { id: LOCAL.into(), name: String::new(), origin: None };
+    shell.views.lock().unwrap().local_port = Some(5000);
+    let first = shell.local_server().unwrap();
+    assert!(shell.know_local_set_up(first, Some(false)));
+    shell.local_server_gone();
+    assert!(!shell.set_up(&local));
+    shell.local_server_changed();
+    assert!(!shell.set_up(&local));
+    assert!(!shell.know_local_set_up(first, None));
+    let replacement = shell.local_server().unwrap();
+    assert!(!shell.know_local_set_up(replacement, Some(false)));
+    assert!(!shell.set_up(&local));
+    shell.local_server_changed();
+    assert!(!shell.set_up(&local));
+    assert!(shell.know_local_set_up(shell.local_server().unwrap(), Some(true)));
+    assert!(shell.set_up(&local));
+  }
+
+  #[test]
+  fn a_failed_first_probe_of_the_replacement_shows_the_host_again() {
+    let home = std::env::temp_dir().join(format!("seismic-set-up-{}", Uuid::new_v4()));
+    let shell = Shell::new(home, vec![]);
+    let local = Host { id: LOCAL.into(), name: String::new(), origin: None };
+    shell.views.lock().unwrap().local_port = Some(5000);
+    let first = shell.local_server().unwrap();
+    assert!(shell.know_local_set_up(first, Some(false)));
+    assert!(!shell.know_local_set_up(first, None));
+    shell.local_server_changed();
+    assert!(!shell.set_up(&local));
+    assert!(shell.know_local_set_up(shell.local_server().unwrap(), None));
+    assert!(shell.set_up(&local));
+  }
+
+  #[test]
+  fn reads_while_a_probe_runs_make_it_ask_once_more_instead_of_starting_another() {
+    let home = std::env::temp_dir().join(format!("seismic-set-up-{}", Uuid::new_v4()));
+    let shell = Shell::new(home, vec![]);
+    assert!(shell.start_probe());
+    assert!(!shell.start_probe());
+    assert!(!shell.start_probe());
+    assert!(shell.probe_again());
+    assert!(!shell.probe_again());
+    assert!(shell.start_probe());
+  }
 
   #[test]
   fn capture_accepts_a_live_host_route_during_verification() {

@@ -67,9 +67,11 @@ describe("Seismic's configuration", async () => {
 
     const empty = config('file', [], []);
     expect((await empty.checkSaved()).problems.map((p) => p.code)).toEqual(['invalid']);
+    expect(empty.view()).toMatchObject({ projects: [], unreadable: true });
     await expect(empty.retry()).rejects.toThrow(file);
     writeFileSync(file, '[]');
     expect((await empty.checkSaved()).problems.map((p) => p.code)).toEqual(['noProject']);
+    expect(empty.view().unreadable).toBeUndefined();
   });
   test('keeps the project plan-baseline toggle when saving and reading configuration', async () => {
     const c = config('file', [{ repos: [{ path: web }] }], ['web']);

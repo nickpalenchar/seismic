@@ -71,9 +71,16 @@ to fit. The status beneath reads **this machine** or **remote**, with the settin
 Click the name to list the other hosts, with **New host** below them. The cog opens the shown
 host's settings.
 
-On a Mac the **Host** menu in the menu bar lists them as well: **Control–Command–1** opens
-this machine, **Control–Command–2** through **Control–Command–9** the next eight hosts in
-menu order, and the menu marks the current one. On Windows and Linux the switcher is the way
+This machine's host is left off the list until a project is set up on it, for instance after you chose
+**Remote connection** on the first start. **New host** then opens this machine's setup, which asks
+again whether to set up Seismic here or connect another machine.
+
+If the current remote is unavailable, **New host** is also on the recovery screen, even
+when there are no other hosts to switch to.
+
+On a Mac the **Host** menu in the menu bar lists them as well: **Control–Command–1** through
+**Control–Command–9** open the first nine hosts in menu order (this machine first, once it is
+set up), and the menu marks the current one. On Windows and Linux the switcher is the way
 between hosts; closing the window there quits the app, while on a Mac it only hides it.
 
 While the app checks that the host you picked answers, the window stays on the one you see.

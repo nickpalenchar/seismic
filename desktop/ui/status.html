@@ -51,6 +51,7 @@
       <p id="why"></p>
       <div class="row actions">
         <button id="retry" class="primary" type="button"></button>
+        <button id="new-host" type="button"></button>
         <a id="recovery-help" href="https://seismic.im/docs/start/install/"></a>
       </div>
       <h2 id="others-title" hidden></h2>
@@ -67,19 +68,22 @@
       const heading = $('title');
       heading.textContent = document.title = title;
       $('retry').textContent = s.retry;
+      const newHost = $('new-host');
+      newHost.textContent = s.newHost;
       $('recovery-help').textContent = s.help;
       $('others-title').textContent = s.others;
       const others = $('others');
       const buttons = new Map();
       let opening = false;
       let listLoad = 0;
-      async function openHost(id, name) {
+      async function openHost(id, name, page) {
         if (opening) return;
         opening = true;
+        newHost.disabled = true;
         for (const button of buttons.values()) button.setAttribute('aria-disabled', 'true');
         $('open-result').textContent = fill(s.switching, name);
         try {
-          await invoke('open_host', { id });
+          await invoke('open_host', page ? { id, page } : { id });
           $('open-result').textContent = '';
         } catch (error) {
           const currentName = buttons.get(id)?.textContent || name;
@@ -89,9 +93,11 @@
             : fill(s.switchFailed, currentName);
         } finally {
           opening = false;
+          newHost.disabled = false;
           for (const button of buttons.values()) button.removeAttribute('aria-disabled');
         }
       }
+      newHost.onclick = () => openHost('local', s.thisMachine, '/hosts?new');
       async function load() {
         const request = ++listLoad;
         const hosts = await invoke('hosts');
@@ -100,7 +106,7 @@
         if (!own) return;
         heading.textContent = document.title = fill(s.unresponsive, own.name);
         $('why').textContent = fill(WHY.includes(hosts.problem) ? s[hosts.problem] : s.check, own.origin);
-        const otherHosts = hosts.list.filter((d) => d.id !== own.id);
+        const otherHosts = hosts.list.filter((d) => d.id !== own.id && (!d.local || d.setUp !== false));
         $('others-title').hidden = !otherHosts.length;
         const focused = others.contains(document.activeElement) ? document.activeElement : null;
         const ids = new Set(otherHosts.map((d) => d.id));

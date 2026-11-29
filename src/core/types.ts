@@ -3079,6 +3079,7 @@ export interface ConfigView {
   source: 'file' | 'args';
   
   projects: ProjectConfig[];
+  unreadable?: true;
   
   running: string[];
   

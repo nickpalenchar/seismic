@@ -23,10 +23,12 @@ pub(crate) fn from_this_machine(app: &AppHandle, webview: &Webview) -> Result<()
   }
 }
 
-/// The hosts: `{ current, problem, list: [{ id, name, origin, local, open }] }`, `current` the
-/// one of the calling window, `problem` why its status page shows (mod.rs, `Shell::view`).
+/// The hosts: `{ current, problem, list: [{ id, name, origin, local, setUp, open }] }`, `current`
+/// the one of the calling window, `problem` why its status page shows (mod.rs, `Shell::view`).
+/// Each read asks this machine's server again whether it is set up.
 #[tauri::command]
 pub fn hosts(app: AppHandle, webview: Webview) -> Value {
+  super::probe_local_set_up(&app);
   shell(&app).view(webview.label())
 }
 

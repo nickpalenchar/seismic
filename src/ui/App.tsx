@@ -10,7 +10,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, u
 import { flushSync } from 'react-dom';
 import { Bot, CircleUserRound, ConciergeBell, MessageSquare, FileText, Columns3, type LucideIcon, SlidersHorizontal, Trash2 } from 'lucide-react';
 import { type Bounds, boundsOf, CARD_SIZE, centre, onProject, type Place, PLAN_HEAD, PLAN_PAD, unionBounds } from '../core/layout';
-import { type RightClick, type Canvas, canvasNamedBy, MAIN_CANVAS, type ProjectInfo, type ProjectSnapshot, type CardPatch, type ConfigProblem, finished, type Group, type Item, nameless, withPart, needsYou, openPerGroup, type PendingRestart, type PlanDir, EVICT_HOLD_MS, START_ALL_HOLD_MS, titleFrom, type AppUpdate, type SourceUpdate, unreadAnswers, unreadPerPlan, type Usage, type Waiting, waitingIn, offCanvas } from '../core/types';
+import { type RightClick, type Canvas, canvasNamedBy, MAIN_CANVAS, type ProjectInfo, type ProjectSnapshot, type CardPatch, type ConfigChecked, type ConfigProblem, finished, type Group, type Item, nameless, withPart, needsYou, openPerGroup, type PendingRestart, type PlanDir, EVICT_HOLD_MS, START_ALL_HOLD_MS, titleFrom, type AppUpdate, type SourceUpdate, unreadAnswers, unreadPerPlan, type Usage, type Waiting, waitingIn, offCanvas } from '../core/types';
 import { NotifyAsk, useDesktopNotifications } from './desktopNotify';
 import { api, ApiError, beforeReload, cardsOn, onNotice, quietAtStart, reportFocus, setProject, useProject } from './api';
 import { groupAt, GroupNames, growFrom, hintBubbleClass, inside, Lasso, MarkHint, Marked, Ring, TerritoryLayer, useTerritories } from './groups';
@@ -25,7 +25,7 @@ import { type ActDone, Detail, type Pending } from './detail';
 import { Cards, KoordinatorAgent } from './message';
 import { motionMs, reducedMotion, sizeSettled } from './motion';
 import type { Heard, Where } from './api';
-import { getConfigurationCheck, actCard, archiveCard, archiveDoneCards, getArchivedCards, assignCards, createGroup, endGroup, dequeueCard, getAgentModels, moveToCanvas, patchCard, removeCard, restoreCard, setDependency, startCardAgent, unarchiveCard } from './clients/seismic';
+import { getConfiguration, getConfigurationCheck, retryConfiguration, actCard, archiveCard, archiveDoneCards, getArchivedCards, assignCards, createGroup, endGroup, dequeueCard, getAgentModels, moveToCanvas, patchCard, removeCard, restoreCard, setDependency, startCardAgent, unarchiveCard } from './clients/seismic';
 import { replyOn, setReply } from './reply';
 import { ArchiveView } from './archive';
 import { CardSearch } from './cardSearch';
@@ -39,6 +39,7 @@ import { OpenPerformance, PerformanceDialog } from './performance';
 import { FeedbackLog } from './feedbackLog';
 import { LOG_KEYS, readLogQuery } from '../core/feedback-log';
 import { Setup } from './views/setup';
+import { askAgain } from './views/setup/how';
 import { HostsPage } from './hosts/page';
 import { inApp, HOSTS_PATH } from './hosts/shell';
 import { phoneView } from './phoneEnvironment';
@@ -88,49 +89,75 @@ import { ACK_MS, noticeLine, tellers, useAck, useWarnings, voiceTarget } from '.
 import { Tooltip } from './components/tooltip';
 import { Badge } from './components/badge';
 import { PillButton } from './components/pill';
+import { Button } from './components/button';
 import { cn } from 'cn';
 
+/** A New host attempt stays mounted when its setup clears the query, even if the startup list arrives later. */
 export function App() {
   const [phone] = useState(phoneView);
   const [projects, setProjects] = useState<ProjectInfo[] | null>(null);
+  const [freshEmpty, setFreshEmpty] = useState(false);
+  const acceptProjects = useCallback((list: ProjectInfo[], initialRead = false) => {
+    setProjects(list);
+    setFreshEmpty(initialRead && !list.length);
+    if (phone) keepProjects(list);
+  }, [phone]);
   const refreshProjects = useCallback((list: ProjectInfo[], previous: ProjectInfo[]) => {
     
     setProjects((current) => current === previous ? list : current);
   }, []);
   const [failed, setFailed] = useState(false);
-  
-  const [, followed] = useState(0);
+  const [projectListAttempt, setProjectListAttempt] = useState(0);
+  const [navigation, follow] = useState(() => ({ revision: 0, newHost: !phone && asksNewHost() }));
+  const onHostsPage = !phone && inApp() && location.pathname === HOSTS_PATH;
+  const showingHosts = navigation.newHost || onHostsPage;
   useEffect(() => {
     if (phone) return;
-    const on = () => followed((n) => n + 1);
+    const on = () => {
+      const newHost = asksNewHost();
+      follow((previous) => ({ revision: previous.revision + 1, newHost }));
+    };
     addEventListener('popstate', on);
     return () => removeEventListener('popstate', on);
   }, []);
   useEffect(() => {
-    api.projects().then(
+    if (showingHosts) {
+      setFreshEmpty(false);
+      return;
+    }
+    if (projects) return;
+    let active = true;
+    setFailed(false);
+    api.projects(PROJECT_REFRESH_WAIT).then(
       (list) => {
-        setProjects(list);
-        if (phone) keepProjects(list);
+        if (active) acceptProjects(list, true);
       },
       () => {
+        if (!active) return;
         setFailed(true);
         if (phone) setProjects((c) => c ?? keptProjects());
       },
     );
     
-    if (!phone) return;
-    const h = setTimeout(() => setProjects((c) => c ?? keptProjects()), quietAtStart ? 0 : 3000);
-    return () => clearTimeout(h);
-  }, []);
+    const h = phone ? setTimeout(() => setProjects((c) => c ?? keptProjects()), quietAtStart ? 0 : 3000) : undefined;
+    return () => {
+      active = false;
+      clearTimeout(h);
+    };
+  }, [showingHosts, projectListAttempt]);
   
-  if (!phone && inApp() && location.pathname === HOSTS_PATH) return <HostsPage key={location.search} />;
-  if (!projects) return <Splash offline={failed} />;
+  if (navigation.newHost) return <NewHost key={navigation.revision} />;
+  if (onHostsPage) return <HostsPage key={location.search} />;
+  if (!projects) return <Splash offline={failed} loading={t.loadingProjects} retry={() => {
+    setFailed(false);
+    setProjectListAttempt((n) => n + 1);
+  }} />;
   
   const { project: wanted, page } = readAddress();
   knowProjects(projects);
   
   const current = wanted ? projectNamed(projects, wanted) : projects[0];
-  if (!projects.length) return <NoProject />;
+  if (!projects.length) return <NoProject freshEmpty={freshEmpty} onProjects={acceptProjects} />;
   
   if (phone && current) return <PhoneNext projects={projects} />;
   return (
@@ -169,55 +196,138 @@ function Shown({ id, projects, onProjects }: { id: string; projects: ProjectInfo
 
 const splash = 'fixed inset-0 flex flex-col items-center justify-center gap-3.5 text-muted-foreground animate-[fade_.3s_ease-out]';
 
-const splashNoneRuns = 'p-6 text-foreground [&_.c-problem]:max-w-[640px]';
+const splashNoneRuns = 'justify-start overflow-y-auto p-6 text-foreground [&_.c-problem]:max-w-[640px]';
+const splashContent = 'my-auto flex w-full shrink-0 flex-col items-center gap-3.5';
 
 /** An address names a project that does not exist (a renamed one's old address, a typo): the projects there are, as links. */
 function NoSuchProject({ name, projects }: { name: string; projects: ProjectInfo[] }) {
   return (
     <div id="splash" className={cn(splash, splashNoneRuns)}>
-      <Sign size={56} />
-      <h2 className="m-0">{t.noSuchProject(name)}</h2>
-      <ul>
-        {projects.map((c) => (
-          <li key={c.id}>
-            <a className="link card-link" href={projectPath(c.id)}>
-              {c.name}
-            </a>
-          </li>
-        ))}
-      </ul>
+      <div className={splashContent}>
+        <Sign size={56} />
+        <h2 className="m-0">{t.noSuchProject(name)}</h2>
+        <ul>
+          {projects.map((c) => (
+            <li key={c.id}>
+              <a className="link card-link" href={projectPath(c.id)}>
+                {c.name}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </div>
     </div>
   );
 }
 
+const NEW_HOST_WAIT = 5000;
+const PROJECT_REFRESH_WAIT = 5000;
+
+/** Whether the page is this machine's hosts page as "New host" opens it (`/hosts?new`), in the app. */
+const asksNewHost = () => inApp() && location.pathname === HOSTS_PATH && new URLSearchParams(location.search).has('new');
+
+/** Each New host selection checks the saved configuration afresh, independently of the startup list. */
+function NewHost() {
+  const [result, setResult] = useState<'setup' | 'hosts' | null>(null);
+  useLayoutEffect(() => {
+    let active = true;
+    void getConfiguration(NEW_HOST_WAIT).then(({ projects, unreadable }) => {
+      if (!active || !asksNewHost()) return;
+      if (unreadable || projects.length) {
+        setResult('hosts');
+        return;
+      }
+      askAgain();
+      history.replaceState(history.state, '', '/');
+      setResult('setup');
+    }).catch(() => {
+      if (active) setResult('hosts');
+    });
+    return () => { active = false; };
+  }, []);
+  if (result === null) return <Splash offline={false} />;
+  if (result === 'hosts') return <HostsPage />;
+  return <Setup first />;
+}
+
+function FirstSetup({ problems }: { problems: ConfigProblem[] }) {
+  return <Setup first notice={<ConfigurationProblems problems={problems.filter((p) => p.code !== 'noProject')} />} />;
+}
+
 /**
- * No project runs: on the first start, with none configured yet, the setup assistant fills the page
- * and creates one; where the configured ones did not start, the page says why, and "Try again"
- * opens the projects once one runs.
+ * Recheck the running projects before asking for diagnostics. Another client may have created the
+ * first project, or one may come up while Git is checking the repositories.
  */
-function NoProject() {
-  const [problems, setProblems] = useState<ConfigProblem[] | null>(null);
-  const read = () => getConfigurationCheck().then((c) => setProblems(c.problems), () => setProblems([]));
-  useEffect(() => void read(), []);
-  if (!problems) return <Splash offline={false} />;
+function NoProject({ freshEmpty, onProjects }: { freshEmpty: boolean; onProjects: (projects: ProjectInfo[]) => void }) {
+  const [checked, setChecked] = useState<ConfigChecked | 'offline' | 'checkFailed' | null>(null);
+  const [request, setRequest] = useState({ start: false, refresh: !freshEmpty });
+  const [checking, setChecking] = useState(true);
+  const [error, setError] = useState('');
+  useEffect(() => {
+    let active = true;
+    const read = async () => {
+      const readProjects = () => api.projects(PROJECT_REFRESH_WAIT).catch(() => null);
+      let first = request.refresh ? await readProjects() : [];
+      if (!active) return;
+      if (first?.length) {
+        onProjects(first);
+        return;
+      }
+      if (request.start) {
+        try {
+          await retryConfiguration();
+        } catch (e) {
+          if (active) setError(failText(e));
+        }
+        if (!active) return;
+        first = await readProjects() ?? first;
+        if (!active) return;
+        if (first?.length) {
+          onProjects(first);
+          return;
+        }
+      }
+      const config = await getConfigurationCheck().catch(() => null);
+      if (!active) return;
+      let running: ProjectInfo[] | null = null;
+      if (!config || !isFirstRun(config)) {
+        running = await readProjects();
+        if (!active) return;
+        if (running?.length) {
+          onProjects(running);
+          return;
+        }
+      }
+      setChecked(config ?? (running || first ? 'checkFailed' : 'offline'));
+      setChecking(false);
+    };
+    void read();
+    return () => { active = false; };
+  }, [request, onProjects]);
+  if (!checked) return <Splash offline={false} />;
+  const config = typeof checked === 'string' ? null : checked;
+  const problems = config?.problems ?? [];
+  if (config && isFirstRun(config)) return <FirstSetup problems={problems} />;
   const down = problems.filter((p) => p.project !== undefined);
   const globals = problems.filter((p) => p.project === undefined);
-  if (isFirstRun(problems)) {
-    return <Setup first notice={<ConfigurationProblems problems={globals.filter((p) => p.code !== 'noProject')} />} />;
-  }
-  const retried = () =>
-    void api.projects().then((list) => {
-      if (list.length) location.reload();
-      else void read();
-    }, console.error);
+  const retry = () => {
+    setChecking(true);
+    setError('');
+    setRequest({ start: checked !== 'offline', refresh: true });
+  };
   return (
     <div id="splash" className={cn(splash, splashNoneRuns)}>
-      <Sign size={56} />
-      <h2 className="m-0">{t.noneRuns}</h2>
-      <ConfigurationProblems problems={globals} retried={retried} />
-      {down.map((p, k) => (
-        <Problem key={k} problem={p} where="" retried={retried} retryAny />
-      ))}
+      <div className={splashContent}>
+        <Sign size={56} />
+        <h2 className="m-0">{checked === 'offline' ? t.offline : t.noneRuns}</h2>
+        <Button size="small" disabled={checking} onClick={retry}>{t.config.retry}</Button>
+        {error && <p role="alert">{error}</p>}
+        {checked === 'checkFailed' && <p>{t.configurationCheckFailed}</p>}
+        <ConfigurationProblems problems={globals} />
+        {down.map((p, k) => (
+          <Problem key={k} problem={p} where="" />
+        ))}
+      </div>
     </div>
   );
 }
@@ -259,11 +369,13 @@ function ConnectionLost({ since, frozen }: { since: number | null; frozen: boole
   return <span className={cn(statusWord, 'text-waiting-strong')}>{text}</span>;
 }
 
-function Splash({ offline }: { offline: boolean }) {
+function Splash({ offline, retry, loading }: { offline: boolean; retry?: () => void; loading?: string }) {
   return (
     <div id="splash" className={splash}>
       <Sign size={56} />
       {offline && <div>{t.offline}</div>}
+      {!offline && loading && <div role="status">{loading}</div>}
+      {offline && retry && <Button size="small" onClick={retry}>{t.config.retry}</Button>}
     </div>
   );
 }

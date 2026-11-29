@@ -596,12 +596,18 @@ export class Config {
     this.o.onSettings?.();
   }
 
-  /** The configuration as saved, at once: what it amounts to and what is wrong with it come from `check`, which takes longer. */
+  /**
+   * The configuration as saved, at once: what it amounts to and what is wrong with it come from
+   * `check`, which takes longer. `unreadable` where the saved file does not read: its projects are
+   * then those Seismic started with, so an empty list there is no fresh machine.
+   */
   view(): ConfigView {
+    const { projects, invalid } = this.readCurrent();
     return {
       file: this.o.file,
       source: this.o.source,
-      projects: this.current(),
+      projects,
+      ...(invalid ? { unreadable: true as const } : {}),
       running: this.o.running(),
       server: { commit: null, ...this.o.server, version: VERSION, restarts: !!this.o.restart, platform: process.platform },
       restarting: this.restarting,

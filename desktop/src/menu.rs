@@ -57,7 +57,7 @@ fn hosts(app: &AppHandle) -> tauri::Result<Submenu<tauri::Wry>> {
   let current = shell.current();
   let list = shell.hosts.lock().unwrap().list.clone();
   let menu = Submenu::with_id(app, "hosts", "Host", true)?;
-  for (i, d) in list.iter().enumerate() {
+  for (i, d) in list.iter().filter(|d| shell.set_up(d)).enumerate() {
     let key = (i < 9).then(|| format!("Cmd+Ctrl+{}", i + 1));
     menu.append(&CheckMenuItem::with_id(
       app,

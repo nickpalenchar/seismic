@@ -220,6 +220,12 @@ fn json_answer(answer: &str) -> Option<serde_json::Value> {
   (200..300).contains(&status).then(|| serde_json::from_str(body).ok()).flatten()
 }
 
+/// The agent for requests that name the owner's key: it follows no redirect, as ureq would send
+/// the key on to wherever one leads.
+fn to_server() -> ureq::Agent {
+  ureq::AgentBuilder::new().redirects(0).build()
+}
+
 /// A JSON request to the server that names the owner's key; its answer, or none when it fails.
 #[cfg(target_os = "macos")]
 pub(crate) fn post(port: u16, path: &str, body: &serde_json::Value) -> Option<serde_json::Value> {
@@ -228,13 +234,23 @@ pub(crate) fn post(port: u16, path: &str, body: &serde_json::Value) -> Option<se
 
 #[cfg(not(target_os = "macos"))]
 pub(crate) fn post(port: u16, path: &str, body: &serde_json::Value) -> Option<serde_json::Value> {
-  let req = ureq::post(&format!("http://127.0.0.1:{port}{path}")).timeout(Duration::from_secs(2));
+  let req = to_server().post(&format!("http://127.0.0.1:{port}{path}")).timeout(Duration::from_secs(2));
   let req = match key() {
     Some(key) => req.set(KEY_HEADER, &key),
     None => req,
   };
   let res = req.set("content-type", "application/json").send_string(&body.to_string()).ok()?;
   Some(serde_json::from_str(&res.into_string().ok()?).unwrap_or(serde_json::Value::Null))
+}
+
+/// A JSON read from the server that names the owner's key; its answer, or none when it fails.
+pub(crate) fn get(port: u16, path: &str) -> Option<serde_json::Value> {
+  let req = to_server().get(&format!("http://127.0.0.1:{port}{path}")).timeout(Duration::from_secs(2));
+  let req = match key() {
+    Some(key) => req.set(KEY_HEADER, &key),
+    None => req,
+  };
+  serde_json::from_str(&req.call().ok()?.into_string().ok()?).ok()
 }
 
 fn answers(port: u16) -> bool {

@@ -296,6 +296,8 @@ const en = {
   unresponsiveSince: (at: string) => `Unresponsive since ${at}`,
   creatingSite: 'Creating demo site …',
   noneRuns: 'No project is running',
+  loadingProjects: 'Loading projects …',
+  configurationCheckFailed: 'Seismic couldn’t check the project configuration.',
   noSuchProject: (name: string) => `There is no project “${name}”. It may have been renamed.`,
   repos: (n: number) => `${n} repositories`,
   projectPause: {
@@ -1426,6 +1428,8 @@ const en = {
       retrying: 'Trying …',
       help: 'Recovery help',
       others: 'Switch host',
+      newHost: 'New host',
+      thisMachine: 'this machine',
       switching: (host: string) => `Switching to ${host} …`,
       gone: (host: string) => `${host} is no longer available.`,
       drafts: 'Couldn’t save the drafts from this host. Reconnect it or use Forward to return to its page, then try again.',

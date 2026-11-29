@@ -15,6 +15,7 @@ export interface Host {
   
   origin: string | null;
   local: boolean;
+  setUp?: boolean;
   
   open: boolean;
 }
