@@ -292,18 +292,19 @@ cycling through terminals.
   Windows and Linux have no such permissions: there the app shows any server on the home, and
   Settings has neither control. A stop the server refuses (`POST /api/v1/server/stop` not answering
   `stopping: true`) counts as failed, on the screen and for Quit alike, rather than as a stop to
-  wait for. The refused server holds the home while the process its entry names runs: a moment
-  without an answer does not end the screen (only its entry going, or 30 s without an answer, 90
-  while it restarts, as `watch` waits). That silence is counted over probes that went unanswered,
-  not by the clock since the last answer: each adds the time it waited on the server (to connect,
-  to be accepted, no more than the 500 ms it is given for that, and for its answer) and one pause
-  of the loop when the probe before it failed too, so nothing else the loop does (the owner
-  deciding on an upload as the app leaves its page, a stop it refuses, the shell's own `lsof` and
-  `ps` checks, given 2 s each) counts, and one failed probe never gives the server up. A server
-  that stays silent is given up a little after its patience (about 43 s for 30 s, frozen). After that silence the app goes on as if it were gone (a
-  server it starts finds the entry stale); should it answer while the app's server holds the
-  home (watched from its claim on, not from when the window shows it), the app asks it to stop as
-  "Shut down" would (both would run agents on one home), and before that claim it is refused again
+  wait for. The refused server holds the home while the process its entry names runs, however long it
+  does not answer: only its entry going, its process ending or attaching turned on ends the
+  screen. No timer gives it up (the owner's call, 2026-11-28): every timer measured silence by
+  the clock and so counted waits that were not the server's (the owner deciding on an upload as
+  the app leaves its page, a refused stop, the shell's own `lsof`), and on expiry it started a
+  second server on a home whose server was still alive. The screen's **Check again** checks at
+  once and says whether the server answers; where the process the entry names neither answers
+  nor listens on the port (a server that ended without giving its entry up, its pid since taken
+  by another program; one that restarts is spared), the entry is stale and the app goes on as if
+  the server were gone (a server it starts finds the entry stale too). Should the given-up server
+  answer while the app's server holds the home (watched from its claim on, not from when the
+  window shows it), the app asks it to stop as "Shut down" would (both would run agents on one
+  home), and before that claim it is refused again
   once it answers. On macOS the shell checks the IPv4 loopback listener (a wildcard only when
   there is no exact binding), then checks who accepted the particular TCP connection before
   sending the owner key. Both checks require the process named in the entry or its child

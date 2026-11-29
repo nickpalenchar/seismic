@@ -5,8 +5,10 @@
 // server only with the owner's developer option on (Configuration → Developer → "Attach to running
 // servers", `developerMode` and `attachRunningServers` in the home's settings.json); otherwise it
 // shows why it does not (ui/index.html?foreign=<port>) with two ways on: shut that server down and
-// start the app's own, or quit and leave it running. Turning the option off while the window shows
-// such a server leaves it for that screen too. Elsewhere (Windows, Linux) no permission depends on
+// start the app's own, or quit and leave it running; and a check of that server on demand. It
+// refuses for as long as the process the entry names runs, however long that server does not
+// answer: no timer gives it up, only the owner's check finding the entry stale. Turning the option
+// off while the window shows such a server leaves it for that screen too. Elsewhere (Windows, Linux) no permission depends on
 // who started the server, and the app shows any server on the home, as before.
 // While a remote host fills the window the screen waits in this machine's place: selecting This
 // Machine shows it (hosts/, `refuse_local`).
@@ -37,6 +39,7 @@ const CLOSED: u8 = 0;
 const NONE: u8 = 1;
 const SHUT_DOWN: u8 = 2;
 const EXIT: u8 = 3;
+const CHECK: u8 = 4;
 
 /// How a refusal came out.
 pub(crate) enum Refusal {
@@ -44,10 +47,11 @@ pub(crate) enum Refusal {
   Exit,
   /// The server is gone, or may be shown now.
   Over,
-  /// Its process runs, but it has not answered for longer than a server is given: the shell goes on
-  /// as if it were gone (a server it starts finds the entry stale), and refuses it again only once it
-  /// answers.
-  Silent,
+  /// The owner's check found its entry stale: the process it names runs, but neither answers nor
+  /// listens on the port (another program got the pid after the server ended without giving its
+  /// entry up). The shell goes on as if it were gone (a server it starts finds the entry stale too),
+  /// and refuses it again only once it answers.
+  Stale,
 }
 
 /// Whether the window may show the Seismic whose entry in the home is `entry` (server.json), under the
@@ -129,7 +133,7 @@ fn entry_holder(entry: &Value) -> Option<(u16, Option<i64>)> {
   Some((u16::try_from(entry["port"].as_u64()?).ok()?, entry["pid"].as_i64()))
 }
 
-/// A refused server given up as silent (`Refusal::Silent`, its port and process) once the app's own
+/// A refused server given up as stale (`Refusal::Stale`, its port and process) once the app's own
 /// server holds the home: should it answer again, both would run agents on the same home, so it is
 /// asked to stop, as **Shut down server and continue** would. Whether it still needs watching: not
 /// once its process is gone or it accepted the stop.
@@ -303,7 +307,7 @@ fn shows_screen(w: &Webview) -> bool {
   w.url().is_ok_and(|url| is_screen(&url))
 }
 
-/// The owner's choice on the screen: `shutDown` or `exit`, refused once that refusal is over.
+/// The owner's choice on the screen: `shutDown`, `exit` or `check`, refused once that refusal is over.
 #[tauri::command]
 pub fn foreign_server(app: AppHandle, webview: Webview, choice: String) -> Result<(), String> {
   let foreign = &app.state::<std::sync::Arc<Seismic>>().foreign;
@@ -313,6 +317,7 @@ pub fn foreign_server(app: AppHandle, webview: Webview, choice: String) -> Resul
   let choice = match choice.as_str() {
     "shutDown" => SHUT_DOWN,
     "exit" => EXIT,
+    "check" => CHECK,
     _ => return Err("choice".into()),
   };
   let state = &foreign.0;
@@ -336,26 +341,14 @@ pub(crate) fn refuse(app: &AppHandle, seismic: &Seismic, home: &Path, port: u16,
   shell.refuse_local(Some(port));
   seismic.foreign.1.store(port, Ordering::SeqCst);
   seismic.foreign.0.store(NONE, Ordering::SeqCst);
-  let mut outcome = wait(app, seismic, home, port, pid, &projects);
-  // over in one step with the last look at the owner's choice: one made later is refused
-  let mut last = seismic.foreign.0.swap(CLOSED, Ordering::SeqCst);
+  let outcome = wait(app, seismic, home, port, pid, &projects);
+  // over in one step with the last look at the owner's choice: one made later is refused (a
+  // shutdown chosen as the check found the entry stale needs none)
+  let last = seismic.foreign.0.swap(CLOSED, Ordering::SeqCst);
+  shell.refuse_local(None);
   if matches!(outcome, Refusal::Exit) || last == EXIT || seismic.stopping.load(Ordering::SeqCst) {
-    shell.refuse_local(None);
     return Refusal::Exit;
   }
-  // a shutdown chosen in the last moment, while the server fell silent: taken as one chosen before,
-  // the app waiting for that server to end (the screen stays, its Exit still counts); one gone
-  // already needs none
-  if last == SHUT_DOWN && matches!(outcome, Refusal::Silent) && shut_down(seismic, home, port, pid, &projects) {
-    seismic.foreign.0.store(NONE, Ordering::SeqCst);
-    outcome = wait_for_stop(seismic, home, port, pid);
-    last = seismic.foreign.0.swap(CLOSED, Ordering::SeqCst);
-    if matches!(outcome, Refusal::Exit) || last == EXIT {
-      shell.refuse_local(None);
-      return Refusal::Exit;
-    }
-  }
-  shell.refuse_local(None);
   // back to "Seismic is starting …" until the next server answers
   if let Some(w) = hosts::local_view(app).filter(shows_screen) {
     let _ = w.navigate(window::bundled_url("/"));
@@ -380,13 +373,6 @@ fn shut_down(seismic: &Seismic, home: &Path, port: u16, pid: Option<i64>, earlie
   true
 }
 
-/// How long the refused server may not answer before it counts as gone though its process runs:
-/// as long as the app waits for a server of its own (`watch`), longer while it restarts.
-fn patience(home: &Path) -> Duration {
-  let restarting = read(&home.join("server.json")).is_some_and(|e| e["restarting"] == true);
-  Duration::from_secs(if restarting { 90 } else { 30 })
-}
-
 fn wait_for_stop(seismic: &Seismic, home: &Path, port: u16, pid: Option<i64>) -> Refusal {
   loop {
     if seismic.stopping.load(Ordering::SeqCst) || seismic.foreign.0.load(Ordering::SeqCst) == EXIT {
@@ -399,51 +385,49 @@ fn wait_for_stop(seismic: &Seismic, home: &Path, port: u16, pid: Option<i64>) ->
   }
 }
 
-/// The pause between two passes of `wait`.
-const POLL: Duration = Duration::from_millis(400);
-
-/// How long the refused server has not answered, counted over the probes that ran rather than by
-/// the clock: each failed probe adds the time it waited on the server (`crate::probe_at`: to
-/// connect, to be accepted, for its answer; not this machine's checks of who listens), and one
-/// `POLL` for the pause since the probe before it, where that one failed too and nothing else ran
-/// between them. What else the loop does (an upload decision the owner takes in `leave_local`, a
-/// stop the server refuses) adds nothing, however long it takes. An answer clears it.
-#[derive(Default)]
-struct Silence {
-  silent: Duration,
-  /// the last probe failed, and the loop only paused since
-  failing: bool,
+/// What the owner's check of the refused server found.
+#[derive(Debug, PartialEq)]
+enum Checked {
+  Answers,
+  /// it does not answer, but what listens on its port is its process (busy, hung), or it restarts
+  Silent,
+  /// see `Refusal::Stale`
+  Stale,
 }
 
-impl Silence {
-  /// A probe, whether the server answered it and how long it waited on the server; the silence
-  /// after it.
-  fn probed(&mut self, answered: bool, waited: Duration) -> Duration {
-    if answered {
-      *self = Self::default();
-      return Duration::ZERO;
-    }
-    self.silent += waited + if self.failing { POLL } else { Duration::ZERO };
-    self.failing = true;
-    self.silent
+/// Checks the refused server at `port` now, as the owner asked on the screen.
+fn check(home: &Path, port: u16, pid: Option<i64>) -> Checked {
+  if crate::answers_at(port, pid) {
+    return Checked::Answers;
   }
+  let restarting = read(&home.join("server.json")).is_some_and(|e| e["restarting"] == true);
+  if restarting || pid.is_none_or(|pid| listens(port, pid)) { Checked::Silent } else { Checked::Stale }
+}
 
-  /// The loop did something other than pause since the last probe: the time until the next one is
-  /// not the server's.
-  fn interrupted(&mut self) {
-    self.failing = false;
-  }
+/// Whether process `pid` (or its child) listens on `port`.
+#[cfg(target_os = "macos")]
+fn listens(port: u16, pid: i64) -> bool {
+  serves(port, pid)
+}
+
+// off a Mac no server is refused
+#[cfg(not(target_os = "macos"))]
+fn listens(_: u16, _: i64) -> bool {
+  true
 }
 
 fn wait(app: &AppHandle, seismic: &Seismic, home: &Path, port: u16, pid: Option<i64>, projects: &Result<Option<PathBuf>, ()>) -> Refusal {
   // in this machine's place: a remote host the owner uses stays in the window meanwhile
   let screen = || hosts::local_view(app);
-  let mut silence = Silence::default();
+  let tell = |what: &str| {
+    if let Some(w) = screen() {
+      let _ = w.eval(format!("window.seismicForeign?.({what:?})"));
+    }
+  };
   loop {
     if screen().is_some_and(|w| !shows_screen(&w)) {
       // a server's page there (attached until the owner turned attaching off) lets go as for a switch
       let _ = hosts::leave_local(app, screen_url(port));
-      silence.interrupted();
     }
     // taken once, so that no choice made meanwhile is lost
     let choice = seismic.foreign.0.swap(NONE, Ordering::SeqCst);
@@ -452,24 +436,24 @@ fn wait(app: &AppHandle, seismic: &Seismic, home: &Path, port: u16, pid: Option<
       return Refusal::Exit;
     }
     if choice == SHUT_DOWN {
-      silence.interrupted();
       if shut_down(seismic, home, port, pid, projects) {
         return wait_for_stop(seismic, home, port, pid);
-      } else if let Some(w) = screen() {
-        let _ = w.eval("window.seismicForeign?.('failed')");
       }
+      tell("failed");
     }
-    let (answered, waited) = crate::probe_at(port, pid);
-    let silent = silence.probed(answered, waited);
-    // gone: its entry is (it gave it up, or its process ended), or it may be shown now; a moment
-    // without an answer is not enough
+    // gone: its entry is (it gave it up, or its process ended), or it may be shown now; that it
+    // does not answer is not enough
     if !holds(home, port, pid) || refused_in(home) == Some(false) {
       return Refusal::Over;
     }
-    if silent > patience(home) {
-      return Refusal::Silent;
+    if choice == CHECK {
+      match check(home, port, pid) {
+        Checked::Answers => tell("running"),
+        Checked::Silent => tell("silent"),
+        Checked::Stale => return Refusal::Stale,
+      }
     }
-    thread::sleep(POLL);
+    thread::sleep(Duration::from_millis(400));
   }
 }
 
@@ -478,41 +462,26 @@ mod tests {
   use super::*;
   use serde_json::json;
 
+  #[cfg(target_os = "macos")]
   #[test]
-  fn only_probes_that_went_unanswered_count_as_silence() {
-    let ms = Duration::from_millis;
-    let patience = Duration::from_secs(30);
-    // the first failed probe adds only its own wait, however long the loop was held up before it
-    let mut silence = Silence::default();
-    assert_eq!(silence.probed(false, ms(10)), ms(10));
-    let mut silence = Silence::default();
-    silence.probed(true, ms(10));
-    assert_eq!(silence.probed(false, ms(10)), ms(10));
-    // failed probes one pause apart add the pause
-    assert_eq!(silence.probed(false, ms(10)), ms(420));
-    // what the loop did between two of them (the owner's upload decision, a refused stop) adds
-    // nothing: just short of the patience, one more quick failed probe after it stays short
-    let mut silence = Silence::default();
-    let mut silent = Duration::ZERO;
-    while silent + ms(400) < patience {
-      silent = silence.probed(false, ms(10));
-    }
-    silence.interrupted();
-    assert_eq!(silence.probed(false, ms(10)), silent + ms(10));
-    // failed probes a pause apart for longer than the patience are silent
-    for _ in 0..3 {
-      silent = silence.probed(false, ms(10));
-    }
-    assert!(silent > patience);
-    // as are probes the server holds up to their timeout, each counted in full
-    let mut silence = Silence::default();
-    for _ in 0..6 {
-      silent = silence.probed(false, ms(5_500));
-    }
-    assert!(silent > patience);
-    // an answer clears the silence
-    assert_eq!(silence.probed(true, ms(10)), Duration::ZERO);
-    assert_eq!(silence.probed(false, ms(10)), ms(10));
+  fn the_check_finds_an_entry_stale_only_when_its_process_does_not_listen() {
+    let home = std::env::temp_dir().join(format!("seismic-foreign-{}", uuid::Uuid::new_v4()));
+    fs::create_dir_all(&home).unwrap();
+    let me = i64::from(std::process::id());
+    // this process stands in for the server: it listens but never answers
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    fs::write(home.join("server.json"), json!({ "port": port, "pid": me }).to_string()).unwrap();
+    assert_eq!(check(&home, port, Some(me)), Checked::Silent);
+    // the pid went to a program that does not listen there
+    drop(listener);
+    assert_eq!(check(&home, port, Some(me)), Checked::Stale);
+    // a server that restarts may not listen for a while
+    fs::write(home.join("server.json"), json!({ "port": port, "pid": me, "restarting": true }).to_string()).unwrap();
+    assert_eq!(check(&home, port, Some(me)), Checked::Silent);
+    // an entry without a process tells nothing to give up on
+    assert_eq!(check(&home, port, None), Checked::Silent);
+    fs::remove_dir_all(&home).unwrap();
   }
 
   #[test]

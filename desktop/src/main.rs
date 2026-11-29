@@ -178,38 +178,21 @@ fn local_pid(port: u16) -> Option<i64> {
 /// or its supervisor's child; with the owner's developer option attaching to any server, nobody
 /// checks (the app works as it did before the refusal). No reconnect or redirect can forward the
 /// credential.
-fn request(port: u16, pid: Option<i64>, method: &str, path: &str, header: &str, body: &str) -> Option<TcpStream> {
-  let mut waited = Duration::ZERO;
-  request_waiting(port, pid, method, path, header, body, &mut waited)
-}
-
-/// `request`, adding to `waited` the time it spent waiting on the server: to connect, and to be
-/// accepted up to the time the server is given for it. The checks of who listens and accepted
-/// (`lsof`, `ps`) are this machine's: the one before connecting does not count, and the ones
-/// while it waits to be accepted add no more than that limit.
-fn request_waiting(port: u16, _pid: Option<i64>, method: &str, path: &str, header: &str, body: &str, waited: &mut Duration) -> Option<TcpStream> {
+fn request(port: u16, _pid: Option<i64>, method: &str, path: &str, header: &str, body: &str) -> Option<TcpStream> {
   #[cfg(target_os = "macos")]
   let pid = if HOME.get().is_some_and(|home| foreign::attaches_any(home)) { None } else { Some(_pid.filter(|&pid| foreign::serves(port, pid))?) };
   let addr = SocketAddr::from(([127, 0, 0, 1], port));
-  let connecting = Instant::now();
-  let connected = TcpStream::connect_timeout(&addr, Duration::from_millis(500));
-  *waited += connecting.elapsed();
-  let mut s = connected.ok()?;
+  let mut s = TcpStream::connect_timeout(&addr, Duration::from_millis(500)).ok()?;
   #[cfg(target_os = "macos")]
   if let Some(pid) = pid {
-    // connect can finish before the server accepts. Wait briefly for this connection's peer: the
-    // server's time up to that limit, however long the checks in between took.
-    let (accepting, patience) = (Instant::now(), Duration::from_millis(500));
-    let accepted = loop {
+    // connect can finish before the server accepts. Wait briefly for this connection's peer.
+    let deadline = Instant::now() + Duration::from_millis(500);
+    loop {
       match foreign::accepted_by(&s, port, pid) {
-        Some(true) => break true,
-        None if accepting.elapsed() < patience => thread::sleep(Duration::from_millis(25)),
-        _ => break false,
+        Some(true) => break,
+        None if Instant::now() < deadline => thread::sleep(Duration::from_millis(25)),
+        _ => return None,
       }
-    };
-    *waited += accepting.elapsed().min(patience);
-    if !accepted {
-      return None;
     }
   }
   s.set_read_timeout(Some(Duration::from_secs(5))).ok()?;
@@ -275,18 +258,9 @@ fn answers(port: u16) -> bool {
 }
 
 fn answers_at(port: u16, pid: Option<i64>) -> bool {
-  probe_at(port, pid).0
-}
-
-/// Whether the server at `port` answers its health check, and how long the check waited on the
-/// server for it (`request_waiting`, then its answer).
-fn probe_at(port: u16, pid: Option<i64>) -> (bool, Duration) {
-  let mut waited = Duration::ZERO;
-  let Some(mut stream) = request_waiting(port, pid, "GET", "/api/v1/health", "", "", &mut waited) else { return (false, waited) };
+  let Some(mut stream) = request(port, pid, "GET", "/api/v1/health", "", "") else { return false };
   let mut head = [0u8; 12];
-  let reading = Instant::now();
-  let answered = stream.read_exact(&mut head).is_ok() && &head[9..12] == b"200";
-  (answered, waited + reading.elapsed())
+  stream.read_exact(&mut head).is_ok() && &head[9..12] == b"200"
 }
 
 pub(crate) fn home() -> PathBuf {
@@ -535,8 +509,9 @@ fn serve(app: AppHandle, seismic: Arc<Seismic>, updates: Arc<update::Updates>, h
       fail(&app, format!("Seismic could not open its local host: {error}"));
     }
   };
-  // the refused server that stopped answering for good while its process ran (foreign.rs); `asleep`
-  // keeps it while the app's own server holds the home, for as long as its process runs
+  // the refused server whose entry the owner's check found stale while its process ran
+  // (foreign.rs); `asleep` keeps it while the app's own server holds the home, for as long as its
+  // process runs
   let mut given_up = None;
   let mut asleep = None;
   loop {
@@ -546,7 +521,7 @@ fn serve(app: AppHandle, seismic: Arc<Seismic>, updates: Arc<update::Updates>, h
       return;
     }
     // a server the window may not show holds the home while its process runs, even through a
-    // moment it does not answer; one given up as silent (its entry unchanged) only once it answers
+    // moment it does not answer; one given up as stale (its entry unchanged) only once it answers
     let refused = foreign::refused_server(&home);
     let answering = if refused.is_none() || refused == given_up { running(&home) } else { None };
     if given_up.is_some() && (given_up != foreign::holder(&home) || answering.is_some()) {
@@ -560,7 +535,7 @@ fn serve(app: AppHandle, seismic: Arc<Seismic>, updates: Arc<update::Updates>, h
           return;
         }
         foreign::Refusal::Over => continue,
-        foreign::Refusal::Silent => {
+        foreign::Refusal::Stale => {
           given_up = Some((port, pid));
           asleep = given_up;
           continue;
@@ -599,7 +574,7 @@ enum Started {
 }
 
 /// Starts the server, shows its project once it answers, and waits for it to end. A refused server
-/// given up as silent (`asleep`) is asked to stop should it answer again meanwhile.
+/// given up as stale (`asleep`) is asked to stop should it answer again meanwhile.
 fn start(
   app: &AppHandle,
   seismic: &Seismic,

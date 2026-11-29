@@ -55,6 +55,7 @@
       <div class="row">
         <button id="shut-down" class="primary" type="button"></button>
         <button id="exit" type="button"></button>
+        <button id="check" type="button"></button>
       </div>
       <p id="result" role="status"></p>
     </main>
@@ -75,16 +76,23 @@
         $('title').textContent = f.title;
         $('why').textContent = window.fillString(f.why, port);
         const shutDown = $('shut-down');
+        const check = $('check');
         const exit = $('exit');
+        const busy = (button, label) => {
+          shutDown.disabled = check.disabled = true;
+          button.replaceChildren(Object.assign(document.createElement('span'), { className: 'spinner' }), label);
+        };
+        let checking;
         const idle = () => {
-          shutDown.disabled = exit.disabled = false;
+          clearTimeout(checking);
+          shutDown.disabled = check.disabled = exit.disabled = false;
           shutDown.textContent = f.shutDown;
+          check.textContent = f.checkAgain;
         };
         idle();
         exit.textContent = f.exit;
         shutDown.onclick = async () => {
-          shutDown.disabled = true;
-          shutDown.replaceChildren(Object.assign(document.createElement('span'), { className: 'spinner' }), f.shutDown);
+          busy(shutDown, f.shutDown);
           $('result').textContent = f.stopping;
           try {
             await invoke('foreign_server', { choice: 'shutDown' });
@@ -93,14 +101,28 @@
             $('result').textContent = f.stopFailed;
           }
         };
+        // the shell checks at once and tells the outcome (window.seismicForeign); a stale entry ends
+        // the screen
+        check.onclick = async () => {
+          busy(check, f.checkAgain);
+          $('result').textContent = f.checking;
+          try {
+            await invoke('foreign_server', { choice: 'check' });
+            checking = setTimeout(() => { idle(); $('result').textContent = ''; }, 15000);
+          } catch {
+            idle();
+            $('result').textContent = '';
+          }
+        };
         exit.onclick = () => {
-          shutDown.disabled = exit.disabled = true;
+          shutDown.disabled = check.disabled = exit.disabled = true;
           invoke('foreign_server', { choice: 'exit' }).catch(() => { exit.disabled = false; });
         };
-        // the shell could not reach that server
-        window.seismicForeign = () => {
+        // what the shell found: it could not stop that server ('failed'), or on a check it is still
+        // there and answers ('running') or does not ('silent')
+        window.seismicForeign = (what) => {
           idle();
-          $('result').textContent = f.stopFailed;
+          $('result').textContent = { running: f.running, silent: f.silent }[what] ?? f.stopFailed;
         };
         shutDown.focus();
       }

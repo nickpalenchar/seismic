@@ -26,7 +26,11 @@ window.SEISMIC_STRINGS = {
     "shutDown": "Shut down server and continue",
     "exit": "Exit, leave server running",
     "stopping": "Shutting down the server … Agents in the middle of a turn pause first.",
-    "stopFailed": "The server did not answer. Try again, or stop it where it was started."
+    "stopFailed": "The server did not answer. Try again, or stop it where it was started.",
+    "checkAgain": "Check again",
+    "checking": "Checking the server …",
+    "running": "The server is still running.",
+    "silent": "The server is still running, but does not answer. Stop it where it was started, or try again."
   }
 };
 
