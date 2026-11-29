@@ -509,11 +509,9 @@ fn serve(app: AppHandle, seismic: Arc<Seismic>, updates: Arc<update::Updates>, h
       fail(&app, format!("Seismic could not open its local host: {error}"));
     }
   };
-  // the refused server whose entry the owner's check found stale while its process ran
-  // (foreign.rs); `asleep` keeps it while the app's own server holds the home, for as long as its
-  // process runs
+  // the entry the owner's check found stale (foreign.rs): its pid went to another program, so no
+  // server is behind it to watch or stop; it is not refused again until it changes or answers
   let mut given_up = None;
-  let mut asleep = None;
   loop {
     seismic.port.store(0, Ordering::SeqCst);
     if seismic.stopping.load(Ordering::SeqCst) {
@@ -537,7 +535,6 @@ fn serve(app: AppHandle, seismic: Arc<Seismic>, updates: Arc<update::Updates>, h
         foreign::Refusal::Over => continue,
         foreign::Refusal::Stale => {
           given_up = Some((port, pid));
-          asleep = given_up;
           continue;
         }
       }
@@ -559,7 +556,7 @@ fn serve(app: AppHandle, seismic: Arc<Seismic>, updates: Arc<update::Updates>, h
       seismic.remember_page(page);
       continue;
     }
-    if let Started::Ended = start(&app, &seismic, &updates, &home, &attach, &mut asleep) {
+    if let Started::Ended = start(&app, &seismic, &updates, &home, &attach) {
       return;
     }
   }
@@ -573,16 +570,8 @@ enum Started {
   Retry,
 }
 
-/// Starts the server, shows its project once it answers, and waits for it to end. A refused server
-/// given up as stale (`asleep`) is asked to stop should it answer again meanwhile.
-fn start(
-  app: &AppHandle,
-  seismic: &Seismic,
-  updates: &update::Updates,
-  home: &Path,
-  attach: &dyn Fn(u16, bool),
-  asleep: &mut Option<(u16, Option<i64>)>,
-) -> Started {
+/// Starts the server, shows its project once it answers, and waits for it to end.
+fn start(app: &AppHandle, seismic: &Seismic, updates: &update::Updates, home: &Path, attach: &dyn Fn(u16, bool)) -> Started {
   let Some(log) = log_file(home) else {
     return local_ended(app, seismic, home, Some(format!("Seismic cannot write to {}.", home.display())));
   };
@@ -593,21 +582,6 @@ fn start(
       return local_ended(app, seismic, home, Some(format!("Seismic could not be started: {e}")));
     }
   };
-  // the given-up server is watched from the moment this one holds the home (its entry names this
-  // child), which may be long before the window shows it; beside the wait, as a stalled server's
-  // request takes seconds to give up
-  let watching = Arc::new(AtomicBool::new(asleep.is_some()));
-  let _unwatched = Unwatch(Arc::clone(&watching));
-  if let Some(old) = *asleep {
-    let watching = Arc::clone(&watching);
-    let (home, id) = (home.to_path_buf(), i64::from(child.id()));
-    thread::spawn(move || {
-      while watching.load(Ordering::SeqCst) && (foreign::holder(&home).and_then(|(_, pid)| pid) != Some(id) || foreign::still_watched(old)) {
-        thread::sleep(Duration::from_secs(1));
-      }
-      watching.store(false, Ordering::SeqCst);
-    });
-  }
   let started = Instant::now();
   while !answers_at(port, Some(i64::from(child.id()))) {
     if let Ok(Some(status)) = child.try_wait() {
@@ -624,9 +598,6 @@ fn start(
   attach(port, true);
   update::server_ready(updates);
   let status = child.wait();
-  if !watching.swap(false, Ordering::SeqCst) {
-    *asleep = None;
-  }
   match status {
     Ok(status) if status.code() == Some(update::EXIT) && !seismic.stopping.load(Ordering::SeqCst) => {
       let local_page = hosts::local_view(app).and_then(|w| window::page(&w, &Own::Local(Some(port))));
@@ -639,15 +610,6 @@ fn start(
     Err(e) => return local_ended(app, seismic, home, Some(e.to_string())),
   }
   Started::Ended
-}
-
-/// Ends the watch of a given-up server (`start`) however the start ends.
-struct Unwatch(Arc<AtomicBool>);
-
-impl Drop for Unwatch {
-  fn drop(&mut self) {
-    self.0.store(false, Ordering::SeqCst);
-  }
 }
 
 /// Keep the remote document alive while its local server is down. Rejoin the normal

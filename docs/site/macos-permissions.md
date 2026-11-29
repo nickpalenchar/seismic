@@ -63,9 +63,7 @@ server's port and three choices:
 The screen stays for as long as that server's process runs, even when it does not answer, and
 goes on by itself as soon as the server stops. If that server ended without cleaning up and its
 process number has since gone to another program, **Check again** finds that this program
-started after the server last wrote down where it runs, and the app starts its own. Should that
-server answer again later, the app asks it to stop, as **Continue (kill server)** would, since
-one home serves one Seismic.
+started after the server last wrote down where it runs, and the app starts its own.
 
 People who work on Seismic itself can let the app show a server started with `bun start`: its
 **Configuration → Advanced → Enable developer mode** and **Developer → Attach to running

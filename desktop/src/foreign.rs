@@ -49,8 +49,8 @@ pub(crate) enum Refusal {
   Over,
   /// The owner's check found its entry stale: the process it names runs, but nothing listens on the
   /// port (another program got the pid after the server ended without giving its entry up). The
-  /// shell goes on as if it were gone (a server it starts finds the entry stale too), and refuses it
-  /// again only once it answers.
+  /// shell goes on as if it were gone (a server it starts finds the entry stale too); no server is
+  /// behind it to watch.
   Stale,
 }
 
@@ -133,18 +133,6 @@ fn entry_holder(entry: &Value) -> Option<(u16, Option<i64>)> {
   Some((u16::try_from(entry["port"].as_u64()?).ok()?, entry["pid"].as_i64()))
 }
 
-/// A refused server given up as stale (`Refusal::Stale`, its port and process) once the app's own
-/// server holds the home: should it answer again, both would run agents on the same home, so it is
-/// asked to stop, as **Continue (kill server)** would. Whether it still needs watching: not
-/// once its process is gone or it accepted the stop.
-pub(crate) fn still_watched(given_up: (u16, Option<i64>)) -> bool {
-  let (port, pid) = given_up;
-  if !pid.is_none_or(alive) {
-    return false;
-  }
-  !crate::ask_stop_at(port, pid, true)
-}
-
 /// Whether what listens on `port` is the Seismic process `pid` an entry names (the server itself, or
 /// the supervisor whose child it is). Only listeners that could receive a connection to IPv4
 /// loopback count. The exact binding takes precedence over a wildcard binding.
@@ -176,17 +164,20 @@ fn tcp_sockets(port: u16, state: &str) -> String {
 #[cfg(target_os = "macos")]
 const CHECK_PATIENCE: Duration = Duration::from_secs(2);
 
-/// What `command` writes, and whether it succeeded, once it ends within `CHECK_PATIENCE`; `None`
-/// (and the command ended) when it takes longer.
+/// What `command` writes, and whether it succeeded, once it ends and its output is read within
+/// `CHECK_PATIENCE`; `None` when that takes longer. The caller never waits past it: a command that
+/// does not end is killed and reaped beside it, and output still open (a descendant holding the
+/// pipe) is left to its reader.
 #[cfg(target_os = "macos")]
 fn output_within(command: &mut std::process::Command) -> Option<(bool, String)> {
-  use std::{io::Read, process::Stdio};
+  use std::{io::Read, process::Stdio, sync::mpsc};
   let mut child = command.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().ok()?;
   let mut stdout = child.stdout.take()?;
   // read beside the wait, so that a full pipe cannot keep the command from ending
-  let reader = thread::spawn(move || {
+  let (send, output) = mpsc::channel();
+  thread::spawn(move || {
     let mut out = String::new();
-    stdout.read_to_string(&mut out).map(|_| out)
+    let _ = send.send(stdout.read_to_string(&mut out).map(|_| out));
   });
   let deadline = Instant::now() + CHECK_PATIENCE;
   let status = loop {
@@ -195,12 +186,13 @@ fn output_within(command: &mut std::process::Command) -> Option<(bool, String)> 
       Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(5)),
       _ => {
         let _ = child.kill();
-        let _ = child.wait();
+        thread::spawn(move || child.wait());
         return None;
       }
     }
   };
-  Some((status.success(), reader.join().ok()?.ok()?))
+  let out = output.recv_timeout(deadline.saturating_duration_since(Instant::now())).ok()?.ok()?;
+  Some((status.success(), out))
 }
 
 #[cfg(any(target_os = "macos", test))]
@@ -509,6 +501,22 @@ mod tests {
     // its start is known to the second only
     assert!(!reused(written + Duration::from_secs(1), written));
     assert!(reused(written + Duration::from_secs(2), written));
+  }
+
+  #[cfg(target_os = "macos")]
+  #[test]
+  fn a_check_command_never_holds_its_caller_past_its_patience() {
+    let within = |args: &[&str]| {
+      let started = Instant::now();
+      let out = output_within(std::process::Command::new("/bin/sh").args(args));
+      assert!(started.elapsed() < CHECK_PATIENCE + Duration::from_millis(500), "{args:?}");
+      out
+    };
+    assert_eq!(within(&["-c", "echo 42"]), Some((true, "42\n".into())));
+    // one that does not end
+    assert_eq!(within(&["-c", "sleep 30"]), None);
+    // one that ends, but leaves a child holding its output open
+    assert_eq!(within(&["-c", "sleep 3 &"]), None);
   }
 
   #[test]

@@ -305,11 +305,9 @@ cycling through terminals.
   server writes its entry once it runs and its supervisor rewrites it while it restarts, so
   neither ever started after it. What the port shows does not (a server closes it while it
   restarts, before the entry says so, and a hung one may not accept), nor an entry that cannot
-  be read or a start `ps` cannot tell: then the screen stays. Should the given-up server
-  answer while the app's server holds the home (watched from its claim on, not from when the
-  window shows it), the app asks it to stop as "Continue (kill server)" would (both would run agents on one
-  home), and before that claim it is refused again
-  once it answers. On macOS the shell checks the IPv4 loopback listener (a wildcard only when
+  be read or a start `ps` cannot tell: then the screen stays. No server is behind a stale
+  entry, so the app watches nothing of it once given up (it is refused again only should that
+  entry change or answer). On macOS the shell checks the IPv4 loopback listener (a wildcard only when
   there is no exact binding), then checks who accepted the particular TCP connection before
   sending the owner key. Both checks require the process named in the entry or its child
   (`lsof`). With "Attach to running servers" on, nothing is checked: the app works as it did
