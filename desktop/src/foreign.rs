@@ -371,10 +371,38 @@ fn wait_for_stop(seismic: &Seismic, home: &Path, port: u16, pid: Option<i64>) ->
   }
 }
 
+/// The most the time between two failed probes adds to the silence: about one pass of `wait`. What
+/// the loop does between probes (an upload decision the owner takes in `leave_local`, a stop the
+/// server refuses) is no sign of the server's, so longer than a pass counts as no more than one.
+const PROBE_GAP: Duration = Duration::from_secs(1);
+
+/// How long the refused server has not answered, counted over the probes that ran: from the first
+/// failed probe since its last answer, the time each failed probe waited in full, the time between
+/// two of them only up to `PROBE_GAP`. An answer clears it.
+#[derive(Default)]
+struct Silence {
+  since: Option<Instant>,
+  silent: Duration,
+}
+
+impl Silence {
+  /// A probe from `started` to `ended`, and whether the server answered it; the silence after it.
+  fn probed(&mut self, answered: bool, started: Instant, ended: Instant) -> Duration {
+    if answered {
+      *self = Self::default();
+      return Duration::ZERO;
+    }
+    let gap = self.since.map_or(Duration::ZERO, |since| started.saturating_duration_since(since).min(PROBE_GAP));
+    self.silent += gap + ended.saturating_duration_since(started);
+    self.since = Some(ended);
+    self.silent
+  }
+}
+
 fn wait(app: &AppHandle, seismic: &Seismic, home: &Path, port: u16, pid: Option<i64>, projects: &Result<Option<PathBuf>, ()>) -> Refusal {
   // in this machine's place: a remote host the owner uses stays in the window meanwhile
   let screen = || hosts::local_view(app);
-  let mut answered = Instant::now();
+  let mut silence = Silence::default();
   loop {
     if screen().is_some_and(|w| !shows_screen(&w)) {
       // a server's page there (attached until the owner turned attaching off) lets go as for a switch
@@ -393,15 +421,14 @@ fn wait(app: &AppHandle, seismic: &Seismic, home: &Path, port: u16, pid: Option<
         let _ = w.eval("window.seismicForeign?.('failed')");
       }
     }
-    if crate::answers_at(port, pid) {
-      answered = Instant::now();
-    }
+    let started = Instant::now();
+    let silent = silence.probed(crate::answers_at(port, pid), started, Instant::now());
     // gone: its entry is (it gave it up, or its process ended), or it may be shown now; a moment
     // without an answer is not enough
     if !holds(home, port, pid) || refused_in(home) == Some(false) {
       return Refusal::Over;
     }
-    if answered.elapsed() > patience(home) {
+    if silent > patience(home) {
       return Refusal::Silent;
     }
     thread::sleep(Duration::from_millis(400));
@@ -412,6 +439,40 @@ fn wait(app: &AppHandle, seismic: &Seismic, home: &Path, port: u16, pid: Option<
 mod tests {
   use super::*;
   use serde_json::json;
+
+  #[test]
+  fn only_probes_that_went_unanswered_count_as_silence() {
+    let t0 = Instant::now();
+    let at = |ms: u64| t0 + Duration::from_millis(ms);
+    let patience = Duration::from_secs(30);
+    // the owner takes 40 s over an upload before the first probe, which fails: not silent
+    let mut silence = Silence::default();
+    assert!(silence.probed(false, at(40_000), at(40_010)) < patience);
+    // nor after one answered probe, a 40 s wait and one that fails
+    let mut silence = Silence::default();
+    silence.probed(true, at(0), at(10));
+    assert!(silence.probed(false, at(40_000), at(40_010)) < patience);
+    // a wait between two failed probes counts as one pass
+    let mut silence = Silence::default();
+    silence.probed(false, at(0), at(10));
+    assert_eq!(silence.probed(false, at(40_000), at(40_010)), Duration::from_millis(1_020));
+    // failed probes 400 ms apart for longer than the patience are
+    let mut silence = Silence::default();
+    let mut silent = Duration::ZERO;
+    for pass in 0..80 {
+      silent = silence.probed(false, at(pass * 410), at(pass * 410 + 10));
+    }
+    assert!(silent > patience);
+    // as are probes the server holds up to their timeout, each counted in full
+    let mut silence = Silence::default();
+    for pass in 0..6 {
+      silent = silence.probed(false, at(pass * 6_000), at(pass * 6_000 + 5_600));
+    }
+    assert!(silent > patience);
+    // an answer clears the silence
+    assert_eq!(silence.probed(true, at(40_000), at(40_010)), Duration::ZERO);
+    assert_eq!(silence.probed(false, at(40_400), at(40_410)), Duration::from_millis(10));
+  }
 
   #[test]
   fn the_screen_names_the_port_of_its_server() {

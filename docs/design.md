@@ -294,7 +294,10 @@ cycling through terminals.
   `stopping: true`) counts as failed, on the screen and for Quit alike, rather than as a stop to
   wait for. The refused server holds the home while the process its entry names runs: a moment
   without an answer does not end the screen (only its entry going, or 30 s without an answer, 90
-  while it restarts, as `watch` waits). After that silence the app goes on as if it were gone (a
+  while it restarts, as `watch` waits). That silence is counted over probes that went unanswered,
+  not by the clock since the last answer: the time between two probes adds at most a pass of the
+  loop, so a wait that is not the server's (the owner deciding on an upload as the app leaves its
+  page, a stop it refuses) never counts, and one failed probe never gives the server up. After that silence the app goes on as if it were gone (a
   server it starts finds the entry stale); should it answer while the app's server holds the
   home (watched from its claim on, not from when the window shows it), the app asks it to stop as
   "Shut down" would (both would run agents on one home), and before that claim it is refused again
