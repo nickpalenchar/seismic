@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { api, onAgentSettingsChange } from './api';
+import { onAgentSettingsChange } from './api';
+import { getHarnessAvailability } from './clients/seismic';
 import { AGENT_MODELS, type ModelInfo, type Harness, type HarnessAvailability } from '../core/types';
 import { Badge } from './components/badge';
 import { Select, SelectItem } from './components/select';
@@ -37,7 +38,7 @@ export function useConnectedHarnesses(on: boolean) {
     let revision = 0;
     const refresh = () => {
       const at = ++revision;
-      api.harnessAvailability().then(
+      getHarnessAvailability().then(
         (harnesses) => { if (at === revision) setConnected(harnesses); },
         () => { if (at === revision) setConnected(undefined); },
       );

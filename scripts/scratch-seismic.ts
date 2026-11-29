@@ -616,7 +616,7 @@ server.unref();
 writeFileSync(join(dir, 'server.pid'), String(server.pid));
 let exited: number | null = null;
 server.on('exit', (c) => (exited = c ?? -1));
-const started = await waitUp(`${base}/api/projects`, {
+const started = await waitUp(`${base}/api/v1/projects`, {
   headers: owner,
   exited: () => exited,
   limit: 5 * 60_000,
@@ -634,7 +634,7 @@ if (stage.setup) {
   console.log(JSON.stringify(staged));
   process.exit(0);
 }
-const allProjects = (await (await fetch(`${base}/api/projects`, { headers: owner })).json()) as { id: string; name: string }[];
+const allProjects = ((await (await fetch(`${base}/api/v1/projects`, { headers: owner })).json()) as { projects: { id: string; name: string }[] }).projects;
 const project = allProjects[0]!.id;
 const api = async (method: string, path: string, body?: unknown, on = project) => {
   const r = await fetch(`${base}/api/c/${on}${path}`, {
@@ -665,12 +665,12 @@ const patchCard = async (id: string, patch: Record<string, unknown>) => {
 
 
 if (stage.trusted) {
-  const checked = (await (await fetch(`${base}/api/config/check`, { headers: owner })).json()) as ConfigChecked;
+  const checked = ((await (await fetch(`${base}/api/v1/configuration/check`, { headers: owner })).json()) as { checked: ConfigChecked }).checked;
   for (const [i, c] of checked.projects.entries())
     for (const [j, r] of c.repos.entries()) {
       const trust = checked.resolved[i]?.repos[j]?.trust;
       if (!trust) continue;
-      const t = await fetch(`${base}/api/config/trust`, { method: 'POST', headers: { ...owner, 'content-type': 'application/json' }, body: JSON.stringify({ path: r.path, seen: trust.now, held: trust.held }) });
+      const t = await fetch(`${base}/api/v1/configuration/trust`, { method: 'POST', headers: { ...owner, 'content-type': 'application/json' }, body: JSON.stringify({ path: r.path, seen: trust.now, held: trust.held }) });
       if (!t.ok) fail(`trusting ${r.path}: ${t.status} ${await t.text()}`);
     }
 }

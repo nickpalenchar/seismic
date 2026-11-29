@@ -122,7 +122,7 @@ process.on('exit', () => {
 
 await check(`Seismic ${pkg.version} starts from ${binary}`, async () => {
   server = Bun.spawn([binary, '--port', String(port)], { cwd: dir, env, stdout: Bun.file(log), stderr: Bun.file(log), detached: !win });
-  await until('the project answers', 60_000, async () => (await fetch(`${base}/api/projects`, { headers: ownerHeaders(home) })).ok);
+  await until('the project answers', 60_000, async () => (await fetch(`${base}/api/v1/projects`, { headers: ownerHeaders(home) })).ok);
   return logText().split('\n')[0];
 });
 const project = 'check';
@@ -132,7 +132,7 @@ await check('the settings show the version and no checkout; the repository has i
   expect(view.server.version === pkg.version, `version ${view.server.version}`);
   expect(view.server.commit === null, `commit ${view.server.commit}`);
   expect(view.server.restarts, 'not supervised');
-  const checked = await json('/api/config/check');
+  const { checked } = await json('/api/v1/configuration/check');
   const run = checked.resolved[0]?.repos[0]?.values.app.run;
   expect(run?.source === 'repository', `app.run ${JSON.stringify(run)} (${JSON.stringify(checked.problems)})`);
   return `version ${view.server.version}, app.run from the repository`;

@@ -245,8 +245,11 @@ cycling through terminals.
   or refused, its System Settings pane. The shell checks and
   asks (`desktop/src/permissions/`): AVFoundation for the microphone, CoreGraphics for screen
   recording, the accessibility API. Local Network has no check: a datagram onto the local network
-  tells (to a neighbour in the IPv4 subnet of each broadcast link, whatever its range and never an address of the Mac's own, which would not leave it, then the all-nodes group of each IPv6 link, so
-  a VPN default route or an IPv6-only LAN does not hide it), and it is what asks, so only the
+  tells (to a neighbour in the IPv4 subnet of each broadcast link, the peer on a /31, whatever its range and never an address of the Mac's own, which would not leave it, then the all-nodes group of each IPv6 link, so
+  a VPN default route or an IPv6-only LAN does not hide it; each datagram is bound to the interface
+  its target came from, IP_BOUND_IF or IPV6_BOUND_IF, since a VPN's more specific route would
+  otherwise carry it through the tunnel past Local Network privacy and read as granted; IPv4 ones
+  with SO_BROADCAST, since macOS counts both ends of a /31 as a broadcast and refuses them without it), and it is what asks, so only the
   owner's Grant or Check again sends one, never a timer: a refusal cannot be told from a prompt
   still open, and once the owner resets the permission (TN3179) any later datagram would prompt
   anew. So after Grant the row offers Check again for the answer, and keeps it once granted; the
@@ -457,6 +460,12 @@ Formats to stay compatible with:
 
 Platform quirks:
 
+- **macOS 15 (Sequoia) and later is the only supported macOS** (2026-11-28). Older versions are
+  neither tested nor supported: Seismic does not refuse to start on them and does not warn, it may
+  work, and nothing is promised. Code, reviews and docs do not care about macOS below 15: no
+  fallbacks for older APIs, no findings that something breaks there. (`minimumSystemVersion` in
+  `desktop/tauri.conf.json` stays at its old value: raising it would make macOS refuse to open the
+  app.) The user docs list this under system requirements, with memory.
 - Windows and Linux must work; macOS-only tools only as an extra. On Windows spawned programs run
   without a window, there is no SIGTERM, and every spawn blocks the server's thread.
 - Windows has no process group: a tree is ended whole only by a job object its first process joins

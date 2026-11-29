@@ -16,7 +16,7 @@ import { type KeyboardEvent, type ReactNode, useContext, useEffect, useId, useRe
 import type { AgentRole, ConfigProblem, ConfigProblemCode, ProjectAgents, ProjectSettings, ProjectSettingsView } from '../../core/types';
 import { SUGGEST_TOGGLES, suggestToggles, type SuggestToggle } from '../../core/labels';
 import { api } from '../api';
-import { archiveProject, getAgentModels } from '../clients/seismic';
+import { archiveProject, getAgentModels, getHarnessAvailability } from '../clients/seismic';
 import { AdapterSetup, CardArchiveField, Head, ModelFeedbackDocs, PlanBaselineField, ProjectSiteField, REPO_SETTING_GROUPS, RepoProblems, RepoSettingRows, repoName, repoSettingsAt, RightClickField, ShareSettings, type Takeover, workPlace, Workstations } from '../config';
 import { cfgGroupClass, cfgGroupHeadClass, settingsSheetClass } from '../configClasses';
 import { Docked, sheetTitleClass } from '../docked';
@@ -100,7 +100,7 @@ export function ProjectSettingsBody({ project, name, homePath, on, covered, onAd
     if (!on || covered) return;
     let active = true;
     setCatalogs({});
-    void api.harnessAvailability().then((connected) => {
+    void getHarnessAvailability().then((connected) => {
       if (!active) return;
       setCatalogs({ connected });
       for (const harness of ['codex', 'agy'] as const) {

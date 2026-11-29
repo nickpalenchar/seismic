@@ -109,6 +109,24 @@ It may also represent external services and the communication between them (exte
 - Servies that interact with an external service should end its class name with client:
     - `LinearClient`
 
+### Client Layer
+
+- relevant paths: `src/server/clients/`
+
+A client is the one place that talks to something outside the process: a program (git), a service,
+a machine. Decided 2026-11-28, starting with `GitClient` (`clients/gitClient.ts`).
+
+#### Client Layer Rules
+
+- A client is a class with a no-argument constructor, one instance per server (`singleton(Client)`;
+  it becomes an injectable component with the DI work above). Services and other code take it as a
+  default constructor parameter.
+- Its methods are async: a client never holds the event loop while the outside answers (`spawnSync`
+  stalled the server; see `stalls.log`). Sync callers that remain are on the way out.
+- A client does not know services or repositories. File name is the class name (`gitClient.ts`).
+- `GitClient` runs git on this machine; a workstation on another machine still goes through its host
+  (`workstations.ts`).
+
 ### Router Layer
 
 Represents endpoints that are registered to the server, which can be called in an API by the frontend.
@@ -175,6 +193,13 @@ Represents endpoints that are registered to the server, which can be called in a
     `/preferences/:preferenceId`, and a proposed rule is decided with `POST /preferences/:preferenceId/accept`
     or `/reject`; the setting proposals of the work retrospective with `POST /setting-proposals/:proposalId/take`
     (`{ where, value? }`) or `/reject`. Their ids are global, so the URL names the project of its own.
+  - `GET /api/v1/projects` lists the running projects as `{ projects }` of `ProjectInfo`, read from memory (the
+    `projects` table holds only each project's name, as an anchor for foreign keys). It is also the guarded
+    route the tests and scripts ask to see whether the server answers; the desktop app asks `/api/v1/health`.
+  - The configuration's own actions are under `/api/v1/configuration`: `check` (`GET` the saved one, `POST` a
+    candidate; `{ checked }`), `retry`, `trust` and `share-settings` (`{ shared }`). The agent harnesses are
+    `/api/v1/harnesses` (`GET`, `PUT { harness, connected }`) and `/harnesses/availability`, through
+    `MachineService`; the owner's feedback on every project is `GET /api/v1/feedback`.
   - What the owner does to a whole project is under `/api/v1/projects/:projectId`: `pause`, `resume`, `restart`,
     `archive` (leave the configuration), `cards/archive` (`GET` its archive, `POST` archives the finished cards)
     and `reshare` (`POST`, `DELETE`, and `reshare/stop`).

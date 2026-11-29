@@ -2232,8 +2232,7 @@ export class Board {
    * which the doc says has been merged), or that the doc there no longer has (`gone`). A box ticked
    * in a plan folder outside the repository says nothing of a landing (`tickedAhead`).
    */
-  leaseEnded(cardId: string, path: string): 'stale' | 'deleted' | 'ticked' | 'merged' | 'gone' | null {
-    const row = this.store.cards.get(cardId);
+  leaseEnded(cardId: string, path: string, row: CardRow | null = this.store.cards.get(cardId)): 'stale' | 'deleted' | 'ticked' | 'merged' | 'gone' | null {
     if (!row) return 'stale';
     if (row.project_id !== this.project.id) return null;
     
@@ -2255,6 +2254,11 @@ export class Board {
     if (!w) return row.state === 'inPr' || !this.project.repos.some((r) => r.id === repoOfRef(row.plan_ref!, this.home)) ? null : 'gone';
     if (!w.done || tickedAhead(row)) return null;
     return row.state === 'inPr' ? 'merged' : 'ticked';
+  }
+
+  /** The rows of these cards by id, read together: for a caller that asks about many (`leaseEnded` takes the row). */
+  rowsOf(ids: string[]): Map<string, CardRow> {
+    return new Map(this.store.cards.byIds(ids).map((r) => [r.id, r]));
   }
 
   /** The workstation at `path` was freed (`leaseEnded`); a deleted card keeps it named, to take it back when it is restored. */
@@ -2771,12 +2775,15 @@ export class Board {
 
   /** The pools, each workstation a card holds with the card's title, also of a card not on the project, and the project of one on another. */
   private clonePools(): ClonePool[] {
-    return (this.pools?.() ?? []).map((p) => ({
+    const pools = this.pools?.() ?? [];
+    const held = [...new Set(pools.flatMap((p) => p.hosts.flatMap((h) => h.workstations.flatMap((w) => (w.card ? [w.card] : [])))))];
+    const rows = new Map(this.store.cards.byIds(held).map((r) => [r.id, r]));
+    return pools.map((p) => ({
       ...p,
       hosts: p.hosts.map((h) => ({
         ...h,
         workstations: h.workstations.map((w) => {
-          const row = w.card ? this.store.cards.get(w.card) : null;
+          const row = w.card ? rows.get(w.card) : null;
           if (!row) return w;
           return { ...w, ...(row.title ? { title: row.title } : {}), ...(row.project_id !== this.project.id ? { project: row.project_id } : {}) };
         }),

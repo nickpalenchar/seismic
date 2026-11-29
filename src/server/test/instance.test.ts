@@ -119,8 +119,8 @@ test('a second Seismic on the same home ends and says where the first runs; the 
     
     expect(i.pid).toBe(first.pid);
     
-    expect((await fetch(`${i.url}/api/projects`)).status).toBe(401);
-    expect((await fetch(`${i.url}/api/projects`, { headers: ownerHeaders(home) })).ok).toBe(true);
+    expect((await fetch(`${i.url}/api/v1/projects`)).status).toBe(401);
+    expect((await fetch(`${i.url}/api/v1/projects`, { headers: ownerHeaders(home) })).ok).toBe(true);
 
     const second = Bun.spawn([process.execPath, main, repo, '--port', '0'], { env, stdout: 'pipe', stderr: 'pipe' });
     expect(await second.exited).toBe(1);

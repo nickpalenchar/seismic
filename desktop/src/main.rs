@@ -242,7 +242,7 @@ fn answers(port: u16) -> bool {
 }
 
 fn answers_at(port: u16, pid: Option<i64>) -> bool {
-  let Some(mut stream) = request(port, pid, "GET", "/api/projects", "", "") else { return false };
+  let Some(mut stream) = request(port, pid, "GET", "/api/v1/health", "", "") else { return false };
   let mut head = [0u8; 12];
   stream.read_exact(&mut head).is_ok() && &head[9..12] == b"200"
 }

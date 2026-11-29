@@ -263,7 +263,7 @@ const startProxy = (port = proxyPort) => {
         return new Promise<Response>(() => {});
       }
       
-      const health = ['/api/v1/health', '/api/projects'].includes(url.pathname) && req.headers.get('user-agent')?.startsWith('ureq/');
+      const health = ['/api/v1/health', '/api/v1/projects'].includes(url.pathname) && req.headers.get('user-agent')?.startsWith('ureq/');
       if (health) healthProbes++;
       if (onHealth && health) {
         server.timeout(req, 0);
@@ -397,7 +397,7 @@ if (location.origin === ${JSON.stringify(REMOTE)}) {
   out.add = await outcome(invoke('add_host', { address: 'https://elsewhere.example', code: '123456' }));
   out.rename = await outcome(invoke('rename_host', { id: 'local', name: 'Taken over' }));
   out.remove = await outcome(invoke('remove_host', { id: 'local' }));
-  out.projects = (await fetch('/api/projects')).status;
+  out.projects = (await fetch('/api/v1/projects')).status;
   out.genericWindowControl = await outcome(invoke('plugin:window|internal_toggle_maximize'));
   out.genericDrag = await outcome(invoke('plugin:window|start_dragging'));
   await post('result', out);
@@ -718,7 +718,7 @@ let app: Subprocess | undefined;
 let terminal: Subprocess | undefined;
 let remote: Subprocess | undefined;
 const startTerminal = (port: number) => {
-  const projects = `http://127.0.0.1:${port}/api/projects`;
+  const projects = `http://127.0.0.1:${port}/api/v1/projects`;
   const server = startChecked(`terminal server (GET ${projects})`, [
     process.execPath, join(ROOT, 'src', 'server', 'main.ts'), '--port', String(port),
   ], env, join(dir, 'terminal.stderr'));
@@ -726,7 +726,7 @@ const startTerminal = (port: number) => {
   return { ...server, projects };
 };
 async function checkApp() {
-  const remoteProjects = `${remoteUrl}/api/projects`;
+  const remoteProjects = `${remoteUrl}/api/v1/projects`;
   const remoteServer = startChecked(`remote server (GET ${remoteProjects})`, [
     process.execPath, join(ROOT, 'src', 'server', 'main.ts'), '--port', String(remotePort),
   ], Object.fromEntries(Object.entries({ ...process.env, SEISMIC_HOME: remoteHome })
@@ -779,7 +779,7 @@ async function checkApp() {
       expect(await exited(app!, 15_000) === 0, 'the app did not quit with the upload still held');
       await until('Quit to stop the replacement server', 15_000, async () => {
         if (entry()) return false;
-        const response = await fetch(`${replacement.url}/api/projects`, { signal: AbortSignal.timeout(500) }).catch(() => null);
+        const response = await fetch(`${replacement.url}/api/v1/projects`, { signal: AbortSignal.timeout(500) }).catch(() => null);
         return response === null;
       });
       return;
@@ -981,7 +981,7 @@ async function checkApp() {
   if (first) {
     await check("the window shows the remote project, signed in by the one-time link", () => {
       expect(String(first.href).startsWith(`${REMOTE}/`) && !String(first.href).includes('/pair'), String(first.href));
-      expect((first.projects as unknown as number) === 200 && pairRequests === attempts + 1, `GET /api/projects: ${first.projects}`);
+      expect((first.projects as unknown as number) === 200 && pairRequests === attempts + 1, `GET /api/v1/projects: ${first.projects}`);
       return String(first.href);
     });
     await check('the remote page lists the hosts, its own as the current one', () => {

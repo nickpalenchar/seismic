@@ -21,6 +21,8 @@ import { LandingQueue, type LandingTurn } from './landingQueue';
 import { demoFile } from './demoFile';
 import { sameRemote } from './repo';
 import { spawnOutput } from './spawn';
+import { GIT, GitClient } from './clients/gitClient';
+import { singleton } from './lib/singleton';
 
 export class WorkstationError extends Error {
   constructor(
@@ -72,14 +74,7 @@ export interface PullStopped extends PullClash {
 
 
 
-export const GIT = gitBinary();
-
-function gitBinary(): string {
-  if (process.platform !== 'darwin' || Bun.which('git') !== '/usr/bin/git') return 'git';
-  const r = Bun.spawnSync(['xcrun', '--find', 'git'], { stderr: 'ignore' });
-  const path = r.exitCode === 0 ? r.stdout.toString().trim() : '';
-  return path && existsSync(path) ? path : 'git';
-}
+export { GIT };
 
 /** The host of a workstation on another machine, as `remote` finds it; a host gone from the configuration is a workstation error. */
 function remoteWorkstation(path: string) {
@@ -175,7 +170,7 @@ async function gitPaths(cwd: string, ...args: string[]): Promise<string[]> {
 async function gitRun(cwd: string, args: string[], env?: Record<string, string>): Promise<{ code: number; stdout: string; stderr: string }> {
   const there = remoteWorkstation(cwd);
   if (there) return there.host.run([...(env ? ['env', ...Object.entries(env).map(([k, v]) => `${k}=${v}`)] : []), 'git', ...TOKEN_HELPER_ARGS, '-C', there.path, ...args], { cwd: there.path });
-  return spawnOutput([GIT, '-C', cwd, ...args], env ? { env: { ...process.env, ...env } } : {});
+  return singleton(GitClient).run(cwd, args, env);
 }
 
 

@@ -37,3 +37,7 @@ test('finds the project of a chat by the id a URL gives; one that is no number i
   await expect(service.getProjectRuntimeForChat('8')).rejects.toBeInstanceOf(NotFound);
   await expect(service.getProjectRuntimeForChat('x')).rejects.toBeInstanceOf(NotFound);
 });
+
+test('lists what each running project shows of itself', async () => {
+  expect((await serviceOf().getProjectInfos()).map((info) => info.id)).toEqual([server.shop().id, server.website().id]);
+});

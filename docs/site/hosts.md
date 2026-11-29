@@ -130,6 +130,3 @@ host.
 
 Seismic keeps a copy of a host list it cannot read as `app-hosts.unreadable.json` in its home
 directory; later copies get numbered names.
-
-On macOS Big Sur the desktop app turns off microphone and camera capture: dictation needs macOS
-Monterey or newer.

@@ -3449,10 +3449,10 @@ export class WorkerSupervisor {
    */
   private settleLeases() {
     if (this.folder) return;
-    for (const { path, card_id: id } of this.o.workstations.list()) {
-      
-      if (!id || this.kept.has(path) || this.preparing.has(id) || this.freeing.has(path)) continue;
-      const ended = this.o.board.leaseEnded(id, path);
+    const leases = this.o.workstations.list().flatMap(({ path, card_id: id }) => (id && !this.kept.has(path) && !this.preparing.has(id) && !this.freeing.has(path) ? [{ path, id }] : []));
+    const rows = this.o.board.rowsOf(leases.map((l) => l.id));
+    for (const { path, id } of leases) {
+      const ended = this.o.board.leaseEnded(id, path, rows.get(id) ?? null);
       if (!ended) continue;
       if (ended === 'merged') {
         this.merged(id, undefined, this.o.board.t.worker.mergedTicked);

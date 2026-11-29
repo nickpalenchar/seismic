@@ -1374,7 +1374,7 @@ describe('projects that start and stop while Seismic runs', () => {
     await set.apply([{ name: 'Andere', repos: [{ path: other }] }], ['andere']);
     await until(() => projectLists().length === 2);
     expect(projectLists().at(-1)).toMatchObject({ projects: [{ id: 'main' }, { id: 'andere', name: 'Andere' }] });
-    const listed = (await (await fetch(new URL('/api/projects', server.url))).json()) as { id: string }[];
+    const listed = ((await (await fetch(new URL('/api/v1/projects', server.url))).json()) as { projects: { id: string }[] }).projects;
     expect(listed.map((c) => c.id)).toEqual(['main', 'andere']);
     const theirs = new WebSocket(new URL('/api/c/andere/ws', server.url.href.replace('http', 'ws')));
     let closed = false;

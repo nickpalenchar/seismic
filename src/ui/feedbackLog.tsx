@@ -8,7 +8,7 @@ import { creditOf, filtered, filterLog, givenAt, groupLog, LOG_GROUPS, logChoice
 import { filterChoices } from '../core/performance';
 import type { ProjectInfo, Feedback } from '../core/types';
 import { projectPath, cardPath, feedbackLogPath, switchTo } from './address';
-import { api } from './api';
+import { getAllFeedback } from './clients/seismic';
 import { plain } from './markdown';
 import { Choice, configText, harnessName, StarText } from './performance';
 import { failText, t } from './strings';
@@ -36,7 +36,7 @@ export function FeedbackLog({ projects, here }: { projects: ProjectInfo[]; here:
     
     const was = document.title;
     document.title = `${l.title} · Seismic`;
-    api.allFeedback().then(setAll, (e) => setError(failText(e)));
+    getAllFeedback().then(setAll, (e) => setError(failText(e)));
     return () => void (document.title = was);
   }, []);
   

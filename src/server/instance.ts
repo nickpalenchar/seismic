@@ -81,7 +81,7 @@ const alive = (pid: number) => {
 
 const answers = async ({ url }: Instance, home: string) => {
   try {
-    return (await fetch(`${url}/api/projects`, { headers: ownerHeaders(home), signal: AbortSignal.timeout(1000) })).ok;
+    return (await fetch(`${url}/api/v1/projects`, { headers: ownerHeaders(home), signal: AbortSignal.timeout(1000) })).ok;
   } catch {
     return false;
   }

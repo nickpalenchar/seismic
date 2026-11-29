@@ -4,7 +4,7 @@
 
 
 import type { CardDiff } from '../../core/diff';
-import type { AgentSetting, Canvas, CardAction, CardEvent, Feedback, FeedbackAnswer, PlanHistory, Skill, Group, ManualAnchor, CardPatch, ChatElsewhere, ModelInfo, ConfigSaved, ConfigView, AccessView, AwayView, Pairing, RemoteSetting, Item, OwnerSetting, OwnerSettingChanges, OwnerSettingViews, ProjectConfig } from '../../core/types';
+import type { AgentSetting, Canvas, CardAction, CardEvent, Feedback, FeedbackAnswer, PlanHistory, Skill, Group, ManualAnchor, CardPatch, ChatElsewhere, ModelInfo, ConfigSaved, ConfigView, ConfigChecked, Harness, HarnessAvailability, RepoTrust, SettingsShared, AccessView, AwayView, Pairing, RemoteSetting, Item, OwnerSetting, OwnerSettingChanges, OwnerSettingViews, ProjectConfig } from '../../core/types';
 import { agentSettingsSaved, call, cardBack, cardRemoved, cardSaved, projectOf, shownProject, snapshotsOf } from '../api';
 
 
@@ -220,6 +220,42 @@ export const pairDevice = async (): Promise<Pairing> => (await call<{ pairing: P
 /** Removes a paired device (from this machine only). */
 export const removeDevice = (id: string): Promise<{ removed: boolean }> =>
   call<{ removed: boolean }>('DELETE', `/api/v1/access/devices/${encodeURIComponent(id)}`, undefined, false, TIMEOUT_MS);
+
+/** What the configuration as saved amounts to, and what is wrong with it: it reads every repository, so it comes after the configuration. */
+export const getConfigurationCheck = async (): Promise<ConfigChecked> =>
+  (await call<{ checked: ConfigChecked }>('GET', '/api/v1/configuration/check', undefined, false, TIMEOUT_MS)).checked;
+
+/** What a list of projects amounts to, without saving it. */
+export const checkConfiguration = async (projects: ProjectConfig[]): Promise<ConfigChecked> =>
+  (await call<{ checked: ConfigChecked }>('POST', '/api/v1/configuration/check', projects, false, TIMEOUT_MS)).checked;
+
+/** "Try again": the running projects take the saved configuration over again. */
+export const retryConfiguration = (): Promise<void> => call<void>('POST', '/api/v1/configuration/retry', undefined, false, TIMEOUT_MS);
+
+/** "Take over into the repository for everyone": the repository's settings for this machine into its settings file (`.seismic/settings.json`, else `.obeya/`). */
+export const shareSettings = async (path: string, direct = false): Promise<SettingsShared> =>
+  (await call<{ shared: SettingsShared }>('POST', '/api/v1/configuration/share-settings', { path, direct }, false, TIMEOUT_MS)).shared;
+
+/** The owner confirms the repository's commands the dialog showed them (the groups `held` of `now`): they count from now on. */
+export const trustCommands = (path: string, trust: RepoTrust): Promise<void> =>
+  call<void>('POST', '/api/v1/configuration/trust', { path, seen: trust.now, held: trust.held }, false, TIMEOUT_MS);
+
+/** Every response the owner gave on agents' work, on every project. */
+export const getAllFeedback = async (): Promise<Feedback[]> => (await call<{ feedback: Feedback[] }>('GET', '/api/v1/feedback', undefined, false, TIMEOUT_MS)).feedback;
+
+/** The harnesses connected and those of them that are ready now. */
+export const getHarnessAvailability = async (): Promise<HarnessAvailability> =>
+  (await call<{ availability: HarnessAvailability }>('GET', '/api/v1/harnesses/availability', undefined, false, TIMEOUT_MS)).availability;
+
+/** The harnesses connected on this machine. */
+export const getHarnesses = async (): Promise<Harness[]> => (await call<{ harnesses: Harness[] }>('GET', '/api/v1/harnesses', undefined, false, TIMEOUT_MS)).harnesses;
+
+/** Connects or disconnects a harness; answers the connected ones as they then read, and lets what shows the agents' models read them again. */
+export const setHarness = async (harness: Harness, connected: boolean): Promise<Harness[]> => {
+  const { harnesses } = await call<{ harnesses: Harness[] }>('PUT', '/api/v1/harnesses', { harness, connected }, false, TIMEOUT_MS);
+  agentSettingsSaved();
+  return harnesses;
+};
 
 /** The card's events, oldest first. */
 export const getCardEvents = async (id: string): Promise<CardEvent[]> => (await call<{ events: CardEvent[] }>('GET', `${getCardById(id)}/events`, undefined, false, TIMEOUT_MS)).events;

@@ -80,7 +80,7 @@ describe('seismic/ branches and tags', () => {
 
 describe('owner key header and cookie', () => {
   const owner = new Owner();
-  const req = (headers: Record<string, string>) => new Request('http://127.0.0.1:4417/api/projects', { headers });
+  const req = (headers: Record<string, string>) => new Request('http://127.0.0.1:4417/api/v1/projects', { headers });
 
   test('the new header and cookie name admit, and so do the old ones', () => {
     expect(owner.admits(req({ [KEY_HEADER]: owner.key }), 4417)).toBe(true);

@@ -171,7 +171,7 @@ const entry = () => {
   }
 };
 const startApp = () => Bun.spawn([program], { env, stdout: 'ignore', stderr: 'ignore' });
-const answers = async (url: string) => (await fetch(`${url}/api/projects`, { headers: ownerHeaders(home), signal: AbortSignal.timeout(2000) }).catch(() => null))?.ok === true;
+const answers = async (url: string) => (await fetch(`${url}/api/v1/projects`, { headers: ownerHeaders(home), signal: AbortSignal.timeout(2000) }).catch(() => null))?.ok === true;
 
 /** The app's window (macOS), else the screen, as a PNG. */
 async function screenshot(pid: number, file: string) {

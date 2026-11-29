@@ -698,10 +698,10 @@ describe('the configuration over HTTP', () => {
     const view = (await call('GET', '/api/v1/configuration')).body.configuration as unknown as ConfigView;
     expect(view.projects).toEqual([{ repos: [{ path: web }] }]);
     expect(view.running).toEqual(['web']);
-    expect((await call('GET', '/api/config/check')).body).toMatchObject({ resolved: [{ id: 'web', repos: [{ id: 'web' }] }], problems: [] });
+    expect((await call('GET', '/api/v1/configuration/check')).body.checked).toMatchObject({ resolved: [{ id: 'web', repos: [{ id: 'web' }] }], problems: [] });
 
-    const checked = await call('POST', '/api/config/check', [{ name: 'Zwei', repos: [{ path: web }, { path: join(dir, 'nowhere') }] }]);
-    expect(checked.body.problems).toMatchObject([{ code: 'notRepo', project: 0, repo: 1 }]);
+    const checked = await call('POST', '/api/v1/configuration/check', [{ name: 'Zwei', repos: [{ path: web }, { path: join(dir, 'nowhere') }] }]);
+    expect((checked.body.checked as { problems: unknown }).problems).toMatchObject([{ code: 'notRepo', project: 0, repo: 1 }]);
 
     const refused = await call('PUT', '/api/v1/configuration', [{ repos: [{ path: join(dir, 'nowhere') }] }]);
     expect(refused).toMatchObject({ status: 400, body: { code: 'config' } });

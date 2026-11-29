@@ -25,13 +25,14 @@ import { type ActDone, Detail, type Pending } from './detail';
 import { Cards, KoordinatorAgent } from './message';
 import { motionMs, reducedMotion, sizeSettled } from './motion';
 import type { Heard, Where } from './api';
-import { actCard, archiveCard, archiveDoneCards, getArchivedCards, assignCards, createGroup, endGroup, dequeueCard, getAgentModels, moveToCanvas, patchCard, removeCard, restoreCard, setDependency, startCardAgent, unarchiveCard } from './clients/seismic';
+import { getConfigurationCheck, actCard, archiveCard, archiveDoneCards, getArchivedCards, assignCards, createGroup, endGroup, dequeueCard, getAgentModels, moveToCanvas, patchCard, removeCard, restoreCard, setDependency, startCardAgent, unarchiveCard } from './clients/seismic';
 import { replyOn, setReply } from './reply';
 import { ArchiveView } from './archive';
 import { CardSearch } from './cardSearch';
 import { useBarFit } from './barFit';
 import { UsagePill } from './usage';
 import { ConfigDialog, ConfigurationProblems, Problem, showAddSite, showDevicesSection } from './config';
+import { isFirstRun } from './noProject';
 import { RulesDialog } from './rules';
 import { PhoneDialog } from './access';
 import { OpenPerformance, PerformanceDialog } from './performance';
@@ -196,12 +197,12 @@ function NoSuchProject({ name, projects }: { name: string; projects: ProjectInfo
  */
 function NoProject() {
   const [problems, setProblems] = useState<ConfigProblem[] | null>(null);
-  const read = () => api.configCheck().then((c) => setProblems(c.problems), () => setProblems([]));
+  const read = () => getConfigurationCheck().then((c) => setProblems(c.problems), () => setProblems([]));
   useEffect(() => void read(), []);
   if (!problems) return <Splash offline={false} />;
-  const down = problems.filter((p) => p.code === 'projectDown');
+  const down = problems.filter((p) => p.project !== undefined);
   const globals = problems.filter((p) => p.project === undefined);
-  if (!down.length && !globals.some((p) => p.code === 'invalid')) {
+  if (isFirstRun(problems)) {
     return <Setup first notice={<ConfigurationProblems problems={globals.filter((p) => p.code !== 'noProject')} />} />;
   }
   const retried = () =>
@@ -215,7 +216,7 @@ function NoProject() {
       <h2 className="m-0">{t.noneRuns}</h2>
       <ConfigurationProblems problems={globals} retried={retried} />
       {down.map((p, k) => (
-        <Problem key={k} problem={p} where="" retried={retried} />
+        <Problem key={k} problem={p} where="" retried={retried} retryAny />
       ))}
     </div>
   );

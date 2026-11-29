@@ -49,8 +49,7 @@ the projects and agents of the selected installation.
   Only the active local host can change the list. Window controls act on the invoking
   webview's window without accepting a target label. The microphone is scoped to the displayed
   host's own origin, with no grant on bundled pages. Only the local host receives
-  local file paths. macOS 11 disables native media capture because its older delegate gives
-  only frame URLs, which cannot establish the caller's effective origin.
+  local file paths.
 - Create the blank webview on the UI thread and install native guards before loading the first
   host document. WebView2's controller is thread-bound and WebKitGTK's media policy needs
   to see the first commit.
@@ -158,10 +157,10 @@ the projects and agents of the selected installation.
 - Desktop host health checks carry no device cookie. The shell reads at most 4 KiB from
   `GET /api/v1/health` and accepts a successful response with
   `{ service: "seismic", status: "ok" }` or Seismic's `401 notPaired`. An explicit unhealthy
-  Seismic reply ends the check. For an unconfirmed reply, such as an older server's 404 or HTML
-  sign-in page, fall back to `/api/projects` and require a JSON 200 marked `X-Seismic: projects`
-  or `401 notPaired`. The local server checks use `/api/projects` directly because the server
-  running during an update may predate the health endpoint (2026-11-24).
+  Seismic reply, and any other reply (a 404, an HTML sign-in page), ends the check: there is no
+  fallback to the project list for a server that predates the health route, which the shell no
+  longer connects to (2026-11-28; the fallback on `/api/projects` marked `X-Seismic: projects`, from
+  2026-11-24, is gone). The local server checks use `/api/v1/health` too.
 - A passing health check does not prove that the page loads: the server can go away in between, and
   a proxy can forward the health check while answering the host route with a maintenance or
   placeholder page of its own, also with status 200 or a redirect. The shell treats a host
@@ -198,8 +197,7 @@ the projects and agents of the selected installation.
   The Mac refusal screen keeps This Machine's last server route when it is left or replaced.
   A saved refusal URL from an older desktop opens the server's normal landing page.
   Resolve pending attachments before redeeming a pairing code, since the resulting link lasts
-  only a minute. Run the health check above (`/api/v1/health`, then `/api/projects` for an earlier
-  Seismic) before redeeming it too, so a timeout or a proxy error leaves the code usable for the
+  only a minute. Run the health check above (`/api/v1/health`) before redeeming it too, so a timeout or a proxy error leaves the code usable for the
   next try; whether the pairing is still current is checked after that probe, right before the
   `POST /api/pair` (2026-11-24). Going back during automatic local reattachment waits for idle
   uploads before retrying without another prompt (2026-11-24).

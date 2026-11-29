@@ -10,7 +10,7 @@ import { logQuery, type LogFilter, type Period } from '../core/feedback-log';
 import { ageStep, FEW, filterChoices, filterFeedback, performance, type PerformanceFilter, type PerformanceRow, scatter, stars, trend } from '../core/performance';
 import type { ProjectInfo, Feedback, WorkConfig } from '../core/types';
 import { cardPath, feedbackLogPath } from './address';
-import { api } from './api';
+import { getAllFeedback } from './clients/seismic';
 import { plain } from './markdown';
 import { failText, t } from './strings';
 import { Button, CloseButton, LinkButton } from './components/button';
@@ -93,7 +93,7 @@ export function PerformanceDialog({ on, onClose, projects, here, onOpenCard, ini
     if (!on) return;
     toCard.current = false;
     setError('');
-    api.allFeedback().then(setAll, (e) => setError(failText(e)));
+    getAllFeedback().then(setAll, (e) => setError(failText(e)));
   }, [on]);
   const since = period === 'all' ? undefined : new Date(Date.now() - Number(period) * DAY).toISOString();
   const shown = useMemo(() => filterFeedback(all ?? [], { ...filter, ...(since ? { since } : {}) }), [all, filter, since?.slice(0, 10)]);

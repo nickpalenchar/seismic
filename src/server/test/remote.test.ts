@@ -204,14 +204,14 @@ describe('pairing', () => {
     const page = await viaTailnet('/');
     expect(page.status).toBe(401);
     expect(await page.text()).toContain('This device is not connected to Seismic');
-    expect(await (await viaTailnet('/api/projects')).json()).toMatchObject({ code: 'notPaired' });
+    expect(await (await viaTailnet('/api/v1/projects')).json()).toMatchObject({ code: 'notPaired' });
     
     const health = await viaTailnet('/api/v1/health');
     expect(health.status).toBe(401);
     expect(await health.json()).toMatchObject({ code: 'notPaired' });
     expect(await opens({ host: NAME, 'x-forwarded-for': '100.64.0.7', origin: `https://${NAME}` })).toBeNull();
     
-    expect((await local('/api/projects')).status).toBe(200);
+    expect((await local('/api/v1/projects')).status).toBe(200);
     expect(await (await local('/api/v1/health')).json()).toEqual({ service: 'seismic', status: 'ok' });
   });
 
@@ -284,7 +284,7 @@ describe('pairing', () => {
     expect((await reconnect(expired.code)).status).toBe(401);
     const next = await pairing();
     expect((await reconnect(next.code === '000000' ? '111111' : '000000')).status).toBe(401);
-    expect((await viaTailnet('/api/projects', { cookie: header() })).status).toBe(200);
+    expect((await viaTailnet('/api/v1/projects', { cookie: header() })).status).toBe(200);
     
     const renewed = await reconnect(next.code);
     expect(renewed.status).toBe(303);
@@ -292,14 +292,14 @@ describe('pairing', () => {
     expect(sets[0]).toMatch(/^seismic-device-https\.[0-9a-f]{24}=/);
     expect(sets[1]).toStartWith(`${original.split('=')[0]}=; Max-Age=0`);
     
-    expect((await viaTailnet('/api/projects', { cookie: original })).status).toBe(200);
+    expect((await viaTailnet('/api/v1/projects', { cookie: original })).status).toBe(200);
     const retried = await reconnect((await pairing()).code);
     expect(retried.headers.getSetCookie()).toEqual(sets);
     keep(renewed);
     expect([...jar.keys()]).toEqual([sets[0]!.split('=')[0]!]);
     
-    expect((await viaTailnet('/api/projects', { cookie: header() })).status).toBe(200);
-    expect((await viaTailnet('/api/projects', { cookie: original })).status).toBe(401);
+    expect((await viaTailnet('/api/v1/projects', { cookie: header() })).status).toBe(200);
+    expect((await viaTailnet('/api/v1/projects', { cookie: original })).status).toBe(401);
     expect((await reconnect(next.code)).status).toBe(401);
     expect((await view()).devices.map((d) => d.id)).toEqual([id]);
   });
@@ -313,23 +313,23 @@ describe('pairing', () => {
     const one = await viaTailnet(`/pair?code=${(await pairing()).code}`, { cookie: sent });
     const late = await viaTailnet(`/pair?code=${(await pairing()).code}`, { cookie: sent });
     keep(one);
-    expect((await viaTailnet('/api/projects', { cookie: header() })).status).toBe(200);
+    expect((await viaTailnet('/api/v1/projects', { cookie: header() })).status).toBe(200);
     
     for (let i = 0; i < 2; i++) {
       keep(await viaTailnet(`/pair?code=${(await pairing()).code}`, { cookie: header() }));
-      expect((await viaTailnet('/api/projects', { cookie: header() })).status).toBe(200);
+      expect((await viaTailnet('/api/v1/projects', { cookie: header() })).status).toBe(200);
     }
     const newest = header();
     
     keep(late);
     expect(jar.size).toBe(2);
-    expect((await viaTailnet('/api/projects', { cookie: late.headers.getSetCookie()[0]!.split(';')[0]! })).status).toBe(401);
-    expect((await viaTailnet('/api/projects', { cookie: header() })).status).toBe(200);
+    expect((await viaTailnet('/api/v1/projects', { cookie: late.headers.getSetCookie()[0]!.split(';')[0]! })).status).toBe(401);
+    expect((await viaTailnet('/api/v1/projects', { cookie: header() })).status).toBe(200);
     
     keep(await viaTailnet(`/pair?code=${(await pairing()).code}`, { cookie: header() }));
     expect(jar.size).toBe(1);
-    expect((await viaTailnet('/api/projects', { cookie: header() })).status).toBe(200);
-    expect((await viaTailnet('/api/projects', { cookie: newest })).status).toBe(401);
+    expect((await viaTailnet('/api/v1/projects', { cookie: header() })).status).toBe(200);
+    expect((await viaTailnet('/api/v1/projects', { cookie: newest })).status).toBe(401);
     expect((await view()).devices).toHaveLength(1);
   });
 
@@ -341,14 +341,14 @@ describe('pairing', () => {
     const first = await viaTailnet(`/pair?code=${(await pairing()).code}`, { cookie: old });
     keep(first);
     
-    expect((await viaTailnet('/api/projects', { cookie: header() })).status).toBe(200);
-    expect((await viaTailnet('/api/projects', { cookie: old })).status).toBe(401);
+    expect((await viaTailnet('/api/v1/projects', { cookie: header() })).status).toBe(200);
+    expect((await viaTailnet('/api/v1/projects', { cookie: old })).status).toBe(401);
     
     const late = await viaTailnet(`/pair?code=${(await pairing()).code}`, { cookie: old });
     expect(late.headers.getSetCookie()).toEqual(first.headers.getSetCookie());
     keep(late);
     expect(jar.size).toBe(1);
-    expect((await viaTailnet('/api/projects', { cookie: header() })).status).toBe(200);
+    expect((await viaTailnet('/api/v1/projects', { cookie: header() })).status).toBe(200);
     expect((await view()).devices).toHaveLength(1);
   });
 
@@ -362,8 +362,8 @@ describe('pairing', () => {
     keep(first);
     keep(await renew(header()));
     const current = header();
-    expect((await viaTailnet('/api/projects', { cookie: current })).status).toBe(200);
-    expect((await viaTailnet('/api/projects', { cookie: cookieOf(first) })).status).toBe(401);
+    expect((await viaTailnet('/api/v1/projects', { cookie: current })).status).toBe(200);
+    expect((await viaTailnet('/api/v1/projects', { cookie: cookieOf(first) })).status).toBe(401);
 
     const pending = await renew(current);
     
@@ -375,10 +375,10 @@ describe('pairing', () => {
     expect(header()).toBe(current);
     keep(pending);
     expect(header()).toBe(cookieOf(pending));
-    expect((await viaTailnet('/api/projects', { cookie: header() })).status).toBe(200);
+    expect((await viaTailnet('/api/v1/projects', { cookie: header() })).status).toBe(200);
     keep(delayed);
-    expect((await viaTailnet('/api/projects', { cookie: header() })).status).toBe(200);
-    expect((await viaTailnet('/api/projects', { cookie: cookieOf(pending) })).status).toBe(401);
+    expect((await viaTailnet('/api/v1/projects', { cookie: header() })).status).toBe(200);
+    expect((await viaTailnet('/api/v1/projects', { cookie: cookieOf(pending) })).status).toBe(401);
     expect((await view()).devices).toHaveLength(1);
   });
 
@@ -386,11 +386,11 @@ describe('pairing', () => {
     await turnOn();
     const original = cookieOf(await viaTailnet(`/pair?code=${(await pairing()).code}`));
     const renewed = cookieOf(await viaTailnet(`/pair?code=${(await pairing()).code}`, { cookie: original }));
-    expect((await viaTailnet('/api/projects', { cookie: renewed })).status).toBe(200);
-    expect((await viaTailnet('/api/projects', { cookie: original })).status).toBe(401);
+    expect((await viaTailnet('/api/v1/projects', { cookie: renewed })).status).toBe(200);
+    expect((await viaTailnet('/api/v1/projects', { cookie: original })).status).toBe(401);
     store.db.run('PRAGMA query_only = ON');
     try {
-      expect((await viaTailnet('/api/projects', { cookie: renewed })).status).toBe(200);
+      expect((await viaTailnet('/api/v1/projects', { cookie: renewed })).status).toBe(200);
     } finally {
       store.db.run('PRAGMA query_only = OFF');
     }
@@ -400,7 +400,7 @@ describe('pairing', () => {
     await turnOn();
     const original = cookieOf(await viaTailnet(`/pair?code=${(await pairing()).code}`));
     const current = cookieOf(await viaTailnet(`/pair?code=${(await pairing()).code}`, { cookie: original }));
-    expect((await viaTailnet('/api/projects', { cookie: current })).status).toBe(200);
+    expect((await viaTailnet('/api/v1/projects', { cookie: current })).status).toBe(200);
     const id = (await view()).devices[0]!.id;
     store.devices.setPush(id, { endpoint: 'https://web.push.apple.com/QGx', keys: { p256dh: 'key', auth: 'secret' } });
     clock += UNUSED_MS + 1;
@@ -418,15 +418,15 @@ describe('pairing', () => {
     expect(devices).toHaveLength(1);
     expect(devices[0]!.id).not.toBe(id);
     expect(devices[0]!.push).toBeUndefined();
-    expect((await viaTailnet('/api/projects', { cookie: cookieOf(paired) })).status).toBe(200);
-    expect((await viaTailnet('/api/projects', { cookie: current })).status).toBe(401);
+    expect((await viaTailnet('/api/v1/projects', { cookie: cookieOf(paired) })).status).toBe(200);
+    expect((await viaTailnet('/api/v1/projects', { cookie: current })).status).toBe(401);
   });
 
   test('a cookie without a value at this address breaks no pairing', async () => {
     await turnOn();
     const res = await viaTailnet(`/pair?code=${(await pairing()).code}`, { cookie: 'seismic-device-https; seismic-device-https.0123456789ab; other=1' });
     expect(res.status).toBe(303);
-    expect((await viaTailnet('/api/projects', { cookie: `${cookieOf(res)}; seismic-device-https.0123456789ab` })).status).toBe(200);
+    expect((await viaTailnet('/api/v1/projects', { cookie: `${cookieOf(res)}; seismic-device-https.0123456789ab` })).status).toBe(200);
   });
 
   test('a used link opened again by its browser while the renewal it set has not arrived gives the same answer again', async () => {
@@ -443,8 +443,8 @@ describe('pairing', () => {
     expect(again.status).toBe(303);
     expect(again.headers.getSetCookie()).toEqual(lost.headers.getSetCookie());
     keep(again);
-    expect((await viaTailnet('/api/projects', { cookie: header() })).status).toBe(200);
-    expect((await viaTailnet('/api/projects', { cookie: original })).status).toBe(401);
+    expect((await viaTailnet('/api/v1/projects', { cookie: header() })).status).toBe(200);
+    expect((await viaTailnet('/api/v1/projects', { cookie: original })).status).toBe(401);
     
     const copied = await viaTailnet(link, { cookie: original });
     expect(copied.status).toBe(401);
@@ -469,7 +469,7 @@ describe('pairing', () => {
     const c = header();
     keep(await viaTailnet(`/pair?code=${(await pairing()).code}`, { cookie: c }));
     keep(await viaTailnet(`/pair?code=${(await pairing()).code}`, { cookie: header() }));
-    expect((await viaTailnet('/api/projects', { cookie: header() })).status).toBe(200);
+    expect((await viaTailnet('/api/v1/projects', { cookie: header() })).status).toBe(200);
     
     const traded = await viaTailnet('/api/pair', { 'content-type': 'application/json' }, { method: 'POST', body: JSON.stringify({ code: (await pairing()).code }) });
     const url = new URL(((await traded.json()) as { url: string }).url);
@@ -494,7 +494,7 @@ describe('pairing', () => {
     const original = cookieOf(await viaTailnet(`/pair?code=${(await pairing()).code}`));
     const first = cookieOf(await viaTailnet(`/pair?code=${(await pairing()).code}`, { cookie: original }));
     const current = cookieOf(await viaTailnet(`/pair?code=${(await pairing()).code}`, { cookie: first }));
-    expect((await viaTailnet('/api/projects', { cookie: current })).status).toBe(200);
+    expect((await viaTailnet('/api/v1/projects', { cookie: current })).status).toBe(200);
     const id = (await view()).devices[0]!.id;
     const traded = await viaTailnet('/api/pair', { 'content-type': 'application/json' }, { method: 'POST', body: JSON.stringify({ code: (await pairing()).code }) });
     const url = new URL(((await traded.json()) as { url: string }).url);
@@ -515,7 +515,7 @@ describe('pairing', () => {
     let lookups = 0;
     store.devices.byToken = (hash) => (lookups++, byToken(hash));
     try {
-      expect((await viaTailnet('/api/projects', { cookie })).status).toBe(200);
+      expect((await viaTailnet('/api/v1/projects', { cookie })).status).toBe(200);
       expect(lookups).toBe(1);
     } finally {
       store.devices.byToken = byToken;
@@ -529,9 +529,9 @@ describe('pairing', () => {
     const late = await viaTailnet(`/pair?code=${(await pairing()).code}`, { cookie: header() });
     keep(await viaTailnet(`/pair?code=${(await pairing()).code}`, { cookie: header() }));
     keep(late);
-    expect((await viaTailnet('/api/projects', { cookie: header() })).status).toBe(200);
+    expect((await viaTailnet('/api/v1/projects', { cookie: header() })).status).toBe(200);
     await local(`/api/v1/access/devices/${(await view()).devices[0]!.id}`, { method: 'DELETE' });
-    expect((await viaTailnet('/api/projects', { cookie: header() })).status).toBe(401);
+    expect((await viaTailnet('/api/v1/projects', { cookie: header() })).status).toBe(401);
   });
 
   test('pairing at a second port preserves the legacy pairing used at the first', async () => {
@@ -541,8 +541,8 @@ describe('pairing', () => {
     const port = { host: `${NAME}:8443`, 'x-forwarded-host': `${NAME}:8443` };
     const second = cookieOf(await viaTailnet(`/pair?code=${(await pairing()).code}`, { ...port, cookie: first }));
     const renewed = cookieOf(await viaTailnet(`/pair?code=${(await pairing()).code}`, { ...port, cookie: `${first}; ${second}` }));
-    expect((await viaTailnet('/api/projects', { ...port, cookie: renewed })).status).toBe(200);
-    expect((await viaTailnet('/api/projects', { cookie: first })).status).toBe(200);
+    expect((await viaTailnet('/api/v1/projects', { ...port, cookie: renewed })).status).toBe(200);
+    expect((await viaTailnet('/api/v1/projects', { cookie: first })).status).toBe(200);
     expect((await view()).devices).toHaveLength(2);
   });
 
@@ -552,15 +552,15 @@ describe('pairing', () => {
     const cookie = cookieOf(await viaTailnet(`/pair?code=${(await pairing()).code}`, at8443));
     expect(cookie).toStartWith('seismic-device-https-8443.');
     
-    expect((await viaTailnet('/api/projects', { ...at8443, cookie: `seismic-device=the-other-ones; ${cookie}` })).status).toBe(200);
-    expect((await viaTailnet('/api/projects', { ...at8443, cookie: 'seismic-device=the-other-ones' })).status).toBe(401);
+    expect((await viaTailnet('/api/v1/projects', { ...at8443, cookie: `seismic-device=the-other-ones; ${cookie}` })).status).toBe(200);
+    expect((await viaTailnet('/api/v1/projects', { ...at8443, cookie: 'seismic-device=the-other-ones' })).status).toBe(401);
     
     const token = cookieOf(await viaTailnet(`/pair?code=${(await pairing()).code}`)).split('=')[1];
-    expect((await viaTailnet('/api/projects', { ...at8443, cookie: `seismic-device=${token}` })).status).toBe(200);
-    expect((await viaTailnet('/api/projects', { cookie: `seismic-device=${token}` })).status).toBe(200);
+    expect((await viaTailnet('/api/v1/projects', { ...at8443, cookie: `seismic-device=${token}` })).status).toBe(200);
+    expect((await viaTailnet('/api/v1/projects', { cookie: `seismic-device=${token}` })).status).toBe(200);
     
-    expect((await viaTailnet('/api/projects', { ...at8443, cookie: `seismic-device-8443=${token}` })).status).toBe(200);
-    expect((await viaTailnet('/api/projects', { cookie: `seismic-device-8443=${token}` })).status).toBe(401);
+    expect((await viaTailnet('/api/v1/projects', { ...at8443, cookie: `seismic-device-8443=${token}` })).status).toBe(200);
+    expect((await viaTailnet('/api/v1/projects', { cookie: `seismic-device-8443=${token}` })).status).toBe(401);
   });
 
   test('http:// and https:// at one port of one host reaching one Seismic: pairing at the second pairs nothing of the first again', async () => {
@@ -575,15 +575,15 @@ describe('pairing', () => {
     expect(secure.headers.get('set-cookie')).toContain('Secure');
     expect((await view()).devices).toHaveLength(2);
     
-    expect((await viaTailnet('/api/projects', { ...port, cookie: cookieOf(secure) })).status).toBe(200);
-    expect((await viaTailnet('/api/projects', { ...port, 'x-forwarded-proto': 'http', cookie: plain })).status).toBe(200);
+    expect((await viaTailnet('/api/v1/projects', { ...port, cookie: cookieOf(secure) })).status).toBe(200);
+    expect((await viaTailnet('/api/v1/projects', { ...port, 'x-forwarded-proto': 'http', cookie: plain })).status).toBe(200);
     
     const legacy = `seismic-device-8443=${token}`;
-    expect((await viaTailnet('/api/projects', { ...port, cookie: legacy })).status).toBe(200);
-    expect((await viaTailnet('/api/projects', { ...port, 'x-forwarded-proto': 'http', cookie: legacy })).status).toBe(200);
+    expect((await viaTailnet('/api/v1/projects', { ...port, cookie: legacy })).status).toBe(200);
+    expect((await viaTailnet('/api/v1/projects', { ...port, 'x-forwarded-proto': 'http', cookie: legacy })).status).toBe(200);
     const again = cookieOf(await viaTailnet(`/pair?code=${(await pairing()).code}`, { ...port, cookie: legacy }));
     expect(again).toStartWith('seismic-device-https-8443.');
-    expect((await viaTailnet('/api/projects', { ...port, 'x-forwarded-proto': 'http', cookie: plain })).status).toBe(200);
+    expect((await viaTailnet('/api/v1/projects', { ...port, 'x-forwarded-proto': 'http', cookie: plain })).status).toBe(200);
     expect((await view()).devices).toHaveLength(3);
   });
 
@@ -592,38 +592,38 @@ describe('pairing', () => {
     const port = { host: `${NAME}:8443`, 'x-forwarded-host': `${NAME}:8443` };
     const first = cookieOf(await viaTailnet(`/pair?code=${(await pairing()).code}`, port)).split('=')[1]!;
     const legacy = `seismic-device-8443=${first}`;
-    expect((await viaTailnet('/api/projects', { ...port, cookie: legacy })).status).toBe(200);
+    expect((await viaTailnet('/api/v1/projects', { ...port, cookie: legacy })).status).toBe(200);
     
     const own = cookieOf(await viaTailnet(`/pair?code=${(await pairing()).code}`, { ...port, cookie: legacy }));
     expect(own).toStartWith('seismic-device-https-8443.');
     const both = `${legacy}; ${own}`;
-    expect((await viaTailnet('/api/projects', { ...port, cookie: both })).status).toBe(200);
+    expect((await viaTailnet('/api/v1/projects', { ...port, cookie: both })).status).toBe(200);
     expect((await viaTailnet('/pair', { ...port, cookie: both })).status).toBe(303);
     const [older, newer] = (await view()).devices.map((d) => d.id);
     expect(await (await local(`/api/v1/access/devices/${newer}`, { method: 'DELETE' })).json()).toEqual({ removed: true });
     
-    expect((await viaTailnet('/api/projects', { ...port, cookie: both })).status).toBe(401);
+    expect((await viaTailnet('/api/v1/projects', { ...port, cookie: both })).status).toBe(401);
     expect((await viaTailnet('/', { ...port, cookie: both })).status).toBe(401);
     expect((await viaTailnet('/pair', { ...port, cookie: both })).status).toBe(401);
     expect(await opens({ host: `${NAME}:8443`, 'x-forwarded-for': '100.64.0.7', 'x-forwarded-proto': 'https', origin: `https://${NAME}:8443`, cookie: both })).toBeNull();
     
-    expect((await viaTailnet('/api/projects', { ...port, 'x-forwarded-proto': 'http', cookie: legacy })).status).toBe(200);
+    expect((await viaTailnet('/api/v1/projects', { ...port, 'x-forwarded-proto': 'http', cookie: legacy })).status).toBe(200);
     expect((await view()).devices.map((d) => d.id)).toEqual([older!]);
     
     const bare = `seismic-device=${cookieOf(await viaTailnet(`/pair?code=${(await pairing()).code}`)).split('=')[1]}`;
     const renamed = cookieOf(await viaTailnet(`/pair?code=${(await pairing()).code}`, { cookie: bare }));
     expect(renamed).toStartWith('seismic-device-https.');
-    expect((await viaTailnet('/api/projects', { cookie: `${bare}; ${renamed}` })).status).toBe(200);
+    expect((await viaTailnet('/api/v1/projects', { cookie: `${bare}; ${renamed}` })).status).toBe(200);
     const last = (await view()).devices.at(-1)!.id;
     await local(`/api/v1/access/devices/${last}`, { method: 'DELETE' });
-    expect((await viaTailnet('/api/projects', { cookie: `${bare}; ${renamed}` })).status).toBe(401);
-    expect((await viaTailnet('/api/projects', { cookie: bare })).status).toBe(200);
+    expect((await viaTailnet('/api/v1/projects', { cookie: `${bare}; ${renamed}` })).status).toBe(401);
+    expect((await viaTailnet('/api/v1/projects', { cookie: bare })).status).toBe(200);
     
     const aged = cookieOf(await viaTailnet(`/pair?code=${(await pairing()).code}`, { cookie: bare }));
     clock += UNUSED_MS - 1000;
-    expect((await viaTailnet('/api/projects', { cookie: bare })).status).toBe(200);
+    expect((await viaTailnet('/api/v1/projects', { cookie: bare })).status).toBe(200);
     clock += 2000;
-    expect((await viaTailnet('/api/projects', { cookie: `${bare}; ${aged}` })).status).toBe(401);
+    expect((await viaTailnet('/api/v1/projects', { cookie: `${bare}; ${aged}` })).status).toBe(401);
   });
 
   test('at addresses without a port the cookie is named for the scheme: Seismics at http:// and https:// of one host, paired in turn by one browser, keep their own', async () => {
@@ -667,17 +667,17 @@ describe('pairing', () => {
       expect(jar.get(httpName)!.secure).toBe(false);
       expect(jar.size).toBe(2);
       
-      expect((await overHttp('/api/projects')).status).toBe(200);
-      expect((await overHttps('/api/projects')).status).toBe(200);
+      expect((await overHttp('/api/v1/projects')).status).toBe(200);
+      expect((await overHttps('/api/v1/projects')).status).toBe(200);
       
       const [http, https] = [jar.get(httpName)!, jar.get(httpsName)!];
       jar.delete(httpsName);
       expect(cookies(true)).toStartWith('seismic-device-http.');
-      expect((await overHttps('/api/projects')).status).toBe(401);
+      expect((await overHttps('/api/v1/projects')).status).toBe(401);
       jar.set(httpsName, https).delete(httpName);
       
       expect(cookies(false)).toBe('');
-      const sent = (cookie: string) => fetch(new URL('/api/projects', other.url), { headers: { host: NAME, 'x-forwarded-for': '100.64.0.7', 'x-forwarded-host': NAME, 'x-forwarded-proto': 'http', 'user-agent': IPHONE, cookie } });
+      const sent = (cookie: string) => fetch(new URL('/api/v1/projects', other.url), { headers: { host: NAME, 'x-forwarded-for': '100.64.0.7', 'x-forwarded-host': NAME, 'x-forwarded-proto': 'http', 'user-agent': IPHONE, cookie } });
       expect((await sent(`${httpsName}=${https.value}`)).status).toBe(401);
       expect((await sent(`${httpName}=${https.value}`)).status).toBe(401);
       expect((await sent(`${httpName}=${http.value}`)).status).toBe(200);
@@ -752,7 +752,7 @@ describe('pairing', () => {
       const newer = cookieOf(await viaTailnet(await link()));
       const first = cookieOf(await viaTailnet(await link(), { cookie: newer }));
       const current = cookieOf(await viaTailnet(await link(), { cookie: first }));
-      expect((await viaTailnet('/api/projects', { cookie: current })).status).toBe(200);
+      expect((await viaTailnet('/api/v1/projects', { cookie: current })).status).toBe(200);
 
       const renewal = await link();
       const cookies = `${older}; ${newer}`;
@@ -786,7 +786,7 @@ describe('pairing', () => {
       expect(opened.headers.get('set-cookie')).toContain('HttpOnly');
       const cookie = cookieOf(opened);
       expect(cookie).toStartWith('seismic-device-https.');
-      expect((await viaTailnet('/api/projects', { cookie })).status).toBe(200);
+      expect((await viaTailnet('/api/v1/projects', { cookie })).status).toBe(200);
       const v = await view();
       expect(v.devices.map((d) => d.name)).toEqual(['iPhone · Safari']);
       expect(v.pairing?.paired?.name).toBe('iPhone · Safari');
@@ -841,7 +841,7 @@ describe('pairing', () => {
       expect(traded.status).toBe(200);
       const opened = await viaTailnet(await linkOf(traded));
       expect(opened.status).toBe(303);
-      expect((await viaTailnet('/api/projects', { cookie: cookieOf(opened) })).status).toBe(200);
+      expect((await viaTailnet('/api/v1/projects', { cookie: cookieOf(opened) })).status).toBe(200);
     });
 
     test('"Pair again" with a fresh code: a window already paired keeps its device entry and gets a new credential', async () => {
@@ -852,8 +852,8 @@ describe('pairing', () => {
       expect(again.status).toBe(303);
       const renewed = cookieOf(again);
       expect(renewed).toMatch(/^seismic-device-https\.[0-9a-f]{24}=/);
-      expect((await viaTailnet('/api/projects', { cookie: renewed })).status).toBe(200);
-      expect((await viaTailnet('/api/projects', { cookie })).status).toBe(401);
+      expect((await viaTailnet('/api/v1/projects', { cookie: renewed })).status).toBe(200);
+      expect((await viaTailnet('/api/v1/projects', { cookie })).status).toBe(401);
       expect((await view()).devices.map((d) => d.id)).toEqual([id]);
     });
 
@@ -869,7 +869,7 @@ describe('pairing', () => {
       
       expect((await viaTailnet('/pair?token=nothing-of-ours', { cookie })).status).toBe(401);
       expect((await viaTailnet(first, { cookie })).status).toBe(303);
-      expect((await viaTailnet('/api/projects', { cookie })).status).toBe(200);
+      expect((await viaTailnet('/api/v1/projects', { cookie })).status).toBe(200);
     });
 
     test('a code traded for a link goes from "Connect a device" once the link has expired unused, and a new code comes', async () => {
@@ -916,7 +916,7 @@ describe('pairing', () => {
       clock += 1;
       
       expect((await viaTailnet(link, { cookie })).status).toBe(401);
-      expect((await viaTailnet('/api/projects', { cookie })).status).toBe(200);
+      expect((await viaTailnet('/api/v1/projects', { cookie })).status).toBe(200);
     });
 
     test('a link is built only on an address that is one of Seismic\'s as a whole, and the code is not spent otherwise', async () => {
@@ -965,7 +965,7 @@ describe('pairing', () => {
       }
       const opened = await viaTailnet(link);
       expect(opened.status).toBe(303);
-      expect((await viaTailnet('/api/projects', { cookie: cookieOf(opened) })).status).toBe(200);
+      expect((await viaTailnet('/api/v1/projects', { cookie: cookieOf(opened) })).status).toBe(200);
     });
 
     test('two Seismics on one host, each paired through the shell, the links opened in one cookie jar: each keeps its own pairing', async () => {
@@ -1010,11 +1010,11 @@ describe('pairing', () => {
         const [aCookie, bCookie] = [...jar.keys()] as [string, string];
         expect(aCookie).toMatch(/^seismic-device-https-8443\.[0-9a-f]{24}$/);
         expect(bCookie).toMatch(/^seismic-device-https-9443\.[0-9a-f]{24}$/);
-        expect((await window(a, '/api/projects')).status).toBe(200);
-        expect((await window(b, '/api/projects')).status).toBe(200);
+        expect((await window(a, '/api/v1/projects')).status).toBe(200);
+        expect((await window(b, '/api/v1/projects')).status).toBe(200);
         
-        expect((await to(a, '/api/projects', { cookie: `${bCookie}=${jar.get(bCookie)}` })).status).toBe(401);
-        expect((await to(b, '/api/projects', { cookie: `${aCookie}=${jar.get(aCookie)}` })).status).toBe(401);
+        expect((await to(a, '/api/v1/projects', { cookie: `${bCookie}=${jar.get(bCookie)}` })).status).toBe(401);
+        expect((await to(b, '/api/v1/projects', { cookie: `${aCookie}=${jar.get(aCookie)}` })).status).toBe(401);
         
         const before = jar.get(bCookie);
         await pairThroughShell(a);
@@ -1025,8 +1025,8 @@ describe('pairing', () => {
         await pairThroughShell(a);
         expect([...jar.keys()].filter((n) => n.startsWith('seismic-device-https-8443'))).toHaveLength(1);
         expect(jar.get(bCookie)).toBe(before);
-        expect((await window(a, '/api/projects')).status).toBe(200);
-        expect((await window(b, '/api/projects')).status).toBe(200);
+        expect((await window(a, '/api/v1/projects')).status).toBe(200);
+        expect((await window(b, '/api/v1/projects')).status).toBe(200);
         expect(await seismics[a].devices()).toHaveLength(1);
         expect(await seismics[b].devices()).toHaveLength(1);
       } finally {
@@ -1197,7 +1197,7 @@ describe('on another address', () => {
     expect(signed.status).toBe(303);
     const cookie = cookieOf(signed);
     expect(cookie).toStartWith(`seismic-device-http-${server.port}.`);
-    expect((await there(`${at}/api/projects`, { cookie })).status).toBe(200);
+    expect((await there(`${at}/api/v1/projects`, { cookie })).status).toBe(200);
     
     expect((await there(`${at}/api/v1/access/pair`, { cookie, origin: at, 'sec-fetch-site': 'same-origin' }, { method: 'POST' })).status).toBe(403);
     expect((await there(link)).status).toBe(401);

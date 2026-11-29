@@ -856,11 +856,19 @@ export const isSitePath = (path: string) => path === '' || /^[a-z0-9][a-z0-9-]{0
 export function sitePaths(home: string, site: Pick<DemoSite, 'url'>, secret?: string): string[] {
   const file = join(siteBase(home, site as DemoSite), 'site', secret ? `${secret}/${MANIFEST}` : MANIFEST);
   try {
-    return Object.keys((JSON.parse(readFileSync(file, 'utf8')) as Manifest).paths ?? {});
+    const st = statSync(file);
+    const stamp = `${st.mtimeMs}:${st.size}`;
+    const known = pathsRead.get(file);
+    if (known?.stamp === stamp) return known.paths;
+    const paths = Object.keys((JSON.parse(readFileSync(file, 'utf8')) as Manifest).paths ?? {});
+    pathsRead.set(file, { stamp, paths });
+    return paths;
   } catch {
     return [];
   }
 }
+
+const pathsRead = new Map<string, { stamp: string; paths: string[] }>();
 /** A path inside a page's directory. */
 const isPath = (f: string) => f.split('/').every((p) => p && p !== '.' && p !== '..' && !p.includes('\\'));
 const hashOf = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
