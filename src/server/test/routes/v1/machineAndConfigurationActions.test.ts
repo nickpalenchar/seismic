@@ -21,3 +21,14 @@ test('a Seismic without a machine setup refuses the harness routes', async () =>
   expect(await code(await server.send('PUT', '/api/v1/harnesses', { harness: 'codex', connected: true }))).toEqual([404, 'noConfiguration']);
   expect(await code(await server.send('GET', '/api/v1/harnesses/availability'))).toEqual([404, 'noConfiguration']);
 });
+
+test("the owner adds a card to a project, and a project's settings need a configuration", async () => {
+  const id = server.shop().id;
+  const { card } = (await (await server.send('POST', `/api/v1/projects/${id}/cards`, { title: 'Added', x: 0, y: 0 })).json()) as { card: { id: string; title: string } };
+  expect(card.title).toBe('Added');
+  expect(server.shop().board.item(card.id)?.title).toBe('Added');
+  expect(await code(await server.send('POST', '/api/v1/projects/nope/cards', { title: 'X', x: 0, y: 0 }))).toEqual([404, 'unknownProject']);
+  expect(await code(await server.send('POST', `/api/v1/projects/${id}/cards`, { title: 'x', x: 'links', y: 0 }))).toEqual([400, 'invalid']);
+  expect(await code(await server.send('GET', `/api/v1/projects/${id}/settings`))).toEqual([404, 'noConfiguration']);
+  expect(await code(await server.send('PUT', `/api/v1/projects/${id}/settings`, {}))).toEqual([404, 'noConfiguration']);
+});

@@ -1,7 +1,9 @@
-import type { ModelInfo } from '../../core/types';
+import type { Harness, ModelInfo, ProjectSettingsView } from '../../core/types';
 import type { Config } from '../config';
 import { NotFound } from '../notFound';
 import type { OwnerSettings } from '../ownerSettings';
+import type { ProjectRuntime } from '../project';
+import { agentsView } from '../settings';
 
 export type AgentHarness = 'codex' | 'agy';
 
@@ -21,6 +23,17 @@ export class ConfigurationService {
   async getConfig(): Promise<Config> {
     if (!this.config) throw new NotFound('noConfiguration', 'this Seismic runs without a configuration of its own');
     return this.config;
+  }
+
+  /** A project's own settings, the agents' models of the configuration they fall back on, and the connected harnesses (none known without a machine setup). */
+  async getProjectSettings(project: ProjectRuntime, harnesses: Harness[] | undefined): Promise<ProjectSettingsView> {
+    const config = await this.getConfig();
+    return { settings: project.settings(), agents: agentsView(config.home).agents, harnesses };
+  }
+
+  /** Saves some of a project's own settings into the configuration; they apply at once. */
+  async saveProjectSettings(project: ProjectRuntime, input: unknown): Promise<void> {
+    await (await this.getConfig()).saveProject(project.id, input);
   }
 
   /** The owner's system-level settings. */

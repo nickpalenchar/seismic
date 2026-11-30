@@ -15,8 +15,7 @@ import { Archive, Bot, Cog, BrickWall, ChevronLeft, ChevronRight, CircleX, Film,
 import { type KeyboardEvent, type ReactNode, useContext, useEffect, useId, useRef, useState } from 'react';
 import type { AgentRole, ConfigProblem, ConfigProblemCode, ProjectAgents, ProjectSettings, ProjectSettingsView } from '../../core/types';
 import { SUGGEST_TOGGLES, suggestToggles, type SuggestToggle } from '../../core/labels';
-import { api } from '../api';
-import { archiveProject, getAgentModels, getHarnessAvailability } from '../clients/seismic';
+import { archiveProject, getAgentModels, getHarnessAvailability, getProjectSettings, saveProjectSettings } from '../clients/seismic';
 import { AdapterSetup, CardArchiveField, Head, ModelFeedbackDocs, PlanBaselineField, ProjectSiteField, REPO_SETTING_GROUPS, RepoProblems, RepoSettingRows, repoName, repoSettingsAt, RightClickField, ShareSettings, type Takeover, workPlace, Workstations } from '../config';
 import { cfgGroupClass, cfgGroupHeadClass, settingsSheetClass } from '../configClasses';
 import { Docked, sheetTitleClass } from '../docked';
@@ -94,7 +93,7 @@ export function ProjectSettingsBody({ project, name, homePath, on, covered, onAd
   useEffect(() => {
     if (!on || covered) return;
     setStatus('');
-    api.projectSettings(project).then(setView, (e) => setStatus(failText(e)));
+    getProjectSettings(project).then(setView, (e) => setStatus(failText(e)));
   }, [on, covered, project]);
   useEffect(() => {
     if (!on || covered) return;
@@ -160,7 +159,7 @@ export function ProjectSettingsBody({ project, name, homePath, on, covered, onAd
     setBusy(true);
     setStatus('');
     try {
-      setView(await api.saveProjectSettings(project, s));
+      setView(await saveProjectSettings(project, s));
     } catch (e) {
       setView(before);
       setStatus(failText(e));

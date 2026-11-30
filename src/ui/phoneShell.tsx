@@ -7,8 +7,8 @@ import { activeMergeCard } from '../core/merge';
 import { useRatePrompt } from './feedback';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { type ProjectInfo, type CardPatch, type Item, nameless, needsYou, openQuestions } from '../core/types';
-import { api, beforeReload, cardsOn, onNotice, setProject, type Where } from './api';
-import { actCard, patchCard, removeCard, restoreCard } from './clients/seismic';
+import { beforeReload, cardsOn, onNotice, setProject, type Where } from './api';
+import { actCard, createCard, patchCard, removeCard, restoreCard } from './clients/seismic';
 import { inboxEntries, readMark } from '../core/inbox';
 import { useInboxRead } from './inboxRead';
 import { type ActDone, Detail, type Pending, TalkElsewhere, useEvents } from './detail';
@@ -320,7 +320,7 @@ export function usePhoneShell(loaded: ProjectInfo[]) {
     setMaking(true);
     try {
       
-      const card = await api.create({ title: '' });
+      const card = await createCard({ title: '' });
       beingWritten.add(card.id);
       setMade(card.id);
     } catch (e) {

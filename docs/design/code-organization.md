@@ -200,6 +200,8 @@ Represents endpoints that are registered to the server, which can be called in a
     candidate; `{ checked }`), `retry`, `trust` and `share-settings` (`{ shared }`). The agent harnesses are
     `/api/v1/harnesses` (`GET`, `PUT { harness, connected }`) and `/harnesses/availability`, through
     `MachineService`; the owner's feedback on every project is `GET /api/v1/feedback`.
+  - A project's cards are added with `POST /api/v1/projects/:projectId/cards` (`{ card }`), and its own settings are
+    `GET` and `PUT /api/v1/projects/:projectId/settings` (`{ projectSettings }`), through `ConfigurationService`.
   - What the owner does to a whole project is under `/api/v1/projects/:projectId`: `pause`, `resume`, `restart`,
     `archive` (leave the configuration), `cards/archive` (`GET` its archive, `POST` archives the finished cards)
     and `reshare` (`POST`, `DELETE`, and `reshare/stop`).

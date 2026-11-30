@@ -10,7 +10,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { afterAttachments } from './attachmentSwitch';
 import { prepareSessionHandOver, sessionWithDrafts } from './draftSession';
 import { type Place, placeParam } from '../core/layout';
-import type { ProjectReposView, RepoConfig, ActivityPage, CloudPreset, ProjectInfo, ProjectSnapshot, ClientMessage, DemoSettings, DemoSettingsView, DemoVoiceCheck, ProjectDemoSiteState, DemoSitesView, GithubRepoList, GithubRepoView, TagProposalJob, PageTags, NarrationLanguage, FirstProject, GitSetupPreview, MachineItem, MachineSectionId, MachineView, SetupCheck, SetupFolder, SetupRepoCheck, VoiceSetupView, CardEvent, Item, NewCard, Notice, OwnerHold, PendingRestart, ServerMessage, SourceUpdate, SpotInput, TalkRef, AppUpdate, Usage, Waiting, ProjectSettings, ProjectSettingsView, DeveloperView } from '../core/types';
+import type { ProjectReposView, RepoConfig, ActivityPage, CloudPreset, ProjectInfo, ProjectSnapshot, ClientMessage, DemoSettings, DemoSettingsView, DemoVoiceCheck, ProjectDemoSiteState, DemoSitesView, GithubRepoList, GithubRepoView, TagProposalJob, PageTags, NarrationLanguage, FirstProject, GitSetupPreview, MachineItem, MachineSectionId, MachineView, SetupCheck, SetupFolder, SetupRepoCheck, VoiceSetupView, CardEvent, Item, Notice, OwnerHold, PendingRestart, ServerMessage, SourceUpdate, SpotInput, TalkRef, AppUpdate, Usage, Waiting, DeveloperView } from '../core/types';
 import type { Wish } from '../core/wish';
 import { sameJson } from './sameJson';
 import { noteMessage, watchPageStalls } from './stalls';
@@ -25,12 +25,6 @@ export function onAgentSettingsChange(listener: () => void) {
 /** The agents' settings were saved: what shows their models reads them again. */
 export function agentSettingsSaved() {
   agentSettingsEvents.dispatchEvent(new Event('change'));
-}
-
-async function saveAgentSettings<T>(path: string, body: unknown): Promise<T> {
-  const saved = await call<T>('PUT', path, body);
-  agentSettingsSaved();
-  return saved;
 }
 
 /** A request the server refused; `code` picks the owner's text, the message is the server's detail. */
@@ -198,16 +192,10 @@ export const api = {
   /** Seismic's key for pushes, and whether this device gets them. */
   push: () => call<{ key: string; on: boolean }>('GET', '/api/push'),
   subscribe: (subscription: PushSubscriptionJSON) => call<void>('PUT', '/api/push', subscription),
-  /** A project's own settings, and Configuration's models they fall back on. */
-  projectSettings: (project: string) => call<ProjectSettingsView>('GET', `/api/c/${encodeURIComponent(project)}/settings`),
-  /** Saves some of a project's own settings (`{ agents }`, `{ suggest }` …) into the configuration. */
-  saveProjectSettings: (project: string, s: ProjectSettings) => saveAgentSettings<ProjectSettingsView>(`/api/c/${encodeURIComponent(project)}/settings`, s),
   /** A project's repositories as configured, with their check, for its settings sheet. */
   projectRepos: (project: string) => call<ProjectReposView>('GET', `/api/c/${encodeURIComponent(project)}/repos`),
   /** Saves one repository's entry (named by its path) from the settings sheet; it applies at once. */
   saveProjectRepo: (project: string, repo: RepoConfig) => call<ProjectReposView>('PUT', `/api/c/${encodeURIComponent(project)}/repos`, repo),
-  /** The settings of the shown project, with Configuration's models as the base of its own. */
-  shownProjectSettings: () => call<ProjectSettingsView>('GET', at('/settings')),
   /** The setup assistant's list: what Seismic needs on this machine; `sections`: only those, all where left out. */
   setup: (sections?: readonly MachineSectionId[]) => call<MachineView>('GET', `/api/setup${sections ? `?sections=${sections.join(',')}` : ''}`),
   setupInstall: (section: MachineSectionId, id: MachineItem['id']) => call<MachineView>('POST', '/api/setup/install', { section, id }),
@@ -263,7 +251,6 @@ export const api = {
   installUpdate: () => call<{ updating: boolean }>('POST', '/api/app-update/install'),
   /** Fast-forwards the checkout Seismic runs from to its upstream; Seismic then restarts with the new code once the workers paused. */
   pullSource: () => call<{ source: SourceUpdate | null }>('POST', '/api/source-update/pull'),
-  create: (c: NewCard) => call<Item>('POST', at('/cards'), c),
   
   /** The card that writes a repository's settings for everyone, on the project it belongs to (not necessarily the shown one). */
   adapterSetup: (project: string, repo: string) => call<Item>('POST', `/api/c/${encodeURIComponent(project)}/adapter-setup`, { repo }),

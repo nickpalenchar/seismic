@@ -5,7 +5,7 @@ import { extensionSettings, serverExtensions as extensions } from '../extensions
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir, userInfo } from 'node:os';
 import { join, resolve } from 'node:path';
-import { type ActivityPage, agentListens, type ProjectInfo, type ProjectSettingsView, type ClientMessage, type DeveloperView, type Harness, type Item, type MachineSectionId, type NewCard, type PageTags, type PendingRestart, type ServerMessage, type SpotInput, type TalkRef, isTalkRef, MAX_FILE_BYTES, needsYou, type Waiting, waitingIn } from '../core/types';
+import { type ActivityPage, agentListens, type ProjectInfo, type ClientMessage, type DeveloperView, type Harness, type Item, type MachineSectionId, type PageTags, type PendingRestart, type ServerMessage, type SpotInput, type TalkRef, isTalkRef, MAX_FILE_BYTES, needsYou, type Waiting, waitingIn } from '../core/types';
 import { uiRoutes } from './ui';
 import type { DevUi, HmrSocket } from './devUi';
 import { guarded, LOCAL_HOSTS, refusal } from './access';
@@ -47,7 +47,7 @@ import { servePdfjs } from './pdfjs';
 import { Tailscale } from './tailscale';
 import { codexModels } from './llms/harnesses/codex';
 import { agyModels } from './llms/harnesses/agy';
-import { savedHarnesses, agentsView, ownerLanguage } from './settings';
+import { savedHarnesses, ownerLanguage } from './settings';
 import { proposeTags, TagProposals } from './llms/agents/agentJobs/tagProposal';
 import { parseTagLines, tagLines } from '../core/page-tags';
 import { expandHome, readDemoSettings } from '../../plugin/skills/demo/lib/settings.ts';
@@ -573,14 +573,6 @@ export function serve(
       
       
       
-      '/api/c/:project/settings': {
-        GET: on((c) => (config ? { settings: c.settings(), agents: agentsView(config.home).agents, harnesses: machine?.harnesses() } satisfies ProjectSettingsView : notFound())),
-        PUT: on(async (c, req) => {
-          if (!config) return notFound();
-          await config.saveProject(c.id, await req.json());
-          return { settings: c.settings(), agents: agentsView(config.home).agents, harnesses: machine?.harnesses() } satisfies ProjectSettingsView;
-        }),
-      },
       
       '/api/c/:project/repos': {
         GET: on((c) => (config ? config.projectView(c.id) : notFound())),
@@ -708,7 +700,6 @@ export function serve(
       
       
       '/api/c/:project/project': { GET: on((c) => c.board.snapshot()) },
-      '/api/c/:project/cards': { POST: on(async (c, req) => c.board.create((await req.json()) as NewCard, undefined, 'owner')) },
       
       '/api/c/:project/adapter-setup': { POST: on(async (c, req) => c.adapterSetupCard(String(((await req.json()) as { repo?: unknown }).repo))) },
       

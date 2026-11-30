@@ -95,7 +95,7 @@ describe('refused requests', () => {
     
     expect(await codeOf(post(`/api/v1/cards/${c.id}/message`, "{"))).toBe('invalid');
     expect((await post(api(`/cards/${c.id}/act`), JSON.stringify({ action: 'stop' }))).status).toBe(404);
-    expect(await codeOf(post(api('/cards'), JSON.stringify({ title: 'x', x: 'links', y: 0 })))).toBe('invalid');
+    expect(await codeOf(post('/api/v1/projects/main/cards', JSON.stringify({ title: 'x', x: 'links', y: 0 })))).toBe('invalid');
   });
 
   test('a Seismic without a configuration of its own has no settings or configuration to show', async () => {
@@ -124,7 +124,7 @@ describe('who may', () => {
   const at = (path: string, headers: Record<string, string>, init: RequestInit = {}) => fetch(new URL(path, server.url), { ...init, headers });
   
   const newCard = (headers: Record<string, string>) =>
-    at(api('/cards'), { 'content-type': 'text/plain', ...headers }, { method: 'POST', body: JSON.stringify({ title: 'Fremd', x: 0, y: 0 }) });
+    at('/api/v1/projects/main/cards', { 'content-type': 'text/plain', ...headers }, { method: 'POST', body: JSON.stringify({ title: 'Fremd', x: 0, y: 0 }) });
   const own = () => server.url.origin;
   const opens = (headers: Record<string, string>) =>
     new Promise<boolean>((done) => {
@@ -174,7 +174,7 @@ describe('who may', () => {
     
     const link = { 'sec-fetch-site': 'cross-site', 'sec-fetch-mode': 'navigate', 'sec-fetch-dest': 'document' };
     expect((await at('/', link)).status).toBe(200);
-    expect((await at(api('/cards'), link)).status).toBe(403);
+    expect((await at('/api/v1/projects/main/cards', link)).status).toBe(403);
     expect((await at('/', link, { method: 'POST' })).status).toBe(403);
     expect((await at('/', { host: 'rebound.evil.example' })).status).toBe(421);
     expect((await at('/nothing', { host: 'rebound.evil.example' })).status).toBe(421);
@@ -255,7 +255,7 @@ describe('only the owner', () => {
   const link = async (next?: string, once = false) => ((await (await post('/api/login-link', JSON.stringify({ ...(next ? { next } : {}), ...(once ? { once } : {}) }))).json()) as { url: string }).url;
 
   test('nothing without the key: not the API, not the page, not the WebSocket', async () => {
-    const res = await bare(api('/cards'), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: 'Fremd', x: 0, y: 0 }) });
+    const res = await bare('/api/v1/projects/main/cards', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: 'Fremd', x: 0, y: 0 }) });
     expect(res.status).toBe(401);
     expect(((await res.json()) as { code: string }).code).toBe('notOwner');
     expect((await bare('/api/demo-settings/sample', { method: 'POST', body: JSON.stringify({ voice: 'command', command: 'touch /tmp/x' }) })).status).toBe(401);
@@ -447,11 +447,11 @@ describe('groups', () => {
     const canvas = board.createCanvas('Checkout');
     const member = board.create({ title: 'Existing card', canvas: canvas.id });
     const group = board.createGroup('Payments', [member.id]);
-    const create = (fields: object) => post(api('/cards'), JSON.stringify({ title: 'New card', ...fields }));
+    const create = (fields: object) => post('/api/v1/projects/main/cards', JSON.stringify({ title: 'New card', ...fields }));
 
     const response = await create({ canvas: canvas.id, group: group.id, x: 120, y: 240 });
     expect(response.status).toBe(200);
-    const created = (await response.json()) as Item;
+    const { card: created } = (await response.json()) as { card: Item };
     expect(created).toMatchObject({ canvas: canvas.id, group: group.id, x: 120, y: 240 });
     expect(board.snapshot().items.find((i) => i.id === created.id)?.group).toBe(group.id);
     expect(await codeOf(create({ canvas: canvas.id, group: 'missing' }))).toBe('unknownGroup');
@@ -825,14 +825,14 @@ describe('screenshots', () => {
 
   test("a card keeps its task's screenshots; unknown ones are refused", async () => {
     const { id } = (await (await upload(png)).json()) as { id: string };
-    const res = await post(api('/cards'), JSON.stringify({ title: 'Seite bricht um', x: 0, y: 0, images: [id] }));
-    const c = (await res.json()) as { id: string };
+    const res = await post('/api/v1/projects/main/cards', JSON.stringify({ title: 'Seite bricht um', x: 0, y: 0, images: [id] }));
+    const { card: c } = (await res.json()) as { card: { id: string } };
     expect(board.item(c.id)!.images).toEqual([id]);
     const patch = (p: unknown) => fetch(new URL(`/api/v1/cards/${c.id}`, server.url), { method: 'PATCH', body: JSON.stringify(p) });
     expect((await patch({ images: [] })).status).toBe(200);
     expect(board.item(c.id)!.images).toBeUndefined();
     expect(await codeOf(patch({ images: ['0000.png'] }))).toBe('invalid');
-    expect(await codeOf(post(api('/cards'), JSON.stringify({ title: 'x', x: 0, y: 0, images: 'a.png' })))).toBe('invalid');
+    expect(await codeOf(post('/api/v1/projects/main/cards', JSON.stringify({ title: 'x', x: 0, y: 0, images: 'a.png' })))).toBe('invalid');
   });
 
   test("a typed command's screenshots go to the Koordinator and to the cards it creates or concerns", async () => {
@@ -1397,7 +1397,7 @@ describe('projects that start and stop while Seismic runs', () => {
     set.apply([], []);
     await until(() => closed);
     expect(projectLists().at(-1)).toMatchObject({ projects: [{ id: 'main' }] });
-    expect((await post('/api/c/andere/cards', JSON.stringify({ title: 'X', x: 0, y: 0 }))).status).toBe(404);
+    expect((await post('/api/v1/projects/andere/cards', JSON.stringify({ title: 'X', x: 0, y: 0 }))).status).toBe(404);
     ws.close();
   });
 });

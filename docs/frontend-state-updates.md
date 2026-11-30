@@ -238,7 +238,7 @@ owner's machine has:
   not the server's: the notifications switch, say, has no pending state and moves only with the
   answer (after the browser's permission prompt, when it asks).
 - The saves that rewrite the configuration are slow: the sheet's Save (`PUT /api/config`, 0.5–1.5 s
-  with nothing changed), a project's own settings (`PUT /api/c/:project/settings`, the bar's
+  with nothing changed), a project's own settings (`PUT /api/v1/projects/:projectId/settings`, the bar's
   sliders: about 1 s alone; three in a row answered after 0.9 s, 8 s and 16 s, as they queue), a
   repository saved from the project sheet, and taking a setting over into a repository.
 - Where the time goes: `Config.save` checks the configuration twice (git reads of every repository,

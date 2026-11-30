@@ -3,8 +3,8 @@ import { ChevronDown, CircleAlert } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { AGENT_DEFAULTS, AGENT_EFFORTS, catalogModel, modelEffort, modelEfforts, harnessChoice, projectAgentSetting, withAgyBase, type AgentEffort, type AgentModel, type AgentIdentity, type AgentRole, type AgentSetting, type ModelInfo, type Harness } from '../core/types';
 import { catalogDefault, DefaultEffort, HarnessOptions, modelLabel, ModelOptions, useConnectedHarnesses } from './agentOptions';
-import { ApiError, api, onAgentSettingsChange } from './api';
-import { getAgentModels } from './clients/seismic';
+import { ApiError, onAgentSettingsChange } from './api';
+import { getAgentModels, getProjectSettings } from './clients/seismic';
 import { updateDraft, useDraft, type StartAgentChoice } from './draft';
 import { failText, t } from './strings';
 import { Button, type ButtonVariant, LinkButton } from './components/button';
@@ -17,7 +17,7 @@ export const startAgentMain = 'start-agent-main flex flex-col items-center justi
 export const startAgentModel = 'start-agent-model text-2xs font-normal opacity-85 whitespace-nowrap';
 
 /** What the role starts with on the shown project. */
-const projectDefault = (role: AgentRole) => api.shownProjectSettings().then((v) => ({
+const projectDefault = (role: AgentRole) => getProjectSettings().then((v) => ({
   setting: projectAgentSetting(role, v.agents[role], v.settings.agents, v.harnesses),
   harnesses: v.harnesses,
 }));

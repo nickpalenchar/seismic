@@ -4,7 +4,7 @@
 
 
 import type { CardDiff } from '../../core/diff';
-import type { AgentSetting, Canvas, CardAction, CardEvent, Feedback, FeedbackAnswer, PlanHistory, Skill, Group, ManualAnchor, CardPatch, ChatElsewhere, ModelInfo, ConfigSaved, ConfigView, ConfigChecked, Harness, HarnessAvailability, RepoTrust, SettingsShared, AccessView, AwayView, Pairing, RemoteSetting, Item, OwnerSetting, OwnerSettingChanges, OwnerSettingViews, ProjectConfig } from '../../core/types';
+import type { AgentSetting, Canvas, CardAction, CardEvent, Feedback, FeedbackAnswer, PlanHistory, Skill, Group, ManualAnchor, CardPatch, ChatElsewhere, ModelInfo, ConfigSaved, ConfigView, ConfigChecked, NewCard, ProjectSettings, ProjectSettingsView, Harness, HarnessAvailability, RepoTrust, SettingsShared, AccessView, AwayView, Pairing, RemoteSetting, Item, OwnerSetting, OwnerSettingChanges, OwnerSettingViews, ProjectConfig } from '../../core/types';
 import { agentSettingsSaved, call, cardBack, cardRemoved, cardSaved, projectOf, shownProject, snapshotsOf } from '../api';
 
 
@@ -256,6 +256,21 @@ export const setHarness = async (harness: Harness, connected: boolean): Promise<
   agentSettingsSaved();
   return harnesses;
 };
+
+/** A project's own settings, and Configuration's models they fall back on (the shown project's without `project`). */
+export const getProjectSettings = async (project = shownProject()): Promise<ProjectSettingsView> =>
+  (await call<{ projectSettings: ProjectSettingsView }>('GET', `/api/v1/projects/${encodeURIComponent(project)}/settings`, undefined, false, TIMEOUT_MS)).projectSettings;
+
+/** Saves some of a project's own settings (`{ agents }`, `{ suggest }` …) into the configuration; what shows the agents' models reads them again. */
+export const saveProjectSettings = async (project: string, settings: ProjectSettings): Promise<ProjectSettingsView> => {
+  const { projectSettings } = await call<{ projectSettings: ProjectSettingsView }>('PUT', `/api/v1/projects/${encodeURIComponent(project)}/settings`, settings, false, TIMEOUT_MS);
+  agentSettingsSaved();
+  return projectSettings;
+};
+
+/** The owner adds a card to the shown project. */
+export const createCard = async (card: NewCard): Promise<Item> =>
+  (await call<{ card: Item }>('POST', `/api/v1/projects/${encodeURIComponent(shownProject())}/cards`, card, false, TIMEOUT_MS)).card;
 
 /** The card's events, oldest first. */
 export const getCardEvents = async (id: string): Promise<CardEvent[]> => (await call<{ events: CardEvent[] }>('GET', `${getCardById(id)}/events`, undefined, false, TIMEOUT_MS)).events;

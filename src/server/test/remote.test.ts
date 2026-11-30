@@ -239,7 +239,7 @@ describe('pairing', () => {
     expect(page.status).toBe(200);
     expect(await page.text()).toContain('<html');
     
-    const card = await viaTailnet('/api/c/main/cards', { cookie, origin: `https://${NAME}`, 'sec-fetch-site': 'same-origin', 'content-type': 'application/json' }, { method: 'POST', body: JSON.stringify({ title: 'Vom Telefon', x: 0, y: 0 }) });
+    const card = await viaTailnet('/api/v1/projects/main/cards', { cookie, origin: `https://${NAME}`, 'sec-fetch-site': 'same-origin', 'content-type': 'application/json' }, { method: 'POST', body: JSON.stringify({ title: 'Vom Telefon', x: 0, y: 0 }) });
     expect(card.status).toBe(200);
     const ws = await opens({ host: NAME, 'x-forwarded-for': '100.64.0.7', 'x-forwarded-proto': 'https', origin: `https://${NAME}`, cookie });
     expect(ws).not.toBeNull();
@@ -1084,9 +1084,9 @@ describe('pairing', () => {
     const id = (await view()).devices[0]!.id;
     expect((await viaTailnet(`/api/v1/access/devices/${id}`, own, { method: 'DELETE' })).status).toBe(403);
     
-    expect((await viaTailnet('/api/c/main/cards', { ...own, origin: 'https://evil.example', 'sec-fetch-site': 'cross-site' }, { method: 'POST', body: '{}' })).status).toBe(403);
+    expect((await viaTailnet('/api/v1/projects/main/cards', { ...own, origin: 'https://evil.example', 'sec-fetch-site': 'cross-site' }, { method: 'POST', body: '{}' })).status).toBe(403);
     
-    expect((await viaTailnet('/api/c/main/cards', { ...own, origin: `http://${NAME}` }, { method: 'POST', body: '{}' })).status).toBe(403);
+    expect((await viaTailnet('/api/v1/projects/main/cards', { ...own, origin: `http://${NAME}` }, { method: 'POST', body: '{}' })).status).toBe(403);
   });
 });
 

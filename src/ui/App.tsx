@@ -25,7 +25,7 @@ import { type ActDone, Detail, type Pending } from './detail';
 import { Cards, KoordinatorAgent } from './message';
 import { motionMs, reducedMotion, sizeSettled } from './motion';
 import type { Heard, Where } from './api';
-import { getConfiguration, getConfigurationCheck, retryConfiguration, actCard, archiveCard, archiveDoneCards, getArchivedCards, assignCards, createGroup, endGroup, dequeueCard, getAgentModels, moveToCanvas, patchCard, removeCard, restoreCard, setDependency, startCardAgent, unarchiveCard } from './clients/seismic';
+import { createCard, getConfiguration, getConfigurationCheck, getProjectSettings, retryConfiguration, actCard, archiveCard, archiveDoneCards, getArchivedCards, assignCards, createGroup, endGroup, dequeueCard, getAgentModels, moveToCanvas, patchCard, removeCard, restoreCard, setDependency, startCardAgent, unarchiveCard } from './clients/seismic';
 import { replyOn, setReply } from './reply';
 import { ArchiveView } from './archive';
 import { CardSearch } from './cardSearch';
@@ -870,7 +870,7 @@ function Project({
     return () => { active = false; };
   }, [snapshot.project.id, configRevs]);
   useEffect(() => void getAgentModels('codex').catch(() => {}), [snapshot.project.id]);
-  useEffect(() => void api.shownProjectSettings().then((v) => (setRightClick(v.settings.rightClick), setModelFeedback(v.settings.modelFeedback)), () => {}), [snapshot.project.id, csOn, cOn, configRevs]);
+  useEffect(() => void getProjectSettings().then((v) => (setRightClick(v.settings.rightClick), setModelFeedback(v.settings.modelFeedback)), () => {}), [snapshot.project.id, csOn, cOn, configRevs]);
   
   const [archived, setArchived] = useState<Item[]>([]);
   const archivedRef = useRef(archived);
@@ -1242,7 +1242,7 @@ function Project({
   /** A new card centred at `world`; `made` runs once it exists, before it opens. */
   async function createAt(world: Pos, { group, made }: { group?: string; made?: (card: Item) => Promise<unknown> } = {}) {
     const [w, h] = CARD_SIZE.task;
-    const card = await api.create({ title: '', x: Math.round(world.x - w / 2), y: Math.round(world.y - h / 2), canvas: canvasRef.current ?? undefined, group });
+    const card = await createCard({ title: '', x: Math.round(world.x - w / 2), y: Math.round(world.y - h / 2), canvas: canvasRef.current ?? undefined, group });
     await made?.(card);
     beingWritten.add(card.id);
     flushSync(() => {

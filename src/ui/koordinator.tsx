@@ -14,7 +14,7 @@ import { agyBaseChoice, chatModelFor, withAgyBase, harnessChoice, projectAgentSe
 import { catalogDefault, ModelOptions } from './agentOptions';
 import { api, onAgentSettingsChange } from './api';
 import { chatLongClosed, chatWentQuiet, markChatClosed } from './chatReopen';
-import { acceptProposal, actCard, addPreference, createChat, getAgentModels, getRecentChat, openChat, readChat, rejectProposal, rejectSetting, reshare, setChatModel, setPreference, stopReshare, stopWaiting, dismissReshare, takeSetting } from './clients/seismic';
+import { getProjectSettings, acceptProposal, actCard, addPreference, createChat, getAgentModels, getRecentChat, openChat, readChat, rejectProposal, rejectSetting, reshare, setChatModel, setPreference, stopReshare, stopWaiting, dismissReshare, takeSetting } from './clients/seismic';
 import { Inline, plain } from './markdown';
 import { AnswerFiles, Body, Continues, Msg, Quote, Reading, ThreadCard } from './message';
 import { type Reply, setReply, talkEv, talkQuote } from './reply';
@@ -165,7 +165,7 @@ export function KoordinatorTalk({ on, project, talk: all, chat, chatModel, chats
     const refresh = () => {
       const request = ++revision;
       setFallback(null);
-      api.projectSettings(project).then((view) => {
+      getProjectSettings(project).then((view) => {
         if (request === revision) setFallback({ project, setting: projectAgentSetting('koordinator', view.agents.koordinator, view.settings.agents, view.harnesses) });
       }).catch(console.error);
     };

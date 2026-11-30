@@ -222,7 +222,7 @@ if (args.includes('--worker')) {
   const artifact = join(dir, 'artifact');
   let card = '';
   await check('worker: a real agent commits and hands over an HTML artifact', async () => {
-    const created = await json(`/api/c/${project}/cards`, {
+    const { card: created } = await json(`/api/v1/projects/${project}/cards`, {
       json: {
         title: 'Add hello.txt',
         body: `Create hello.txt containing "Hello from one file" and commit it. Then make an HTML artifact: ${artifact}/index.html with one heading "Hello". Hand over with ready_for_review, the artifact as the demo (kind html). Nothing else.`,

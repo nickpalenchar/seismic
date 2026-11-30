@@ -15,6 +15,11 @@ export class MachineService {
     return this.requireMachine().harnesses();
   }
 
+  /** The harnesses connected on this machine; none known where this Seismic has no machine setup. */
+  async findHarnesses(): Promise<Harness[] | undefined> {
+    return this.machine?.harnesses();
+  }
+
   /** The connected harnesses and those of them that are ready now. */
   async getHarnessAvailability(): Promise<HarnessAvailability> {
     return this.requireMachine().harnessAvailability();
