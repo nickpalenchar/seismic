@@ -214,7 +214,11 @@ cycling through terminals.
 - **Other devices only over the owner's private network, paired by code** (2026-10-16); rejected: a
   public tunnel or a relay of Seismic's own.
 - **Seismic restarts itself on new code; workers pause themselves at a safe point first**
-  (2026-10-01); rejected: hot reload.
+  (2026-10-01); rejected: hot reload. The server refuses `bun --hot` and `--watch` (2026-11-30):
+  `--hot` evaluates its code again in the same process beside what runs, so every change resumed
+  each worker in a turn once more while the earlier copy went on (five copies of one session in
+  one workstation); `--watch` ends it without its workers. `bun run dev` serves the page with hot
+  reload (`--dev`) and restarts the server under the supervisor (`--restart-on-new-code`).
 - **Shared demos are static sites, one page per card holding its versions** (2026-10-09,
   2026-10-16); rejected: hosting providers in the core, a page per version. A demo site belongs to
   the machine, not to a repository (2026-11-06).

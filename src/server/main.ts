@@ -99,6 +99,11 @@ if (Bun.argv[2] === AGY_BRIDGE_FLAG) {
 
 hideConsoleWindows();
 
+if (process.execArgv.some((a) => a === '--hot' || a === '--watch')) {
+  console.error('Seismic does not run under bun --hot or --watch: start it with `bun start`, or `bun run dev` for a page that reloads itself');
+  process.exit(2);
+}
+
 const { values, positionals } = parseArgs({
   args: Bun.argv.slice(2),
   options: {
@@ -106,6 +111,7 @@ const { values, positionals } = parseArgs({
     name: { type: 'string' },
     port: { type: 'string', default: seismicEnv('PORT') ?? '4417' },
     dev: { type: 'boolean', default: false },
+    'restart-on-new-code': { type: 'boolean', default: false },
     'allowed-hosts': { type: 'string', multiple: true, default: [] },
     workstation: { type: 'string', multiple: true, default: [] },
     
@@ -163,7 +169,7 @@ if (!seismicEnv('SUPERVISED')) {
   }
 }
 
-if (!values.dev && !seismicEnv('SUPERVISED')) {
+if ((!values.dev || values['restart-on-new-code']) && !seismicEnv('SUPERVISED')) {
   let child: ReturnType<typeof Bun.spawn> | undefined;
   
   let stopping = false;
@@ -187,6 +193,7 @@ if (!values.dev && !seismicEnv('SUPERVISED')) {
       
       args = [
         '--config', configFile, '--port', values.port, '--permission-mode', values['permission-mode'],
+        ...(values.dev ? ['--dev', '--restart-on-new-code', ...values['allowed-hosts'].flatMap((h) => ['--allowed-hosts', h])] : []),
         ...(values['idle-workers'] ? ['--idle-workers'] : []),
         ...(values.record ? ['--record', values.record] : []),
         ...(values.replay ? ['--replay', values.replay] : []),

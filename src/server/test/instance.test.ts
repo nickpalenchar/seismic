@@ -139,3 +139,12 @@ test('a second Seismic on the same home ends and says where the first runs; the 
     first.kill('SIGKILL');
   }
 }, 30_000);
+
+test('Seismic refuses to run under bun --hot, which would start it a second time in the same process on every change', async () => {
+  const home = join(dir, 'home');
+  const env = { ...process.env, SEISMIC_HOME: home, SEISMIC_SUPERVISED: '', OBEYA_HOME: undefined, OBEYA_SUPERVISED: undefined };
+  const hot = Bun.spawn([process.execPath, '--hot', join(serverDir, 'main.ts'), '--port', '0', '--idle-workers'], { env, stdout: 'pipe', stderr: 'pipe' });
+  expect(await hot.exited).toBe(2);
+  expect(await new Response(hot.stderr).text()).toContain('does not run under bun --hot');
+  expect(existsSync(join(home, INSTANCE_FILE))).toBe(false);
+}, 30_000);

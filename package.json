@@ -7,7 +7,7 @@
   "scripts": {
     "postinstall": "lefthook install",
     "start": "bun scripts/start.ts",
-    "dev": "bun scripts/start.ts --hot",
+    "dev": "bun scripts/start.ts --dev",
     "start:dev:throwaway": "bun scripts/throwaway.ts",
     "build": "bun scripts/build.ts",
     "build:app": "bun scripts/build-app.ts",

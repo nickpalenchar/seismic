@@ -24,8 +24,8 @@ const root = resolve(import.meta.dir, '..');
 export const isDevCheckout = (dir: string) => /-dev$/.test(basename(dir));
 
 if (import.meta.main) {
-  const hot = process.argv[2] === '--hot';
-  const args = process.argv.slice(hot ? 3 : 2);
+  const devUi = process.argv[2] === '--dev' || process.argv[2] === '--hot';
+  const args = process.argv.slice(devUi ? 3 : 2);
   const dev = isDevCheckout(root);
 
   
@@ -43,7 +43,7 @@ if (import.meta.main) {
     writeFileSync(config, JSON.stringify([{ name: 'Seismic', repos: [{ path: root }] }], null, 2) + '\n');
   }
 
-  const child = Bun.spawn(['bun', ...(hot ? ['--hot', join(root, 'src/server/main.ts'), '--dev'] : [join(root, 'src/server/main.ts')]), ...args], {
+  const child = Bun.spawn(['bun', join(root, 'src/server/main.ts'), ...(devUi ? ['--dev', '--restart-on-new-code'] : []), ...args], {
     cwd: root,
     env,
     stdio: ['inherit', 'inherit', 'inherit'],
