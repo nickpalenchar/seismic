@@ -10,7 +10,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { afterAttachments } from './attachmentSwitch';
 import { prepareSessionHandOver, sessionWithDrafts } from './draftSession';
 import { type Place, placeParam } from '../core/layout';
-import type { ActivityPage, CloudPreset, ProjectInfo, ProjectSnapshot, ClientMessage, DemoSettings, DemoSettingsView, DemoVoiceCheck, DemoSitesView, GithubRepoList, GithubRepoView, TagProposalJob, PageTags, NarrationLanguage, FirstProject, GitSetupPreview, MachineItem, MachineSectionId, MachineView, SetupCheck, SetupFolder, SetupRepoCheck, VoiceSetupView, CardEvent, Item, Notice, OwnerHold, PendingRestart, ServerMessage, SourceUpdate, SpotInput, TalkRef, AppUpdate, Usage, Waiting, DeveloperView } from '../core/types';
+import type { ActivityPage, ProjectInfo, ProjectSnapshot, ClientMessage, DemoSitesView, GithubRepoList, GithubRepoView, TagProposalJob, PageTags, NarrationLanguage, CardEvent, Item, Notice, OwnerHold, PendingRestart, ServerMessage, SourceUpdate, SpotInput, TalkRef, AppUpdate, Usage, Waiting, DeveloperView } from '../core/types';
 import type { Wish } from '../core/wish';
 import { sameJson } from './sameJson';
 import { noteMessage, watchPageStalls } from './stalls';
@@ -46,7 +46,7 @@ export async function call<T>(method: string, path: string, body?: unknown, keep
  * The request, with `body` as JSON; throws the server's refusal. With `keepalive`, it outlasts the
  * page; with `timeoutMs`, it is given up after that long.
  */
-async function send(method: string, path: string, body?: unknown, keepalive?: boolean, timeoutMs?: number) {
+export async function send(method: string, path: string, body?: unknown, keepalive?: boolean, timeoutMs?: number) {
   const res = await fetch(path, {
     method,
     keepalive,
@@ -192,29 +192,6 @@ export const api = {
   /** Seismic's key for pushes, and whether this device gets them. */
   push: () => call<{ key: string; on: boolean }>('GET', '/api/push'),
   subscribe: (subscription: PushSubscriptionJSON) => call<void>('PUT', '/api/push', subscription),
-  /** The setup assistant's list: what Seismic needs on this machine; `sections`: only those, all where left out. */
-  setup: (sections?: readonly MachineSectionId[]) => call<MachineView>('GET', `/api/setup${sections ? `?sections=${sections.join(',')}` : ''}`),
-  setupInstall: (section: MachineSectionId, id: MachineItem['id']) => call<MachineView>('POST', '/api/setup/install', { section, id }),
-  /** Opens a terminal that logs in (`token`: Claude's `claude setup-token`); `opened: false` where Seismic found none. */
-  setupLogin: (section: MachineSectionId, id: MachineItem['id'], token?: boolean) => call<{ opened: boolean; command: string }>('POST', '/api/setup/login', { section, id, ...(token ? { token } : {}) }),
-  /** The token from `claude setup-token`, for the sessions that run on a token. */
-  setupToken: (token: string) => call<{ saved: true }>('POST', '/api/setup/token', { token }),
-  setupIdentity: (name: string, email: string) => call<MachineView>('POST', '/api/setup/identity', { name, email }),
-  /** A folder from the system's dialog; null when cancelled. */
-  setupPick: (prompt: string) => call<{ path: string | null }>('POST', '/api/setup/pick', { prompt }),
-  /** The first project from a folder (saved at once) or a clone (the view follows it). */
-  setupFolder: (path: string) => call<SetupFolder>('POST', '/api/setup/folder', { path }),
-  /** Whether the repository named for a clone can be read from here. */
-  setupRepo: (clone: string) => call<SetupRepoCheck>('POST', '/api/setup/repo', { clone }),
-  setupGitPreview: (path: string) => call<GitSetupPreview>('POST', '/api/setup/git-preview', { path }),
-  setupGit: (path: string) => call<{ branch: string }>('POST', '/api/setup/git', { path }),
-  setupProject: (input: ({ path: string; git?: false } | { clone: string; into: string }) & { agents?: string[] }) => call<FirstProject | MachineView>('POST', '/api/setup/project', input),
-  voiceSetup: () => call<VoiceSetupView>('GET', '/api/voice-setup'),
-  installVoice: () => call<VoiceSetupView>('POST', '/api/voice-setup/install'),
-  measureVoice: () => call<VoiceSetupView>('POST', '/api/voice-setup/measure'),
-  /** Tests a cloud service with the check's sentence and hears through it from then on; a key left out keeps the saved one. */
-  useCloudVoice: (service: { preset: CloudPreset; baseUrl?: string; model?: string; key?: string }) => call<VoiceSetupView>('PUT', '/api/voice-setup/cloud', service),
-  useLocalVoice: () => call<VoiceSetupView>('DELETE', '/api/voice-setup/cloud'),
   /** This machine's demo sites: listed, added (once a publish there went through), connected by code, removed. */
   demoSites: () => call<DemoSitesView>('GET', '/api/demo-sites'),
   addDemoSite: (input: AddSiteInput) => call<DemoSitesView>('POST', '/api/demo-sites', input),
@@ -229,11 +206,6 @@ export const api = {
     call<{ job: TagProposalJob }>('POST', '/api/tag-proposal', { path, ...(current ? { current } : {}), ...(language ? { language } : {}) }),
   tagProposal: (path: string) => call<{ job: TagProposalJob | null; available: boolean }>('GET', `/api/tag-proposal?path=${encodeURIComponent(path)}`),
   tagProposalTaken: (path: string) => call<object>('DELETE', `/api/tag-proposal?path=${encodeURIComponent(path)}`),
-  checkDemoVoice: (settings: DemoSettings) => call<DemoVoiceCheck>('POST', '/api/demo-settings/check', settings),
-  demoSetup: (settings: DemoSettings) => call<SetupCheck>('POST', '/api/demo-settings/setup', settings),
-  installDemoVoice: (settings: DemoSettings) => call<DemoSettingsView>('POST', '/api/demo-settings/install', settings),
-  /** One sentence in the voice, as a WAV to play. */
-  demoVoiceSample: async (settings: DemoSettings, sampleText?: string) => (await send('POST', '/api/demo-settings/sample', { ...settings, ...(sampleText ? { sampleText } : {}) })).blob(),
   /** What the Developer section may do in this Seismic. */
   developer: () => call<DeveloperView>('GET', '/api/developer'),
   /** Restarts Seismic, or installs its dependencies again and restarts it, once no worker is in the middle of a turn. */

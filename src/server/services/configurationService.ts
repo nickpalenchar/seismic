@@ -1,4 +1,5 @@
-import type { Harness, ModelInfo, ProjectReposView, ProjectSettingsView } from '../../core/types';
+import type { DemoSettingsView, DemoVoiceCheck, Harness, ModelInfo, ProjectReposView, ProjectSettingsView } from '../../core/types';
+import type { SetupCheck } from '../../../plugin/skills/demo/lib/setup.ts';
 import type { Config } from '../config';
 import { NotFound } from '../notFound';
 import type { OwnerSettings } from '../ownerSettings';
@@ -44,6 +45,26 @@ export class ConfigurationService {
   /** Saves one repository's entry of a project into the configuration; it applies at once. */
   async saveProjectRepo(project: ProjectRuntime, input: unknown): Promise<ProjectReposView> {
     return (await this.getConfig()).saveRepo(project.id, input);
+  }
+
+  /** What the demo voice settings (a draft) would do, without saving. */
+  async checkDemoVoice(input: unknown): Promise<DemoVoiceCheck> {
+    return (await this.getConfig()).checkDemo(input);
+  }
+
+  /** What the demo settings need on this machine, and what is missing. */
+  async setUpDemo(input: unknown): Promise<SetupCheck> {
+    return (await this.getConfig()).demoSetup(input);
+  }
+
+  /** Installs the demo voice the settings name. */
+  async installDemoVoice(input: unknown): Promise<DemoSettingsView> {
+    return (await this.getConfig()).installDemoVoice(input);
+  }
+
+  /** A spoken sample (WAV) of the demo voice the settings name. */
+  async sampleDemoVoice(input: unknown): Promise<Uint8Array<ArrayBuffer>> {
+    return (await this.getConfig()).sampleDemoVoice(input);
   }
 
   /** The owner's system-level settings. */

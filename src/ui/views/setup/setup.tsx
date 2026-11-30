@@ -13,7 +13,7 @@ import { type AgentsView, CLOUD_PRESETS, CLOUD_VOICES, type CloudPreset, firstPr
 import { HARNESSES, HARNESS_SECTION, type Harness } from '../../../core/types';
 import { LANGUAGES } from '../../../core/locale';
 import { api, onAgentSettingsChange, reload } from '../../api';
-import { getHarnesses, getSetting, saveSetting, setHarness } from '../../clients/seismic';
+import { checkSetupFolder, checkSetupRepository, createFirstProject, getMachine, installMachineItem, loginMachineItem, measureVoice, pickFolder, previewGitSetup, saveGitIdentity, setUpGit, chooseCloudVoice, chooseLocalVoice, getHarnesses, getSetting, saveSetting, setHarness } from '../../clients/seismic';
 import { useCopy } from '../../copy';
 import { Sign } from '../../logo';
 import { failText, fileSize, t } from '../../strings';
@@ -171,7 +171,7 @@ export function RecognitionDetail({ item, busy, changed }: { item: VoiceSetupIte
   };
   const test = async () => {
     setTesting(true);
-    await act(() => api.useCloudVoice({ preset, ...(preset === 'openai' ? { baseUrl, model } : {}), ...(key.trim() ? { key: key.trim() } : {}) }));
+    await act(() => chooseCloudVoice({ preset, ...(preset === 'openai' ? { baseUrl, model } : {}), ...(key.trim() ? { key: key.trim() } : {}) }));
     setKey('');
     setTesting(false);
   };
@@ -179,7 +179,7 @@ export function RecognitionDetail({ item, busy, changed }: { item: VoiceSetupIte
     return (
       <div className={voiceClass}>
         <span className="hint">{c.used(item.found ?? '', v.seconds(cloud.tested?.seconds ?? 0))}</span>
-        <LinkButton onClick={() => act(api.useLocalVoice)}>
+        <LinkButton onClick={() => act(chooseLocalVoice)}>
           {c.back}
         </LinkButton>
         {status && <span className={voiceErrorClass}>{status}</span>}
@@ -191,7 +191,7 @@ export function RecognitionDetail({ item, busy, changed }: { item: VoiceSetupIte
     <div className={voiceClass}>
       {slow && <span className="text-warning text-xs m-0 [overflow-wrap:anywhere]">{v.slowDetail(v.seconds(slow.seconds))}</span>}
       {item.state === 'ok' && !measuring && (
-        <LinkButton disabled={busy} onClick={() => act(api.measureVoice)}>
+        <LinkButton disabled={busy} onClick={() => act(measureVoice)}>
           {speed ? v.remeasure : v.measure}
         </LinkButton>
       )}
@@ -398,8 +398,8 @@ export function Setup({ first, onClose, wizard, notice }: { first?: boolean; onC
     setChecking((was) => (was.includes(i) ? was : [...was, i]));
     const at = version.current;
     const seq = ++started.current;
-    const run = api
-      .setup(asked)
+    const run = 
+      getMachine(asked)
       .then(
         (v) => {
           setBroken(({ [i]: _, ...rest }) => rest);
@@ -460,9 +460,9 @@ export function Setup({ first, onClose, wizard, notice }: { first?: boolean; onC
     setStatus('');
     setTerminal(null);
     try {
-      if (i.act === 'install') update(await api.setupInstall(section.id, i.id));
+      if (i.act === 'install') update(await installMachineItem(section.id, i.id));
       else if (i.act === 'login' || i.act === 'terminal') {
-        const { opened } = await api.setupLogin(section.id, i.id);
+        const { opened } = await loginMachineItem(section.id, i.id);
         setTerminal(opened ? i.id : null);
         if (!opened) setStatus(s.noTerminal);
       }
@@ -893,7 +893,7 @@ function Identity({ onSaved, onError }: { onSaved: (v: MachineView) => void; onE
   const save = async () => {
     setBusy(true);
     try {
-      onSaved(await api.setupIdentity(name, email));
+      onSaved(await saveGitIdentity(name, email));
     } catch (e) {
       onError(e);
     }
@@ -984,7 +984,7 @@ function FirstProject({ view, ready, agents, onView }: { view: MachineView; read
   const pick = async () => {
     setStatus('');
     try {
-      const { path } = await api.setupPick(s.pickPrompt);
+      const { path } = await pickFolder(s.pickPrompt);
       if (path) setPath(path);
     } catch (e) {
       failed(e);
@@ -995,7 +995,7 @@ function FirstProject({ view, ready, agents, onView }: { view: MachineView; read
     setBusy(true);
     setStatus('');
     try {
-      const out = await api.setupProject({ ...(mode === 'folder' ? { path, ...(withoutGit ? { git: false as const } : {}) } : { clone, into }), agents });
+      const out = await createFirstProject({ ...(mode === 'folder' ? { path, ...(withoutGit ? { git: false as const } : {}) } : { clone, into }), agents });
       if ('project' in out) setSaved(out);
       else onView(out);
     } catch (e) {
@@ -1104,7 +1104,7 @@ function useRepoCheck(view: MachineView) {
       setChecked(spec ? { spec, result: 'checking' } : null);
     }
     if (!spec) return (pending.current = null), Promise.resolve();
-    const run = api.setupRepo(spec).then(
+    const run = checkSetupRepository(spec).then(
       (result) => {
         if (n !== asked.current) return;
         if (!quiet || result.readable || !awaitsLogin(result)) setTerminal(null);
@@ -1147,7 +1147,7 @@ function useRepoCheck(view: MachineView) {
   }, [awaiting, checked?.spec]);
   const login = async () => {
     try {
-      const { opened } = await api.setupLogin('pr', 'ghLogin');
+      const { opened } = await loginMachineItem('pr', 'ghLogin');
       setTerminal(opened ? 'open' : 'none');
     } catch {
       setTerminal('none');
@@ -1215,7 +1215,7 @@ function useFolder(path: string): { branch?: string; noGit?: boolean } | null {
   const [found, setFound] = useState<{ path: string; branch?: string; noGit?: boolean } | null>(null);
   useEffect(() => {
     if (!path) return;
-    const timer = setTimeout(() => api.setupFolder(path).then((f) => setFound({ path, branch: f.branch, noGit: f.folder }), () => setFound(null)), 300);
+    const timer = setTimeout(() => checkSetupFolder(path).then((f) => setFound({ path, branch: f.branch, noGit: f.folder }), () => setFound(null)), 300);
     return () => clearTimeout(timer);
   }, [path]);
   return found?.path === path ? found : null;
@@ -1267,7 +1267,7 @@ export function GitSetup({ path, confirm, gitOnly, onDone, onFolder }: { path: s
     setBusy('looking');
     setError('');
     try {
-      setPreview(await api.setupGitPreview(path));
+      setPreview(await previewGitSetup(path));
     } catch (e) {
       failed(e);
     }
@@ -1277,7 +1277,7 @@ export function GitSetup({ path, confirm, gitOnly, onDone, onFolder }: { path: s
     setBusy('working');
     setError('');
     try {
-      const { branch } = await api.setupGit(path);
+      const { branch } = await setUpGit(path);
       onDone(branch);
     } catch (e) {
       failed(e);

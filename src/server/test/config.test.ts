@@ -746,16 +746,16 @@ describe('the configuration over HTTP', () => {
     expect(saved.body.setting).toMatchObject({ settings: { language: 'en', voice: 'command', command: 'speak', ownVoice: true }, check: { person: 'first', problems: [] } });
     expect(JSON.parse(readFileSync(join(dir, 'demo.json'), 'utf8'))).toEqual({ language: 'en', voice: 'command', ownVoice: true, command: 'speak' });
     
-    const draft = await call('POST', '/api/demo-settings/check', { language: 'en', voice: 'qwen3', references: { en: join(dir, 'me.wav') } });
-    expect(draft.body).toMatchObject({ person: 'third', problems: [], clips: { en: 'referenceMissing' }, install: { installed: false } });
+    const draft = await call('POST', '/api/v1/demo-settings/check', { language: 'en', voice: 'qwen3', references: { en: join(dir, 'me.wav') } });
+    expect(draft.body.check).toMatchObject({ person: 'third', problems: [], clips: { en: 'referenceMissing' }, install: { installed: false } });
     
-    const old = await call('POST', '/api/demo-settings/check', { language: 'en', voice: 'qwen3', reference: join(dir, 'me.wav') });
-    expect(old.body).toMatchObject({ clips: { en: 'referenceMissing' } });
+    const old = await call('POST', '/api/v1/demo-settings/check', { language: 'en', voice: 'qwen3', reference: join(dir, 'me.wav') });
+    expect(old.body.check).toMatchObject({ clips: { en: 'referenceMissing' } });
     
     expect(before.check).toMatchObject({ directory: join(homedir(), 'demos') });
     const demos = join(dir, 'demos');
     expect((await call('PUT', '/api/v1/settings/demo', { language: 'en', voice: 'piper', directory: demos })).body.setting).toMatchObject({ settings: { directory: demos }, check: { directory: demos } });
-    const relative = (await call('POST', '/api/demo-settings/check', { language: 'en', voice: 'piper', directory: 'demos' })).body as unknown as DemoSettingsView['check'];
+    const relative = (await call('POST', '/api/v1/demo-settings/check', { language: 'en', voice: 'piper', directory: 'demos' })).body.check as unknown as DemoSettingsView['check'];
     expect(relative).toMatchObject({ directory: join(homedir(), 'demos'), directoryRelative: true });
     expect(restarts).toBe(0);
   });
@@ -763,14 +763,14 @@ describe('the configuration over HTTP', () => {
   test.skipIf(!Bun.which('uv') || !Bun.which('ffmpeg'))('plays a sentence in the voice being chosen, or says why it cannot', async () => {
     const clip = join(dir, 'clip.wav');
     writeFileSync(clip, wav(0.2));
-    const heard = await fetch(new URL('/api/demo-settings/sample', server.url), {
+    const heard = await fetch(new URL('/api/v1/demo-settings/sample', server.url), {
       method: 'POST',
       body: JSON.stringify({ language: 'en', voice: 'command', command: `cat > ${JSON.stringify(join(dir, 'said.txt'))}; cp ${JSON.stringify(clip)} "$DEMO_WAV"` }),
     });
     expect(heard.headers.get('content-type')).toBe('audio/wav');
     expect((await heard.arrayBuffer()).byteLength).toBeGreaterThan(44);
     expect(readFileSync(join(dir, 'said.txt'), 'utf8')).toContain('This is how the voice sounds in a demo');
-    const refused = await call('POST', '/api/demo-settings/sample', { language: 'en', voice: 'command', command: 'echo broken >&2; exit 3' });
+    const refused = await call('POST', '/api/v1/demo-settings/sample', { language: 'en', voice: 'command', command: 'echo broken >&2; exit 3' });
     expect(refused).toMatchObject({ status: 400, body: { code: 'voiceSample' } });
     expect(String(refused.body.error)).toContain('broken');
 
@@ -785,7 +785,7 @@ describe('the configuration over HTTP', () => {
     });
     try {
       writeFileSync(join(dir, 'key'), 'geheim\n');
-      const served = await fetch(new URL('/api/demo-settings/sample', server.url), {
+      const served = await fetch(new URL('/api/v1/demo-settings/sample', server.url), {
         method: 'POST',
         body: JSON.stringify({ language: 'en', voice: 'http', url: `http://127.0.0.1:${endpoint.port}/tts`, keyFile: join(dir, 'key') }),
       });

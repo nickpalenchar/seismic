@@ -1,4 +1,4 @@
-import type { Harness, HarnessAvailability } from '../../core/types';
+import type { FirstProject, GitSetupPreview, Harness, HarnessAvailability, MachineSectionId, MachineView, SetupFolder, SetupRepoCheck } from '../../core/types';
 import type { MachineSetup } from '../machine';
 import { NotFound } from '../notFound';
 
@@ -28,6 +28,61 @@ export class MachineService {
   /** Connects or disconnects a harness (`{ harness, connected }`); answers the connected ones as they then read. A harness not yet set up is refused. */
   async setHarness(input: unknown): Promise<Harness[]> {
     return this.requireMachine().setHarness(input);
+  }
+
+  /** The setup assistant's sections (all, or the named ones) as they stand. */
+  async getMachine(sections?: readonly MachineSectionId[]): Promise<MachineView> {
+    return this.requireMachine().view(sections);
+  }
+
+  /** Installs one item of a section (`{ section, id }`). */
+  async install(input: unknown): Promise<MachineView> {
+    return this.requireMachine().install(input);
+  }
+
+  /** Opens the login of an item in a terminal (`{ section, id, token? }`). */
+  async login(input: unknown): Promise<{ opened: boolean; command: string }> {
+    return this.requireMachine().login(input);
+  }
+
+  /** Saves an access token (`{ token }`). */
+  async saveToken(input: unknown): Promise<void> {
+    this.requireMachine().saveToken(input);
+  }
+
+  /** Sets the git identity (`{ name, email }`). */
+  async saveIdentity(input: unknown): Promise<MachineView> {
+    return this.requireMachine().identity(input);
+  }
+
+  /** Opens the system's folder picker with a prompt; the chosen path, or none. */
+  async pickFolder(prompt: string): Promise<{ path: string | null }> {
+    return this.requireMachine().pick(prompt);
+  }
+
+  /** What a folder is for a first project (`{ path }`). */
+  async checkFolder(input: unknown): Promise<SetupFolder> {
+    return this.requireMachine().folder(input);
+  }
+
+  /** What a repository to clone is (`{ clone }`). */
+  async checkRepository(input: unknown): Promise<SetupRepoCheck> {
+    return this.requireMachine().repo(input);
+  }
+
+  /** What making a folder a git repository would write (`{ path }`). */
+  async previewGit(input: unknown): Promise<GitSetupPreview> {
+    return this.requireMachine().gitPreview(input);
+  }
+
+  /** Makes a folder a git repository (`{ path }`). */
+  async setUpGit(input: unknown): Promise<{ branch: string }> {
+    return this.requireMachine().gitSetup(input);
+  }
+
+  /** Makes the first project, of a folder or a clone (`{ path, git?, agents? }` or `{ clone, into, agents? }`). */
+  async createFirstProject(input: unknown): Promise<FirstProject | MachineView> {
+    return this.requireMachine().project(input);
   }
 
   private requireMachine(): MachineSetup {

@@ -258,7 +258,7 @@ describe('only the owner', () => {
     const res = await bare('/api/v1/projects/main/cards', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: 'Fremd', x: 0, y: 0 }) });
     expect(res.status).toBe(401);
     expect(((await res.json()) as { code: string }).code).toBe('notOwner');
-    expect((await bare('/api/demo-settings/sample', { method: 'POST', body: JSON.stringify({ voice: 'command', command: 'touch /tmp/x' }) })).status).toBe(401);
+    expect((await bare('/api/v1/demo-settings/sample', { method: 'POST', body: JSON.stringify({ voice: 'command', command: 'touch /tmp/x' }) })).status).toBe(401);
     expect((await bare('/api/stop', { method: 'POST' })).status).toBe(401);
     expect((await bare('/api/login-link', { method: 'POST' })).status).toBe(401);
     expect((await bare('/api/c/main/cards/x/act', { method: 'POST', headers: { 'x-seismic-key': 'guessed' } })).status).toBe(401);
@@ -1688,7 +1688,7 @@ test("what a worker on another machine reaches: Seismic's narration clips, inlin
   try {
     const post = (path: string, body: unknown) => fetch(`http://127.0.0.1:${s.port}${path}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
     const clip = { voice: { speaker: 'ryan' }, text: 'Hallo.', language: 'en' };
-    expect((await post('/api/demo-settings/sample', { language: 'en', voice: 'command', command: 'touch /tmp/x' })).status).toBe(404);
+    expect((await post('/api/v1/demo-settings/sample', { language: 'en', voice: 'command', command: 'touch /tmp/x' })).status).toBe(404);
     expect((await post('/api/config', {})).status).toBe(404);
     
     expect((await post('/api/narration/clip', { ...clip, out: '/tmp/x.wav' })).status).toBe(400);

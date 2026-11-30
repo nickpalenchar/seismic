@@ -42,3 +42,9 @@ test('a project answers its snapshot, its demo site and its repositories', async
   expect(await code(await server.send('GET', `/api/v1/projects/${id}/repos`))).toEqual([404, 'noConfiguration']);
   expect(await code(await server.send('PATCH', `/api/v1/projects/${id}/repos/nope/plan-dir`, { x: 1, y: 2 }))).toEqual([400, 'invalid']);
 });
+
+test('machine setup, voice setup and demo settings need what a Seismic without them lacks', async () => {
+  for (const [method, path] of [['GET', '/api/v1/machine'], ['POST', '/api/v1/machine/install'], ['POST', '/api/v1/machine/pick'], ['POST', '/api/v1/machine/first-project'], ['GET', '/api/v1/voice-setup'], ['DELETE', '/api/v1/voice-setup/cloud'], ['POST', '/api/v1/demo-settings/check'], ['POST', '/api/v1/demo-settings/sample']] as const) {
+    expect(await code(await server.send(method, path, method === 'GET' ? undefined : {}))).toEqual([404, 'noConfiguration']);
+  }
+});

@@ -139,7 +139,7 @@ await check('the settings show the version and no checkout; the repository has i
 });
 
 await check('the demo setup finds Playwright among the resources', async () => {
-  const setup = await json('/api/demo-settings/setup', { json: { language: 'en', voice: 'piper' } });
+  const { setup } = await json('/api/v1/demo-settings/setup', { json: { language: 'en', voice: 'piper' } });
   const items = Object.fromEntries((setup.items as { id: string; state: string; found?: string }[]).map((i) => [i.id, i]));
   expect(items.playwright?.state === 'ok', `playwright ${JSON.stringify(items.playwright)}`);
   return (setup.items as { id: string; state: string }[]).map((i) => `${i.id} ${i.state}`).join(', ');
@@ -159,22 +159,22 @@ await check("the site's deploy script runs on the binary's Bun", async () => {
 
 if (args.includes('--voice')) {
   await check('voice: Whisper installs from the settings', async () => {
-    await api('/api/voice-setup/install', { method: 'POST' });
+    await api('/api/v1/voice-setup/install', { method: 'POST' });
     const view = await until('the installation ends', 30 * 60_000, async () => {
-      const v = await json('/api/voice-setup');
+      const { voiceSetup: v } = await json('/api/v1/voice-setup');
       return !v.job?.running && v;
     });
     expect(!view.job?.error, view.job?.error);
     const missing = (view.items as { id: string; state: string }[]).filter((i) => i.state !== 'ok');
     expect(!missing.length, `still missing: ${JSON.stringify(missing)}`);
     
-    await api('/api/demo-settings/install', { json: { language: 'en', voice: 'piper' } });
+    await api('/api/v1/demo-settings/install', { json: { language: 'en', voice: 'piper' } });
     const done = await until('the demo voice is installed', 30 * 60_000, async () => /voice piper installed|installing the voice piper failed.*/.exec(logText())?.[0]);
     expect(!/failed/.test(done), done);
     return view.listen;
   });
   await check('voice: a sentence in the demo voice, heard as a command', async () => {
-    const wav = await (await api('/api/demo-settings/sample', { json: { language: 'en', voice: 'piper' } })).arrayBuffer();
+    const wav = await (await api('/api/v1/demo-settings/sample', { json: { language: 'en', voice: 'piper' } })).arrayBuffer();
     const res = await json(`/api/c/${project}/voice`, { method: 'POST', body: wav, headers: { 'content-type': 'audio/wav' } });
     const heard = /heard on check: (.*)/.exec(logText())?.[1] ?? '';
     expect(/voice sounds/i.test(heard), `heard “${heard}”`);

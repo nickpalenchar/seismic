@@ -4,8 +4,9 @@
 
 
 import type { CardDiff } from '../../core/diff';
-import type { AgentSetting, Canvas, CardAction, CardEvent, Feedback, FeedbackAnswer, PlanHistory, Skill, Group, ManualAnchor, CardPatch, ChatElsewhere, ModelInfo, ConfigSaved, ConfigView, ConfigChecked, NewCard, ProjectDemoSiteState, ProjectReposView, RepoConfig, ProjectSettings, ProjectSettingsView, Harness, HarnessAvailability, RepoTrust, SettingsShared, AccessView, AwayView, Pairing, RemoteSetting, Item, OwnerSetting, OwnerSettingChanges, OwnerSettingViews, ProjectConfig } from '../../core/types';
-import { agentSettingsSaved, call, cardBack, cardRemoved, cardSaved, projectOf, shownProject, snapshotsOf } from '../api';
+import type { AgentSetting, Canvas, CardAction, CardEvent, Feedback, FeedbackAnswer, PlanHistory, Skill, Group, ManualAnchor, CardPatch, ChatElsewhere, ModelInfo, ConfigSaved, ConfigView, ConfigChecked, NewCard, CloudPreset, DemoSettings, DemoSettingsView, DemoVoiceCheck, FirstProject, GitSetupPreview, MachineItem, MachineSectionId, MachineView, SetupFolder, SetupRepoCheck, VoiceSetupView, ProjectDemoSiteState, ProjectReposView, RepoConfig, ProjectSettings, ProjectSettingsView, Harness, HarnessAvailability, RepoTrust, SettingsShared, AccessView, AwayView, Pairing, RemoteSetting, Item, OwnerSetting, OwnerSettingChanges, OwnerSettingViews, ProjectConfig } from '../../core/types';
+import type { SetupCheck } from '../../../plugin/skills/demo/lib/setup';
+import { agentSettingsSaved, call, send, cardBack, cardRemoved, cardSaved, projectOf, shownProject, snapshotsOf } from '../api';
 
 
 const TIMEOUT_MS = 60_000;
@@ -301,6 +302,77 @@ export const preparePlanDocument = async (project: string, repo: string, file: s
 /** The note on a repository's plan directory stays where the owner put it (its top left). */
 export const movePlanDirectoryNote = async (repo: string, to: { x: number; y: number }): Promise<void> =>
   void (await call<void>('PATCH', projectUrl(shownProject(), `/repos/${encodeURIComponent(repo)}/plan-dir`), to, false, TIMEOUT_MS));
+
+/** The setup assistant's list: what Seismic needs on this machine; `sections`: only those, all where left out. */
+export const getMachine = async (sections?: readonly MachineSectionId[]): Promise<MachineView> =>
+  (await call<{ machine: MachineView }>('GET', `/api/v1/machine${sections ? `?sections=${sections.join(',')}` : ''}`, undefined, false, TIMEOUT_MS)).machine;
+
+export const installMachineItem = async (section: MachineSectionId, id: MachineItem['id']): Promise<MachineView> =>
+  (await call<{ machine: MachineView }>('POST', '/api/v1/machine/install', { section, id }, false, TIMEOUT_MS)).machine;
+
+/** Opens a terminal that logs in (`token`: Claude's `claude setup-token`); `opened: false` where Seismic found none. */
+export const loginMachineItem = async (section: MachineSectionId, id: MachineItem['id'], token?: boolean): Promise<{ opened: boolean; command: string }> =>
+  (await call<{ login: { opened: boolean; command: string } }>('POST', '/api/v1/machine/login', { section, id, ...(token ? { token } : {}) }, false, TIMEOUT_MS)).login;
+
+/** The token from `claude setup-token`, for the sessions that run on a token. */
+export const saveMachineToken = async (token: string): Promise<void> =>
+  void (await call<void>('POST', '/api/v1/machine/token', { token }, false, TIMEOUT_MS));
+
+export const saveGitIdentity = async (name: string, email: string): Promise<MachineView> =>
+  (await call<{ machine: MachineView }>('POST', '/api/v1/machine/identity', { name, email }, false, TIMEOUT_MS)).machine;
+
+/** A folder from the system's dialog; null when cancelled. */
+export const pickFolder = async (prompt: string): Promise<{ path: string | null }> =>
+  call<{ path: string | null }>('POST', '/api/v1/machine/pick', { prompt }, false, TIMEOUT_MS);
+
+/** What a folder is for the first project. */
+export const checkSetupFolder = async (path: string): Promise<SetupFolder> =>
+  (await call<{ folder: SetupFolder }>('POST', '/api/v1/machine/folder', { path }, false, TIMEOUT_MS)).folder;
+
+/** Whether the repository named for a clone can be read from here. */
+export const checkSetupRepository = async (clone: string): Promise<SetupRepoCheck> =>
+  (await call<{ repository: SetupRepoCheck }>('POST', '/api/v1/machine/repository', { clone }, false, TIMEOUT_MS)).repository;
+
+export const previewGitSetup = async (path: string): Promise<GitSetupPreview> =>
+  (await call<{ preview: GitSetupPreview }>('POST', '/api/v1/machine/git-preview', { path }, false, TIMEOUT_MS)).preview;
+
+export const setUpGit = async (path: string): Promise<{ branch: string }> =>
+  call<{ branch: string }>('POST', '/api/v1/machine/git', { path }, false, TIMEOUT_MS);
+
+/** The first project from a folder (saved at once) or a clone (the view follows it). */
+export const createFirstProject = async (input: ({ path: string; git?: false } | { clone: string; into: string }) & { agents?: string[] }): Promise<FirstProject | MachineView> => {
+  const made = await call<{ firstProject: FirstProject } | { machine: MachineView }>('POST', '/api/v1/machine/first-project', input, false, TIMEOUT_MS);
+  return 'firstProject' in made ? made.firstProject : made.machine;
+};
+
+export const getVoiceSetup = async (): Promise<VoiceSetupView> =>
+  (await call<{ voiceSetup: VoiceSetupView }>('GET', '/api/v1/voice-setup', undefined, false, TIMEOUT_MS)).voiceSetup;
+
+export const installVoice = async (): Promise<VoiceSetupView> =>
+  (await call<{ voiceSetup: VoiceSetupView }>('POST', '/api/v1/voice-setup/install', undefined, false, TIMEOUT_MS)).voiceSetup;
+
+export const measureVoice = async (): Promise<VoiceSetupView> =>
+  (await call<{ voiceSetup: VoiceSetupView }>('POST', '/api/v1/voice-setup/measure', undefined, false, TIMEOUT_MS)).voiceSetup;
+
+/** Tests a cloud service with the check's sentence and hears through it from then on; a key left out keeps the saved one. */
+export const chooseCloudVoice = async (service: { preset: CloudPreset; baseUrl?: string; model?: string; key?: string }): Promise<VoiceSetupView> =>
+  (await call<{ voiceSetup: VoiceSetupView }>('PUT', '/api/v1/voice-setup/cloud', service, false, TIMEOUT_MS)).voiceSetup;
+
+export const chooseLocalVoice = async (): Promise<VoiceSetupView> =>
+  (await call<{ voiceSetup: VoiceSetupView }>('DELETE', '/api/v1/voice-setup/cloud', undefined, false, TIMEOUT_MS)).voiceSetup;
+
+export const checkDemoVoice = async (settings: DemoSettings): Promise<DemoVoiceCheck> =>
+  (await call<{ check: DemoVoiceCheck }>('POST', '/api/v1/demo-settings/check', settings, false, TIMEOUT_MS)).check;
+
+export const setUpDemo = async (settings: DemoSettings): Promise<SetupCheck> =>
+  (await call<{ setup: SetupCheck }>('POST', '/api/v1/demo-settings/setup', settings, false, TIMEOUT_MS)).setup;
+
+export const installDemoVoice = async (settings: DemoSettings): Promise<DemoSettingsView> =>
+  (await call<{ demoSettings: DemoSettingsView }>('POST', '/api/v1/demo-settings/install', settings, false, TIMEOUT_MS)).demoSettings;
+
+/** One sentence in the voice, as a WAV to play. */
+export const getDemoVoiceSample = async (settings: DemoSettings, sampleText?: string): Promise<Blob> =>
+  (await send('POST', '/api/v1/demo-settings/sample', { ...settings, ...(sampleText ? { sampleText } : {}) })).blob();
 
 /** The card's events, oldest first. */
 export const getCardEvents = async (id: string): Promise<CardEvent[]> => (await call<{ events: CardEvent[] }>('GET', `${getCardById(id)}/events`, undefined, false, TIMEOUT_MS)).events;

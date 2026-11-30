@@ -5,7 +5,7 @@ import { extensionSettings, serverExtensions as extensions } from '../extensions
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir, userInfo } from 'node:os';
 import { join, resolve } from 'node:path';
-import { type ActivityPage, agentListens, type ProjectInfo, type ClientMessage, type DeveloperView, type Harness, type Item, type MachineSectionId, type PageTags, type PendingRestart, type ServerMessage, type SpotInput, type TalkRef, isTalkRef, MAX_FILE_BYTES, needsYou, type Waiting, waitingIn } from '../core/types';
+import { type ActivityPage, agentListens, type ProjectInfo, type ClientMessage, type DeveloperView, type Harness, type Item, type PageTags, type PendingRestart, type ServerMessage, type SpotInput, type TalkRef, isTalkRef, MAX_FILE_BYTES, needsYou, type Waiting, waitingIn } from '../core/types';
 import { uiRoutes } from './ui';
 import type { DevUi, HmrSocket } from './devUi';
 import { guarded, LOCAL_HOSTS, refusal } from './access';
@@ -17,6 +17,7 @@ import { provide, resetSingletons } from './lib/singleton';
 import { ProjectRegistry } from './projectRegistry';
 import { ConfigurationService } from './services/configurationService';
 import { MachineService } from './services/machineService';
+import { VoiceSetupService } from './services/voiceSetupService';
 import { type Dropped, findDropped, localImage } from './files';
 import type { ProjectRuntime } from './project';
 import { SiteSetup } from './siteSetup';
@@ -483,6 +484,7 @@ export function serve(
     extensionRoutes[path] = Object.fromEntries(Object.entries(methods).map(([method, handler]) => [method, (req: Request) => handler(req, extensionContext)]));
   }
   provide(MachineService, new MachineService(machine));
+  provide(VoiceSetupService, new VoiceSetupService(setup));
   provide(ConfigurationService, new ConfigurationService(config, ownerSettings, config ? async (harness) => (offersCatalog(config, harness, machine) ? (harness === 'codex' ? codexModels() : agyModels()) : []) : undefined));
   const options = {
     port,
@@ -639,53 +641,6 @@ export function serve(
         }),
         POST: needs(config, async (c, req) => ({ job: proposeTagsFor(c.home, await req.json()) })),
         DELETE: needs(config, (_, req) => (tagProposals.doneWith(new URL(req.url).searchParams.get('path') ?? ''), {})),
-      },
-      
-      '/api/voice-setup': { GET: needs(setup, (s) => s.view()) },
-      '/api/voice-setup/install': { POST: needs(setup, (s) => s.install()) },
-      '/api/voice-setup/measure': { POST: needs(setup, (s) => s.measure()) },
-      
-      '/api/voice-setup/cloud': {
-        PUT: needs(setup, async (s, req) => s.useCloud(await req.json())),
-        DELETE: needs(setup, (s) => s.useLocal()),
-      },
-      
-      
-      '/api/setup': { GET: needs(machine, (m, req) => m.view(new URL(req.url).searchParams.get('sections')?.split(',').filter(Boolean) as MachineSectionId[] | undefined)) },
-      '/api/setup/install': { POST: needs(machine, async (m, req) => m.install(await req.json())) },
-      '/api/setup/login': { POST: needs(machine, async (m, req) => m.login(await req.json())) },
-      '/api/setup/token': { POST: needs(machine, async (m, req) => m.saveToken(await req.json())) },
-      '/api/setup/identity': { POST: needs(machine, async (m, req) => m.identity(await req.json())) },
-      '/api/setup/folder': { POST: needs(machine, async (m, req) => m.folder(await req.json())) },
-      '/api/setup/repo': { POST: needs(machine, async (m, req) => m.repo(await req.json())) },
-      
-      '/api/setup/git-preview': { POST: needs(machine, async (m, req) => m.gitPreview(await req.json())) },
-      '/api/setup/git': { POST: needs(machine, async (m, req) => m.gitSetup(await req.json())) },
-      '/api/setup/project': { POST: needs(machine, async (m, req) => m.project(await req.json())) },
-      
-      '/api/setup/pick': {
-        POST: async (req, srv) => {
-          if (!machine) return notFound();
-          srv.timeout(req, 0);
-          const { prompt } = ((await req.json().catch(() => ({}))) ?? {}) as { prompt?: unknown };
-          return handle(() => machine.pick(typeof prompt === 'string' ? prompt : ''));
-        },
-      },
-      
-      
-      
-      '/api/demo-settings/check': { POST: needs(config, async (c, req) => c.checkDemo(await req.json())) },
-      '/api/demo-settings/setup': { POST: needs(config, async (c, req) => c.demoSetup(await req.json())) },
-      '/api/demo-settings/install': { POST: needs(config, async (c, req) => c.installDemoVoice(await req.json())) },
-      '/api/demo-settings/sample': {
-        POST: async (req) => {
-          if (!config) return notFound();
-          const input = await req.json().catch(() => null);
-          return config.sampleDemoVoice(input).then(
-            (wav) => new Response(wav, { headers: { 'Content-Type': 'audio/wav', 'Cache-Control': 'no-store' } }),
-            (e) => handle(() => Promise.reject(e)),
-          );
-        },
       },
       
       '/api/narration/clip': { POST: narration ? clipRoute(narration) : notFound },

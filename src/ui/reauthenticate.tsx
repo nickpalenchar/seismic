@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react';
-import { api } from './api';
-import { getAccess } from './clients/seismic';
+import { getAccess, loginMachineItem, saveMachineToken } from './clients/seismic';
 import { phoneView } from './phoneEnvironment';
 import { failText, t } from './strings';
 import { Button } from './components/button';
@@ -36,7 +35,7 @@ export function Reauthenticate({ start = false, token = false }: { start?: boole
     setBusy(true);
     setStatus('');
     try {
-      const { opened, command } = await api.setupLogin('needed', 'claudeLogin', token);
+      const { opened, command } = await loginMachineItem('needed', 'claudeLogin', token);
       setCommand(command);
       setStatus(opened ? t.setup.terminalOpen : t.setup.noTerminal);
     } catch (e) {
@@ -48,7 +47,7 @@ export function Reauthenticate({ start = false, token = false }: { start?: boole
   const save = async () => {
     setBusy(true);
     try {
-      await api.setupToken(pasted.trim());
+      await saveMachineToken(pasted.trim());
       setPasted('');
       setSaved(true);
       setStatus('');

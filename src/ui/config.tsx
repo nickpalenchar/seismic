@@ -46,7 +46,7 @@ import { ConfirmDialog, Dialog, DialogContent, DialogTitle } from './components/
 import { Checkbox } from './components/checkbox';
 import { CheckLabel } from './components/checkLabel';
 import { SavingSwitch } from './components/savingSwitch';
-import { createAdapterSetupCard, getProjectDemoSite, initializeProjectDemoSite, getAgentModels, getConfiguration, getConfigurationCheck, getSetting, retryConfiguration, saveSetting, shareSettings, trustCommands } from './clients/seismic';
+import { setUpDemo, checkDemoVoice, getDemoVoiceSample, getVoiceSetup, installDemoVoice, installVoice, createAdapterSetupCard, getProjectDemoSite, initializeProjectDemoSite, getAgentModels, getConfiguration, getConfigurationCheck, getSetting, retryConfiguration, saveSetting, shareSettings, trustCommands } from './clients/seismic';
 import { Switch } from './components/switch';
 import { RadioGroup, RadioOption } from './components/radio';
 import { SegmentedControl } from './components/segmented';
@@ -1162,7 +1162,7 @@ function DemoBlock({ on }: { on: boolean }) {
   useEffect(() => {
     if (!draft) return;
     let live = true;
-    api.checkDemoVoice(draft).then((c) => live && setCheck(c), console.error);
+    checkDemoVoice(draft).then((c) => live && setCheck(c), console.error);
     return () => {
       live = false;
     };
@@ -1197,7 +1197,7 @@ function DemoBlock({ on }: { on: boolean }) {
   const install = async () => {
     setStatus('');
     try {
-      setView(await api.installDemoVoice(draft));
+      setView(await installDemoVoice(draft));
     } catch (e) {
       failed(e);
     }
@@ -1206,7 +1206,7 @@ function DemoBlock({ on }: { on: boolean }) {
     setSampling(true);
     setStatus('');
     try {
-      const wav = await api.demoVoiceSample(draft, sampleText.trim() || undefined);
+      const wav = await getDemoVoiceSample(draft, sampleText.trim() || undefined);
       audio.current?.pause();
       audio.current = new Audio(URL.createObjectURL(wav));
       await audio.current.play();
@@ -2076,8 +2076,7 @@ function SetupBlock({ draft, installing }: { draft: DemoSettings; installing: bo
   const s = t.config.setup;
   const recheck = () => {
     setChecking(true);
-    return api
-      .demoSetup(draft)
+    return setUpDemo(draft)
       .then(setSetup, console.error)
       .finally(() => setChecking(false));
   };
@@ -2112,8 +2111,7 @@ function VoiceBlock({ on }: { on: boolean }) {
   const [checking, setChecking] = useState(false);
   const recheck = () => {
     setChecking(true);
-    return api
-      .voiceSetup()
+    return getVoiceSetup()
       .then(setView, console.error)
       .finally(() => setChecking(false));
   };
@@ -2123,7 +2121,7 @@ function VoiceBlock({ on }: { on: boolean }) {
   const running = !!view?.job?.running;
   useEffect(() => {
     if (!on || !running) return;
-    const timer = setInterval(() => api.voiceSetup().then(setView, console.error), 1500);
+    const timer = setInterval(() => getVoiceSetup().then(setView, console.error), 1500);
     return () => clearInterval(timer);
   }, [on, running]);
   if (!view) return null;
@@ -2132,7 +2130,7 @@ function VoiceBlock({ on }: { on: boolean }) {
   const install = async () => {
     setStatus('');
     try {
-      setView(await api.installVoice());
+      setView(await installVoice());
     } catch (e) {
       setStatus(failText(e));
     }

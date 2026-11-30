@@ -206,6 +206,10 @@ Represents endpoints that are registered to the server, which can be called in a
   (`{ projectRepos }`), a plan directory's note moves with `PATCH .../repos/:repoId/plan-dir`, and plan documents,
   adapter setup and the demo site are `POST .../plan-docs`, `POST .../adapter-setup`, `GET .../demo-site` and
   `POST .../demo-site/init`.
+  The setup assistant is `/api/v1/machine` (`{ machine }`, with `install`, `login`, `token`, `identity`, `folder`,
+  `repository`, `git-preview`, `git`, `first-project` and `pick` below it) through `MachineService`; the speech
+  recognition setup is `/api/v1/voice-setup` through `VoiceSetupService`; the demo voice is `/api/v1/demo-settings/`
+  `check|setup|install|sample` through `ConfigurationService`.
   - What the owner does to a whole project is under `/api/v1/projects/:projectId`: `pause`, `resume`, `restart`,
     `archive` (leave the configuration), `cards/archive` (`GET` its archive, `POST` archives the finished cards)
     and `reshare` (`POST`, `DELETE`, and `reshare/stop`).
