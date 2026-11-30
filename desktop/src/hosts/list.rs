@@ -2,7 +2,8 @@
 // the home's `app-hosts.json` (`app-desks.json` before, and `app-workspaces.json` before that). The
 // first attempt at hosts (backup/desktop-architecture) wrote the same shape, `{ "list": [{ "id", "name", "url" }] }` with
 // an `active` id and a `microphone` flag beside: both are read past, as the windows and the
-// microphone follow other rules now.
+// microphone follow other rules now. `selected` names the host the window showed last, which a
+// start without a fresh restart snapshot opens.
 
 use std::{fs, io::Write, path::Path};
 
@@ -61,6 +62,8 @@ impl Host {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Hosts {
   pub list: Vec<Host>,
+  /// The host the window showed last; only one on the list.
+  pub selected: Option<String>,
 }
 
 impl Default for Hosts {
@@ -71,6 +74,7 @@ impl Default for Hosts {
         name: String::new(),
         origin: None,
       }],
+      selected: None,
     }
   }
 }
@@ -159,13 +163,18 @@ impl Hosts {
         origin: Some(o),
       });
     }
+    all.selected = read.and_then(|v| v["selected"].as_str()).filter(|id| all.get(id).is_some()).map(String::from);
     all
   }
 
   /// Saves the list in `home`: the whole of it, or the file stays as it was.
   pub fn save(&self, home: &Path) -> Result<(), String> {
     let list: Vec<Value> = self.list.iter().map(|d| json!({ "id": d.id, "name": d.name, "url": d.origin })).collect();
-    let text = format!("{:#}\n", json!({ "list": list }));
+    let mut file = json!({ "list": list });
+    if let Some(selected) = &self.selected {
+      file["selected"] = json!(selected);
+    }
+    let text = format!("{:#}\n", file);
     let (path, part) = (home.join(FILE), home.join(format!("{FILE}.part")));
     let write = || -> std::io::Result<()> {
       fs::create_dir_all(home)?;
@@ -237,6 +246,9 @@ impl Hosts {
     if self.list[at].local() {
       return Err("local");
     }
+    if self.selected.as_deref() == Some(id) {
+      self.selected = None;
+    }
     Ok(self.list.remove(at))
   }
 }
@@ -291,6 +303,7 @@ mod tests {
     all.add(" Studio ", "https://studio").unwrap();
     all.add("", "https://[fd7a::2]:4417").unwrap();
     all.rename(LOCAL, "Laptop").unwrap();
+    all.selected = Some(all.list[1].id.clone());
     all.save(&home).unwrap();
     assert_eq!(Hosts::load(&home), all);
     fs::write(home.join(FILE), "{ broken").unwrap();

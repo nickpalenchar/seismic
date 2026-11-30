@@ -127,6 +127,12 @@ in your browser.
 If you go back to that screen after reconnecting, **Try again** checks the host again and
 recovers unsent conversations, issue drafts and settings edits.
 
+## When the app starts
+
+The app opens the host it showed when you last used it. If that was a remote one, you go
+straight to it, without passing through this machine's setup. When the app remembers no host and
+this machine has no project yet, it opens the first remote host on the list.
+
 ## After an update
 
 The app reopens the selected host in its window, at its last page or at the screen above if

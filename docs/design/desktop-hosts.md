@@ -29,7 +29,7 @@ the projects and agents of the selected installation.
   permanent and has no saved origin, since its server can change ports. A local server shutdown
   or port change leaves a displayed remote host in place. Lists are independent across machines.
 - Keep the legacy `app-hosts.json` shape `{ list: [{ id, name, url }] }` and the reserved `local`
-  entry. Ignore the former `active` and `microphone` fields. Migrate the list's former files,
+  entry, beside `selected` (Relaunch and updates). Ignore the former `active` and `microphone` fields. Migrate the list's former files,
   `app-desks.json` and before it `app-workspaces.json`, only when the current file is absent,
   and put a malformed list aside before replacing it.
 - The origin excludes paths, queries and fragments. Host names containing URLPattern syntax are
@@ -236,6 +236,15 @@ the projects and agents of the selected installation.
 
 ## Relaunch and updates
 
+- **A start opens the host the window showed last** (2026-11-30). The restart snapshot below
+  lives a minute (half an hour for an installer), so a start after a quit, or of a new version
+  installed by hand, used to open this machine, and after **Remote connection** that meant its
+  setup. `app-hosts.json` keeps the last shown host as `selected`, written once a switch mounts
+  its page and dropped with the host; a fresh snapshot takes precedence. A start that remembers
+  no host (lists from before this, a removed host) opens this machine and, when its first
+  configuration probe says it has no project, the first remote host, unless the owner selected
+  a host meanwhile. Reading the projects file in the shell to decide before the server is up was
+  rejected: the server owns what counts as configured.
 - Save one native placement and the selected host in `app-windows.json`, alongside each
   visited host's route and drafts. Older snapshots keep their routes and drafts, and the
   previously focused window supplies the selection when migrating. The saved remote can reopen

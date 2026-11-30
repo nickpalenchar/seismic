@@ -280,6 +280,9 @@ struct Views {
   /// Routes and drafts for hosts whose webviews have been closed.
   parked: HashMap<String, Placed>,
   restore: Option<String>,
+  /// A start that knew no host to open: once this machine turns out to have no project, the first
+  /// remote host takes the window, unless the owner selected one before (`open_first_remote_if_unset`).
+  first_remote_if_unset: bool,
   draft_generation: u64,
   next_load: u64,
 }
@@ -375,11 +378,17 @@ impl Shell {
   pub fn new(home: PathBuf, saved: Vec<Placed>) -> Shell {
     let hosts = Hosts::load(&home);
     let valid = |p: &&Placed| hosts.get(&p.host).is_some_and(|d| d.origin == p.origin);
-    let restore = window::placed::primary(&saved).filter(valid).filter(|p| p.host != LOCAL).map(|p| p.host.clone());
+    // Without a fresh restart snapshot, the window opens the host it showed last.
+    let restore = if saved.is_empty() {
+      hosts.selected.clone().filter(|id| id != LOCAL)
+    } else {
+      window::placed::primary(&saved).filter(valid).filter(|p| p.host != LOCAL).map(|p| p.host.clone())
+    };
+    let first_remote_if_unset = saved.is_empty() && hosts.selected.is_none();
     let parked = saved.into_iter().filter(|p| valid(&p)).map(|p| (p.host.clone(), p)).collect();
     Shell {
       hosts: Mutex::new(hosts),
-      views: Mutex::new(Views { parked, restore, ..Default::default() }),
+      views: Mutex::new(Views { parked, restore, first_remote_if_unset, ..Default::default() }),
       home,
       machine: OnceLock::new(),
       granted: Mutex::default(),
@@ -455,6 +464,19 @@ impl Shell {
 
   pub fn machine(&self) -> &str {
     self.machine.get_or_init(machine_name)
+  }
+
+  /// Keeps host `id` as the one the window showed last, for the next start.
+  fn remember_selected(&self, id: &str) {
+    let mut hosts = self.hosts.lock().unwrap();
+    if hosts.selected.as_deref() == Some(id) || hosts.get(id).is_none() {
+      return;
+    }
+    let mut selected = hosts.clone();
+    selected.selected = Some(id.into());
+    if self.save(&selected).is_ok() {
+      *hosts = selected;
+    }
   }
 
   fn save(&self, hosts: &Hosts) -> Result<(), String> {
@@ -542,9 +564,37 @@ pub fn probe_local_set_up(app: &AppHandle) {
         let handle = app.clone();
         let _ = app.run_on_main_thread(move || changed(&handle));
       }
+      if configured.is_some() {
+        open_first_remote_if_unset(&app, configured == Some(false));
+      }
     }
     if !state.probe_again() {
       break;
+    }
+  });
+}
+
+/// After a start that knew no host to open, this machine's server answered whether it has a project.
+/// Without one (`unset`), the window shows its setup: the first remote host takes the window instead,
+/// as long as the owner has not selected a host since. Asked once per start.
+fn open_first_remote_if_unset(app: &AppHandle, unset: bool) {
+  if !shell(app).views.lock().unwrap().first_remote_if_unset {
+    return;
+  }
+  let handle = app.clone();
+  let _ = app.run_on_main_thread(move || {
+    let state = shell(&handle);
+    {
+      let mut views = state.views.lock().unwrap();
+      if !std::mem::take(&mut views.first_remote_if_unset) || !unset || views.pending.is_some() || views.active.as_ref().is_some_and(|v| v.host != LOCAL) {
+        return;
+      }
+    }
+    let remote = state.hosts.lock().unwrap().list.iter().find(|h| !h.local()).map(|h| h.id.clone());
+    if let Some(id) = remote {
+      if let Err(error) = open(&handle, &id, false, None, None) {
+        eprintln!("seismic: the remote host could not open: {error}");
+      }
     }
   });
 }
@@ -803,6 +853,7 @@ struct Destination {
 /// label and immutable origin, even if the selected host was visited earlier.
 fn mount(app: &AppHandle, target: Destination, turn: u64, mut outgoing: Capture) -> Result<(), String> {
   let state = shell(app);
+  let host = target.host.clone();
   let (label, restore) = {
     let mut views = state.views.lock().unwrap();
     if views.turn != turn || !outgoing.matches(&views) {
@@ -898,8 +949,11 @@ fn mount(app: &AppHandle, target: Destination, turn: u64, mut outgoing: Capture)
     changed(app);
     Ok(())
   })();
-  if mounted.is_err() {
-    let _ = window::close(&w);
+  match &mounted {
+    Ok(()) => state.remember_selected(&host),
+    Err(_) => {
+      let _ = window::close(&w);
+    }
   }
   mounted
 }
@@ -1089,6 +1143,7 @@ pub fn open(app: &AppHandle, id: &str, handed_over: bool, waiter: Option<OpenWai
     if !handed_over {
       views.restore = None;
     }
+    views.first_remote_if_unset = false;
     if let Some(pending) = views.pending.as_mut().filter(|p| p.matches(id, page.as_deref())) {
       pending.waiters.extend(waiter);
       return Ok(());
@@ -1695,6 +1750,10 @@ pub fn placed(app: &AppHandle, draft_generation: u64, mut drafts: HashMap<String
     layout.next = saved.next.clone();
     layout.drafts = saved.drafts.clone();
     layout.draft_checkpoint = saved.draft_checkpoint;
+  } else if let Some((id, origin)) = restore.and_then(|id| Some((id.clone(), state.hosts.lock().unwrap().get(&id)?.origin.clone()?))) {
+    // the host the window showed last, before its page opened
+    layout.host = id;
+    layout.origin = Some(origin);
   }
   let current = layout.host.clone();
   let mut snapshots = vec![layout];
@@ -1705,6 +1764,35 @@ pub fn placed(app: &AppHandle, draft_generation: u64, mut drafts: HashMap<String
 #[cfg(test)]
 mod tests {
   use super::*;
+
+  #[test]
+  fn a_start_without_a_restart_snapshot_opens_the_host_shown_last() {
+    let home = std::env::temp_dir().join(format!("seismic-selected-{}", Uuid::new_v4()));
+    let mut hosts = Hosts::default();
+    let studio = hosts.add("", "https://studio").unwrap().id;
+    hosts.save(&home).unwrap();
+    // nothing remembered: this machine first, the first remote once it turns out to have no project
+    let views = |shell: &Shell| { let v = shell.views.lock().unwrap(); (v.restore.clone(), v.first_remote_if_unset) };
+    assert_eq!(views(&Shell::new(home.clone(), vec![])), (None, true));
+
+    let shell = Shell::new(home.clone(), vec![]);
+    shell.remember_selected(&studio);
+    assert_eq!(views(&Shell::new(home.clone(), vec![])), (Some(studio.clone()), false));
+    shell.remember_selected(LOCAL);
+    assert_eq!(views(&Shell::new(home.clone(), vec![])), (None, false));
+
+    // a fresh restart snapshot takes precedence over the remembered host
+    shell.remember_selected(&studio);
+    let local = Placed { primary: true, host: LOCAL.into(), ..Default::default() };
+    assert_eq!(views(&Shell::new(home.clone(), vec![local])), (None, false));
+
+    // a removed host is forgotten
+    let mut removed = shell.hosts.lock().unwrap().clone();
+    removed.remove(&studio).unwrap();
+    removed.save(&home).unwrap();
+    assert_eq!(views(&Shell::new(home.clone(), vec![])), (None, true));
+    let _ = std::fs::remove_dir_all(&home);
+  }
 
   #[test]
   fn this_machine_counts_as_set_up_until_its_server_says_it_has_no_project() {
