@@ -22,7 +22,6 @@ import { LanguageBlock, MotionBlock, ThemeBlock } from './config';
 import { Tooltip } from './components/tooltip';
 import { PillButton } from './components/pill';
 import { cn } from 'cn';
-import { reducedMotion } from './motion';
 import { Sidebar, SidebarContent, SidebarGroup, SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarProvider } from './components/sidebar';
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetTitle } from './components/sheet';
 import { HostIcon } from './hosts/page';
@@ -268,8 +267,8 @@ export function NavSheet({ on, onOpenChange, width, maxWidth, onWidthChange, onW
           on ? 'visible' : 'invisible [transition-delay:0s,.45s]',
         )}
       >
-        <SidebarContent className="px-3.5 pt-3.5 pb-8">
-          <SidebarGroup className="flex-1 p-0">
+        <SidebarContent className="overflow-clip">
+          <SidebarGroup className="min-h-0 flex-1 p-0">
             <MenuBody {...p} titlebar={titlebar} docked />
           </SidebarGroup>
         </SidebarContent>
@@ -318,7 +317,7 @@ export function NavSheet({ on, onOpenChange, width, maxWidth, onWidthChange, onW
 export function PhoneNavSheet({ open, onOpenChange, ...p }: MenuProps & { open: boolean; onOpenChange: (open: boolean) => void }) {
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="left" showCloseButton={false} className="ph-menu w-full max-w-none gap-0 overflow-y-auto border-0 px-[max(14px,env(safe-area-inset-left))] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] sm:max-w-none" aria-describedby={undefined}>
+      <SheetContent side="left" showCloseButton={false} className="ph-menu w-full max-w-none gap-0 overflow-x-hidden overflow-y-auto border-0 px-[max(14px,env(safe-area-inset-left))] pt-[env(safe-area-inset-top)] pb-[env(safe-area-inset-bottom)] sm:max-w-none" aria-describedby={undefined}>
         <SheetDescription className="sr-only">{t.leftMenu.button}</SheetDescription>
         <div className="flex min-h-14 items-center gap-2.5">
           <Sign size={26} />
@@ -340,9 +339,8 @@ export function PhoneNavSheet({ open, onOpenChange, ...p }: MenuProps & { open: 
  * The menu's pages: the main one, and "Configure agents", the inbox and "Appearance", each sliding in
  * over it. Back on the main page, the focus returns to the entry that opened the page. The menu is a
  * container (`menu`), so Appearance stacks its choices in a menu under 300 px (cfgCompactFieldClass).
- * Docked, the main page keeps its height until the slide has ended (`sliding`; nothing slides under
- * reduced motion), so Configure stays at its foot meanwhile, and the other pages stick to the top of the scrolled menu as they slide in; and the sticky head (in the app on a Mac) and Configure cover the menu's ends, so
- * the scroller keeps their heights clear when it brings a focused entry into view.
+ * Docked, each page is as tall as the menu and scrolls on its own, so nothing scrolls sideways as they
+ * slide; on the main page only the list above Configure scrolls, and Configure stays at the foot.
  */
 function MenuBody({ floating, titlebar, phone, docked, ...p }: MenuProps & { floating?: boolean; titlebar?: boolean; phone?: boolean; docked?: boolean }) {
   const [page, setPage] = useState<'main' | 'agents' | 'inbox' | 'appearance'>('main');
@@ -362,24 +360,10 @@ function MenuBody({ floating, titlebar, phone, docked, ...p }: MenuProps & { flo
       return () => cancelAnimationFrame(frame);
     }
   }, [page]);
-  const [sliding, setSliding] = useState(false);
   const go = (next: typeof page) => {
-    if (next === page) return;
-    setSliding(!!docked && !reducedMotion());
-    setPage(next);
+    if (next !== page) setPage(next);
   };
-  const footerBox = useRef<HTMLDivElement>(null);
-  useLayoutEffect(() => {
-    const box = footerBox.current;
-    const scroller = box?.closest<HTMLElement>('[data-sidebar=content]');
-    if (!docked || !box || !scroller) return;
-    scroller.style.scrollPaddingTop = titlebar ? '50px' : '';
-    const fit = () => { scroller.style.scrollPaddingBottom = page === 'main' ? `${box.offsetHeight}px` : ''; };
-    fit();
-    const observer = new ResizeObserver(fit);
-    observer.observe(box);
-    return () => { observer.disconnect(); scroller.style.scrollPaddingTop = ''; scroller.style.scrollPaddingBottom = ''; };
-  }, [docked, titlebar, page]);
+  const scroller = docked && pageScroller(titlebar);
   const m = t.leftMenu;
   const drag = titlebar ? { 'data-tauri-drag-region': '' } : {};
   
@@ -402,7 +386,7 @@ function MenuBody({ floating, titlebar, phone, docked, ...p }: MenuProps & { flo
    * and arrows, for the fields on the page.
    */
   const subPage = (name: typeof page, ownKeys?: boolean) => ({
-    className: cn(pageClass(page !== name), docked && 'sticky top-0'),
+    className: cn(pageClass(page !== name, !docked && page !== name), scroller, docked && 'self-stretch pb-8'),
     inert: page !== name,
     ...(floating
       ? ownKeys ? { onKeyDown: (e: React.KeyboardEvent) => { if (e.key !== 'Escape') e.stopPropagation(); } } : {}
@@ -422,9 +406,10 @@ function MenuBody({ floating, titlebar, phone, docked, ...p }: MenuProps & { flo
   return (
     
     
-    <div className={cn('@container/menu grid grid-cols-[100%_100%_100%_100%] items-start transition-transform duration-300 ease-[cubic-bezier(.3,.9,.3,1)]', docked && 'flex-1', page === 'agents' && '-translate-x-full', page === 'inbox' && '-translate-x-[200%]', page === 'appearance' && '-translate-x-[300%]')} onTransitionEnd={(e) => { if (e.target === e.currentTarget && (e.propertyName === 'translate' || e.propertyName === 'transform')) setSliding(false); }}>
+    <div className={cn('@container/menu grid grid-cols-[100%_100%_100%_100%] items-start transition-transform duration-300 ease-[cubic-bezier(.3,.9,.3,1)]', docked && 'min-h-0 flex-1 grid-rows-[minmax(0,1fr)]', page === 'agents' && '-translate-x-full', page === 'inbox' && '-translate-x-[200%]', page === 'appearance' && '-translate-x-[300%]')}>
       <InMenu.Provider value={!floating ? null : page === 'main' ? ACTIVE : INACTIVE}>
-      <div className={cn(pageClass(page !== 'main', page !== 'main' && !sliding), docked && 'flex flex-col self-stretch')} inert={page !== 'main'}>
+      <div className={cn(pageClass(page !== 'main', !docked && page !== 'main'), docked && 'flex flex-col self-stretch')} inert={page !== 'main'}>
+        <div className={cn(scroller, docked && 'flex-1 pb-2')}>
         {!phone && !titlebar && <HostSwitcher />}
         <div className={head(titlebar)} {...drag}>
           {!titlebar && <NavList className={cn(list, 'min-w-0 flex-1')}>{inbox}</NavList>}
@@ -455,7 +440,8 @@ function MenuBody({ floating, titlebar, phone, docked, ...p }: MenuProps & { flo
           {p.onArchived && <Entry icon={<Archive size={16} strokeWidth={2} aria-hidden />} label={m.archived} on={p.showing === 'archived'} onClick={run(p.onArchived)} />}
           {phone && <AgentsEntries project={p.project} />}
         </NavList>
-        <div ref={footerBox} className={footer(docked)}>
+        </div>
+        <div className={footer(docked)}>
         <h3 className={cn(sectionHead, 'uppercase')}>{m.configure}</h3>
         <NavList className={list}>
           <Entry icon={<SunMoon size={16} strokeWidth={2} aria-hidden />} label={m.appearance} focusRef={appearanceButton} keep onClick={() => go('appearance')} end={<ChevronRight size={16} strokeWidth={2} className="ml-auto flex-none text-muted-foreground" aria-hidden />} />
@@ -589,11 +575,16 @@ const head = (titlebar?: boolean) =>
   );
 
 /**
- * The Configure section's box: docked, at the foot of the menu, staying there as the list above
- * scrolls under it (like the head, a sticky box keeps clear of its scroller's padding, hence the
- * negative bottom).
+ * A docked page's scroller: it scrolls up and down only. In the app on a Mac it keeps the sticky
+ * head's height clear when it brings a focused entry into view.
  */
-const footer = (docked?: boolean) => cn(docked && 'sticky -bottom-8 z-1 -mx-3.5 mt-auto -mb-8 border-t border-glass-edge bg-surface/88 px-3.5 pt-px pb-8 backdrop-blur-[16px] reduced:bg-surface');
+const pageScroller = (titlebar?: boolean) => cn('min-h-0 overflow-x-hidden overflow-y-auto px-3.5 pt-3.5', titlebar && 'scroll-pt-[50px]');
+
+/**
+ * The Configure section's box: docked, at the foot of the menu, below the list's scroller, so it
+ * takes the menu's own glass and the list never scrolls under it.
+ */
+const footer = (docked?: boolean) => cn(docked && 'flex-none border-t border-glass-edge px-3.5 pt-px pb-8');
 
 /** A button of the menu: an item of the open dropdown, else a plain button. `keep` leaves the dropdown open. */
 function Act({ onAct, keep, disabled, tip, sidebarItem = true, children, ...props }: { onAct?: (() => void) | undefined; keep?: boolean; disabled?: boolean; tip?: string; sidebarItem?: boolean } & Omit<ComponentProps<'button'>, 'onClick'>) {
