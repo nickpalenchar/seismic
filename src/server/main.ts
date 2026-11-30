@@ -88,6 +88,7 @@ import { agentSetting, agentsView, configuredHarnesses, conversationLanguage, ow
 import { loginLink } from './owner';
 import { databaseFile, moveDefaultHome, moveNotice } from './homeMove';
 import { Stalls } from './stalls';
+import { DevUi } from './devUi';
 import { hideConsoleWindows } from './spawn';
 
 if (Bun.argv[2] === AGY_BRIDGE_FLAG) {
@@ -105,6 +106,7 @@ const { values, positionals } = parseArgs({
     name: { type: 'string' },
     port: { type: 'string', default: seismicEnv('PORT') ?? '4417' },
     dev: { type: 'boolean', default: false },
+    'allowed-hosts': { type: 'string', multiple: true, default: [] },
     workstation: { type: 'string', multiple: true, default: [] },
     
     workspace: { type: 'string', multiple: true, default: [] },
@@ -116,6 +118,12 @@ const { values, positionals } = parseArgs({
   },
   allowPositionals: true,
 });
+
+const allowedHosts = values['allowed-hosts'].flatMap((list) => list.split(',')).map((h) => h.trim()).filter(Boolean);
+if (allowedHosts.length && !values.dev) {
+  console.error('Seismic: --allowed-hosts applies only with --dev');
+  process.exit(2);
+}
 
 try {
   setOwnerPermission(parsePermissionFlag(values['permission-mode']));
@@ -196,7 +204,7 @@ if (source === 'file' && !values.config && !existsSync(configFile)) {
   started = [];
 } else if (source === 'file') {
   if (!existsSync(configFile)) {
-    console.error(`usage: seismic [--config <file>] | <repo>… [--name <project>] [--workstation <path>]… [--clones <n>]; [--port <n>] [--dev] [--permission-mode <mode>]
+    console.error(`usage: seismic [--config <file>] | <repo>… [--name <project>] [--workstation <path>]… [--clones <n>]; [--port <n>] [--dev [--allowed-hosts <host,…>]] [--permission-mode <mode>]
 (without repositories Seismic reads ${configFile}, which does not exist)`);
     process.exit(2);
   }
@@ -452,7 +460,7 @@ const stalls = new Stalls({ home }).start();
 const developer: DeveloperView = seismicEnv('SUPERVISED')
   ? { restart: true, rebuild: !!(own && ranFrom), ...(own && ranFrom ? {} : { rebuildWhy: 'compiled' as const }) }
   : { restart: false, rebuild: false, why: 'dev' };
-server = serve(projects, { transcriber, setup: voiceSetup }, Number(values.port), values.dev, config, restarter, narration, machine, stop, updates, access, push, sources, usage, stalls, developer);
+server = serve(projects, { transcriber, setup: voiceSetup }, Number(values.port), values.dev && new DevUi(allowedHosts), config, restarter, narration, machine, stop, updates, access, push, sources, usage, stalls, developer);
 claim(home, { pid: seismicEnv('SUPERVISED') ? process.ppid : process.pid, port: server.port!, url: `http://127.0.0.1:${server.port}`, version: VERSION, ...(seismicEnv('FROM_APP') ? { app: true } : {}) });
 
 

@@ -525,6 +525,13 @@ Safety rules:
   and treats what the proxy forwards as remote, so those devices pair like any other. The proxy must
   pass `Host` through and set `X-Forwarded-For`, `-Host` and `-Proto`. Chosen over a `tailscale serve`
   entry on port 443 because that port is then free for the proxy (2026-11-20).
+- With `--dev`, Bun's dev server answers the bundle's assets (`/_bun/*`) itself, past every route,
+  and from Bun 1.4 refuses a `Host` other than its own with a bare 403 Seismic never sees: a page
+  opened through a proxy stayed blank. So the bundle runs on a loopback server of its own, and
+  Seismic relays the page, its assets and the HMR socket to it (`src/server/devUi.ts`). It serves
+  this machine and the hosts named by `--allowed-hosts`; another host gets a 403 that says so, in
+  the page and once in Seismic's output. A proxy rewriting `Host` for `/_bun/*` was rejected: each
+  owner's proxy would need it, and the failure stayed silent (2026-11-29).
 - The desktop shell's host boundaries, HTTP pairing, device cookie compatibility and
   recovery rules are in [Desktop hosts](design/desktop-hosts.md).
 - Landing never loses work: nothing is force-pushed, a direct push only fast-forwards, a merge is

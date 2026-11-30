@@ -2,6 +2,7 @@
 
 import { basename, resolve } from 'node:path';
 import index from '../ui/index.html';
+import type { DevUi, UiRoute } from './devUi';
 
 const BASE = '/_ui/';
 let bundled: Promise<Map<string, Response>> | undefined;
@@ -49,8 +50,11 @@ async function serve(req: Request, page = false) {
   return req.method === 'HEAD' ? new Response(null, { headers: response.headers }) : response.clone();
 }
 
-export function uiRoutes(development: boolean) {
-  
-  const page = development || index.files ? index : (req: Request) => serve(req, true);
-  return { '/': page, '/p/*': page, '/c/*': page, '/hosts': page, '/workspaces': page, [`${BASE}*`]: (req: Request) => index.files ? new Response('not found', { status: 404 }) : serve(req) };
+const PAGES = ['/', '/p/*', '/c/*', '/hosts', '/workspaces'] as const;
+
+/** The UI's routes: with `dev` (`--dev`), its development bundle; else the production one. */
+export function uiRoutes(dev?: DevUi): Record<string, UiRoute> {
+  if (dev) return dev.routes(PAGES);
+  const page = index.files ? index : (req: Request) => serve(req, true);
+  return { ...Object.fromEntries(PAGES.map((p) => [p, page])), [`${BASE}*`]: (req: Request) => index.files ? new Response('not found', { status: 404 }) : serve(req) };
 }

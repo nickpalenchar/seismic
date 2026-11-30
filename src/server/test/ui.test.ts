@@ -1,7 +1,7 @@
 import { afterAll, expect, test } from 'bun:test';
 import { uiRoutes } from '../ui';
 
-const server = Bun.serve({ port: 0, hostname: '127.0.0.1', development: false, routes: uiRoutes(false) });
+const server = Bun.serve({ port: 0, hostname: '127.0.0.1', development: false, routes: uiRoutes(), websocket: { message() {} } });
 afterAll(() => server.stop(true));
 const get = (path: string, init?: RequestInit) => fetch(new URL(path, server.url), init);
 

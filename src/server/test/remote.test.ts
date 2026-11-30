@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { hostname, tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -7,6 +7,7 @@ import { ProjectRuntime } from '../project';
 import { Store } from '../store';
 import { Access, deviceName, LINK_MS, machineAddresses, PAIRING_MS, UNUSED_MS } from '../remote';
 import { serve } from '../server';
+import { DevUi } from '../devUi';
 import { Tailscale } from '../tailscale';
 import { Push } from '../push';
 import { asOwner, fakeTailscale, gitRepo, heard, noForge, tailscaleStatus, until } from './helpers/testing';
@@ -1225,6 +1226,44 @@ describe('behind a reverse proxy', () => {
     expect((await viaProxy('/', { 'x-forwarded-host': 'evil.example' })).status).toBe(421);
     expect((await turnOn(null)).address).toBeNull();
     expect((await viaProxy('/')).status).toBe(421);
+  });
+
+  test('with --dev, a paired device at a host of --allowed-hosts gets the development page, what it loads and HMR; at another host it is told why', async () => {
+    const OTHER = 'other.example.dev';
+    server.stop(true);
+    server = serve([project], { transcriber: { transcribe: async () => ({ text: '', doubtful: false }) } }, 0, new DevUi([HOST]), undefined, undefined, undefined, undefined, undefined, undefined, access, push);
+    await turnOn({ via: 'hosts', hosts: [HOST, OTHER] });
+    const cookie = cookieOf(await viaProxy(`/pair?code=${(await pairing()).code}`));
+
+    const page = await viaProxy('/p/main', { cookie });
+    expect(page.status).toBe(200);
+    const assets = [...(await page.text()).matchAll(/(?:src|href)="(\/_bun\/[^"]+)"/g)].map((m) => m[1]!);
+    expect(assets.length).toBeGreaterThan(0);
+    for (const asset of assets) expect((await viaProxy(asset, { cookie })).status).toBe(200);
+    expect((await viaProxy(assets[0]!)).status).toBe(401);
+
+    const ws = new WebSocket(new URL('/_bun/hmr', server.url.href.replace('http', 'ws')), {
+      headers: { host: HOST, 'x-forwarded-for': '100.64.0.7', 'x-forwarded-host': HOST, 'x-forwarded-proto': 'https', origin: `https://${HOST}`, cookie },
+    } as unknown as string[]);
+    ws.binaryType = 'arraybuffer';
+    const first = await new Promise<ArrayBuffer | null>((done) => {
+      ws.onmessage = (e) => done(e.data as ArrayBuffer);
+      ws.onclose = () => done(null);
+    });
+    ws.close();
+    expect(first?.byteLength).toBeGreaterThan(0);
+
+    const logged = spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const other = { host: OTHER, 'x-forwarded-host': OTHER, cookie };
+      const refused = await viaProxy('/', other);
+      expect(refused.status).toBe(403);
+      expect(await refused.text()).toContain(`Seismic’s development UI is not served at ${OTHER}`);
+      expect((await viaProxy(assets[0]!, other)).status).toBe(403);
+      expect(logged.mock.calls.filter(([line]) => String(line).includes(OTHER))).toHaveLength(1);
+    } finally {
+      logged.mockRestore();
+    }
   });
 });
 

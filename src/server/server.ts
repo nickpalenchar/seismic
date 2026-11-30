@@ -7,6 +7,7 @@ import { tmpdir, userInfo } from 'node:os';
 import { join, resolve } from 'node:path';
 import { type ActivityPage, agentListens, type ProjectInfo, type ProjectSettingsView, type ClientMessage, type DeveloperView, type Harness, type Item, type MachineSectionId, type NewCard, type PageTags, type PendingRestart, type ServerMessage, type SpotInput, type TalkRef, isTalkRef, MAX_FILE_BYTES, needsYou, type Waiting, waitingIn } from '../core/types';
 import { uiRoutes } from './ui';
+import type { DevUi, HmrSocket } from './devUi';
 import { guarded, LOCAL_HOSTS, refusal } from './access';
 import { BadRequest } from './board';
 import { bunRoutes, respond } from './routes/httpRoute';
@@ -82,11 +83,14 @@ function replyParam(p: string | null): number | TalkRef | undefined {
 }
 
 
-interface Socket {
+interface ProjectSocket {
   project: string;
   page: string;
   device?: string;
 }
+
+type Socket = ProjectSocket | HmrSocket;
+const isHmr = (ws: ServerWebSocket<Socket>): ws is ServerWebSocket<HmrSocket> => 'hmr' in ws.data;
 
 export interface Voice {
   transcriber: Transcriber;
@@ -141,7 +145,7 @@ export function serve(
   served: Served | ProjectRuntime[],
   { transcriber, setup }: Voice,
   port: number,
-  development = false,
+  development: false | DevUi = false,
   config?: Config,
   restarter?: Restarter,
   narration?: NarrationHost,
@@ -213,7 +217,7 @@ export function serve(
     req.headers.get('x-forwarded-proto') ?? new URL(req.url).protocol,
   ]);
   const started = crypto.randomUUID();
-  const sockets = new Map<string, Set<ServerWebSocket<Socket>>>();
+  const sockets = new Map<string, Set<ServerWebSocket<ProjectSocket>>>();
   
   access.onRemoved((device) => {
     for (const set of sockets.values()) for (const ws of set) if (ws.data.device === device) ws.close(4401, 'device removed');
@@ -485,10 +489,10 @@ export function serve(
     hostname: '127.0.0.1',
     
     idleTimeout: 120,
-    development: development && { hmr: true, console: true },
+    development: !!development,
     routes: guarded({
       ...extensionRoutes,
-      ...uiRoutes(development),
+      ...uiRoutes(development || undefined),
       
       ...bunRoutes(v1Routes()),
       
@@ -984,7 +988,13 @@ export function serve(
     fetch: (req: Request, srv: Bun.Server<Socket>) => refusal(req, access.hosts()) ?? access.admit(req, srv, '') ?? notFound(),
     websocket: {
       data: {} as Socket,
-      open: (ws: ServerWebSocket<Socket>) => {
+      open: (socket: ServerWebSocket<Socket>) => {
+        if (isHmr(socket)) {
+          if (development) development.open(socket);
+          else socket.close();
+          return;
+        }
+        const ws = socket as ServerWebSocket<ProjectSocket>;
         const c = byId.get(ws.data.project);
         if (!c) return ws.close();
         sockets.get(c.id)!.add(ws);
@@ -1006,7 +1016,12 @@ export function serve(
         
         for (const n of c.commander.undoable()) ws.send(JSON.stringify({ type: 'notice', ...n } satisfies ServerMessage));
       },
-      close: (ws: ServerWebSocket<Socket>) => {
+      close: (socket: ServerWebSocket<Socket>) => {
+        if (isHmr(socket)) {
+          if (development) development.close(socket);
+          return;
+        }
+        const ws = socket as ServerWebSocket<ProjectSocket>;
         sockets.get(ws.data.project)?.delete(ws);
         unwatch.get(ws.data.page)?.();
         unwatch.delete(ws.data.page);
@@ -1016,7 +1031,12 @@ export function serve(
         if (device && ![...sockets.values()].some((set) => [...set].some((w) => w.data.device === device))) push.away(device);
       },
       
-      message: (ws: ServerWebSocket<Socket>, text: string | Buffer) => {
+      message: (socket: ServerWebSocket<Socket>, text: string | Buffer) => {
+        if (isHmr(socket)) {
+          if (development) development.message(socket, text);
+          return;
+        }
+        const ws = socket as ServerWebSocket<ProjectSocket>;
         try {
           const msg = JSON.parse(String(text)) as ClientMessage;
           if (msg.type === 'ping') return void ws.send(JSON.stringify({ type: 'pong' } satisfies ServerMessage));
