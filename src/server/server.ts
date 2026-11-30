@@ -17,6 +17,7 @@ import { provide, resetSingletons } from './lib/singleton';
 import { ProjectRegistry } from './projectRegistry';
 import { ConfigurationService } from './services/configurationService';
 import { MachineService } from './services/machineService';
+import { DemoSiteService } from './services/demoSiteService';
 import { VoiceSetupService } from './services/voiceSetupService';
 import { type Dropped, findDropped, localImage } from './files';
 import type { ProjectRuntime } from './project';
@@ -485,6 +486,7 @@ export function serve(
   }
   provide(MachineService, new MachineService(machine));
   provide(VoiceSetupService, new VoiceSetupService(setup));
+  provide(DemoSiteService, new DemoSiteService(sites));
   provide(ConfigurationService, new ConfigurationService(config, ownerSettings, config ? async (harness) => (offersCatalog(config, harness, machine) ? (harness === 'codex' ? codexModels() : agyModels()) : []) : undefined));
   const options = {
     port,
@@ -614,25 +616,6 @@ export function serve(
       },
       
       
-      
-      '/api/demo-sites': {
-        GET: needs(sites, (x) => x.view()),
-        POST: needs(sites, async (x, req) => x.add(await req.json())),
-        DELETE: needs(sites, (x, req) => x.remove({ url: new URL(req.url).searchParams.get('url') ?? '' })),
-      },
-      '/api/demo-sites/seen': { POST: needs(sites, (x) => (x.seen(), x.view())) },
-      '/api/demo-sites/connect': { POST: needs(sites, async (x, req) => x.connect(await req.json())) },
-      '/api/demo-sites/code': { GET: needs(sites, (x, req) => x.code(new URL(req.url).searchParams.get('url') ?? '')) },
-      
-      
-      '/api/demo-sites/github/repos': { GET: needs(sites, (x) => x.repos()) },
-      '/api/demo-sites/github/repo': {
-        GET: needs(sites, (x, req) => {
-          const q = new URL(req.url).searchParams;
-          return x.repo(q.get('repo') ?? '', q.get('folder') ?? '');
-        }),
-      },
-      '/api/demo-sites/mode': { POST: needs(sites, async (x, req) => x.mode(await req.json())) },
       
       '/api/tag-proposal': {
         GET: needs(config, (_, req) => {

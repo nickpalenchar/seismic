@@ -7,6 +7,7 @@ import { provide, resetSingletons } from '../../lib/singleton';
 import { ProjectRegistry } from '../../projectRegistry';
 import { Access } from '../../remote';
 import { Tailscale } from '../../tailscale';
+import { DemoSiteService } from '../../services/demoSiteService';
 import { VoiceSetupService } from '../../services/voiceSetupService';
 import { MachineService } from '../../services/machineService';
 import { ConfigurationService } from '../../services/configurationService';
@@ -21,6 +22,7 @@ provide(Access, new Access({ store, tailscale: new Tailscale(null) }));
 provide(ProjectRegistry, new ProjectRegistry());
 provide(MachineService, new MachineService(undefined));
 provide(VoiceSetupService, new VoiceSetupService(undefined));
+provide(DemoSiteService, new DemoSiteService(undefined));
 provide(ConfigurationService, new ConfigurationService(undefined, undefined, undefined));
 const routes = v1Routes();
 

@@ -209,7 +209,8 @@ Represents endpoints that are registered to the server, which can be called in a
   The setup assistant is `/api/v1/machine` (`{ machine }`, with `install`, `login`, `token`, `identity`, `folder`,
   `repository`, `git-preview`, `git`, `first-project` and `pick` below it) through `MachineService`; the speech
   recognition setup is `/api/v1/voice-setup` through `VoiceSetupService`; the demo voice is `/api/v1/demo-settings/`
-  `check|setup|install|sample` through `ConfigurationService`.
+  `check|setup|install|sample` through `ConfigurationService`. The demo sites are `/api/v1/demo-sites` (`{ demoSites }`, with
+  `seen`, `connect`, `code`, `mode` and `github/repos|repo`) through `DemoSiteService`.
   - What the owner does to a whole project is under `/api/v1/projects/:projectId`: `pause`, `resume`, `restart`,
     `archive` (leave the configuration), `cards/archive` (`GET` its archive, `POST` archives the finished cards)
     and `reshare` (`POST`, `DELETE`, and `reshare/stop`).

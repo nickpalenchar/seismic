@@ -44,7 +44,7 @@ test('a project answers its snapshot, its demo site and its repositories', async
 });
 
 test('machine setup, voice setup and demo settings need what a Seismic without them lacks', async () => {
-  for (const [method, path] of [['GET', '/api/v1/machine'], ['POST', '/api/v1/machine/install'], ['POST', '/api/v1/machine/pick'], ['POST', '/api/v1/machine/first-project'], ['GET', '/api/v1/voice-setup'], ['DELETE', '/api/v1/voice-setup/cloud'], ['POST', '/api/v1/demo-settings/check'], ['POST', '/api/v1/demo-settings/sample']] as const) {
+  for (const [method, path] of [['GET', '/api/v1/machine'], ['POST', '/api/v1/machine/install'], ['POST', '/api/v1/machine/pick'], ['POST', '/api/v1/machine/first-project'], ['GET', '/api/v1/voice-setup'], ['GET', '/api/v1/demo-sites'], ['POST', '/api/v1/demo-sites/seen'], ['GET', '/api/v1/demo-sites/github/repos'], ['DELETE', '/api/v1/voice-setup/cloud'], ['POST', '/api/v1/demo-settings/check'], ['POST', '/api/v1/demo-settings/sample']] as const) {
     expect(await code(await server.send(method, path, method === 'GET' ? undefined : {}))).toEqual([404, 'noConfiguration']);
   }
 });

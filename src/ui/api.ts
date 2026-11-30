@@ -10,7 +10,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { afterAttachments } from './attachmentSwitch';
 import { prepareSessionHandOver, sessionWithDrafts } from './draftSession';
 import { type Place, placeParam } from '../core/layout';
-import type { ActivityPage, ProjectInfo, ProjectSnapshot, ClientMessage, DemoSitesView, GithubRepoList, GithubRepoView, TagProposalJob, PageTags, NarrationLanguage, CardEvent, Item, Notice, OwnerHold, PendingRestart, ServerMessage, SourceUpdate, SpotInput, TalkRef, AppUpdate, Usage, Waiting, DeveloperView } from '../core/types';
+import type { ActivityPage, ProjectInfo, ProjectSnapshot, ClientMessage, TagProposalJob, PageTags, NarrationLanguage, CardEvent, Item, Notice, OwnerHold, PendingRestart, ServerMessage, SourceUpdate, SpotInput, TalkRef, AppUpdate, Usage, Waiting, DeveloperView } from '../core/types';
 import type { Wish } from '../core/wish';
 import { sameJson } from './sameJson';
 import { noteMessage, watchPageStalls } from './stalls';
@@ -192,16 +192,6 @@ export const api = {
   /** Seismic's key for pushes, and whether this device gets them. */
   push: () => call<{ key: string; on: boolean }>('GET', '/api/push'),
   subscribe: (subscription: PushSubscriptionJSON) => call<void>('PUT', '/api/push', subscription),
-  /** This machine's demo sites: listed, added (once a publish there went through), connected by code, removed. */
-  demoSites: () => call<DemoSitesView>('GET', '/api/demo-sites'),
-  addDemoSite: (input: AddSiteInput) => call<DemoSitesView>('POST', '/api/demo-sites', input),
-  demoSitesSeen: () => call<DemoSitesView>('POST', '/api/demo-sites/seen'),
-  connectDemoSite: (code: string) => call<DemoSitesView>('POST', '/api/demo-sites/connect', { code }),
-  demoSiteCode: (url: string) => call<{ code: string }>('GET', `/api/demo-sites/code?url=${encodeURIComponent(url)}`),
-  removeDemoSite: (url: string) => call<DemoSitesView>('DELETE', `/api/demo-sites?url=${encodeURIComponent(url)}`),
-  githubRepos: () => call<GithubRepoList>('GET', '/api/demo-sites/github/repos'),
-  githubRepo: (repo: string, folder: string) => call<GithubRepoView>('GET', `/api/demo-sites/github/repo?repo=${encodeURIComponent(repo)}&folder=${encodeURIComponent(folder)}`),
-  demoSiteMode: (url: string, mode: 'direct' | 'pr') => call<DemoSitesView>('POST', '/api/demo-sites/mode', { url, mode }),
   proposeTags: (path: string, current: PageTags | undefined, language: NarrationLanguage | null) =>
     call<{ job: TagProposalJob }>('POST', '/api/tag-proposal', { path, ...(current ? { current } : {}), ...(language ? { language } : {}) }),
   tagProposal: (path: string) => call<{ job: TagProposalJob | null; available: boolean }>('GET', `/api/tag-proposal?path=${encodeURIComponent(path)}`),

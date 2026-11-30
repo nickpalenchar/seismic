@@ -46,7 +46,7 @@ import { ConfirmDialog, Dialog, DialogContent, DialogTitle } from './components/
 import { Checkbox } from './components/checkbox';
 import { CheckLabel } from './components/checkLabel';
 import { SavingSwitch } from './components/savingSwitch';
-import { setUpDemo, checkDemoVoice, getDemoVoiceSample, getVoiceSetup, installDemoVoice, installVoice, createAdapterSetupCard, getProjectDemoSite, initializeProjectDemoSite, getAgentModels, getConfiguration, getConfigurationCheck, getSetting, retryConfiguration, saveSetting, shareSettings, trustCommands } from './clients/seismic';
+import { addDemoSite, connectDemoSite, getDemoSiteCode, getDemoSites, markDemoSitesSeen, removeDemoSite, setUpDemo, checkDemoVoice, getDemoVoiceSample, getVoiceSetup, installDemoVoice, installVoice, createAdapterSetupCard, getProjectDemoSite, initializeProjectDemoSite, getAgentModels, getConfiguration, getConfigurationCheck, getSetting, retryConfiguration, saveSetting, shareSettings, trustCommands } from './clients/seismic';
 import { Switch } from './components/switch';
 import { RadioGroup, RadioOption } from './components/radio';
 import { SegmentedControl } from './components/segmented';
@@ -1477,7 +1477,7 @@ const showSites = (v: DemoSitesView) => {
   sitesNow = v;
   for (const l of sitesListeners) l(v);
 };
-const loadSites = () => api.demoSites().then(showSites, console.error);
+const loadSites = () => getDemoSites().then(showSites, console.error);
 
 /** This machine's demo sites, kept current while a block shows them; a site being added is followed until it is on the list. */
 function useDemoSites(on: boolean): [DemoSitesView | null, (v: DemoSitesView) => void] {
@@ -1545,7 +1545,7 @@ function AddSite({ view, onView, onAdded, onCancel }: { view: DemoSitesView; onV
       if (view.sites.find((x) => x.url === job.site)?.git) setModeFor(job.site);
       else onAdded?.(job.site);
       sessionStorage.removeItem(ADD_MANUAL_KEY);
-      void api.demoSitesSeen().then(onView, console.error);
+      void markDemoSitesSeen().then(onView, console.error);
     }
   }, [mine, job?.id, job?.running, job?.site]);
   
@@ -1573,12 +1573,12 @@ function AddSite({ view, onView, onAdded, onCancel }: { view: DemoSitesView; onV
         : h === 'cloudflare'
           ? { host: 'cloudflare', ...cloudflareHow(chosen), ...(unlisted ? {} : { unlisted: false }) }
           : { host: 'github', public: true };
-    const v = await act(() => api.addDemoSite(how));
+    const v = await act(() => addDemoSite(how));
     if (v?.job) setMine(v.job.id);
   };
   const addGithub = async (how: GithubAdd) => {
     const input: AddSiteInput = 'create' in how ? { host: 'github', name: how.create.name, ...(how.create.private ? {} : { public: true as const }) } : { host: 'github', ...how };
-    const v = await act(() => api.addDemoSite(input));
+    const v = await act(() => addDemoSite(input));
     if (v?.job) setMine(v.job.id);
   };
   const added = modeFor ? view.sites.find((x) => x.url === modeFor) : undefined;
@@ -1695,7 +1695,7 @@ function AddSite({ view, onView, onAdded, onCancel }: { view: DemoSitesView; onV
                 let added: string | undefined;
                 if (
                   await act(async () => {
-                    const v = await api.connectDemoSite(code);
+                    const v = await connectDemoSite(code);
                     added = v.sites.find((x) => !before.has(x.url))?.url;
                     return v;
                   })
@@ -1784,11 +1784,11 @@ function DemoSitesBlock({ on, onAdd }: { on: boolean;  onAdd: () => void }) {
       return;
     }
     sessionStorage.removeItem(ADD_MINE_KEY);
-    if (ours) void api.demoSitesSeen().then(setView, console.error);
+    if (ours) void markDemoSitesSeen().then(setView, console.error);
   }, [on, !!view, job?.id, job?.running, job?.site]);
   const urls = view?.sites.map((x) => x.url).join(' ') ?? '';
   useEffect(() => {
-    for (const x of view?.sites ?? []) if (!codes[x.url]) api.demoSiteCode(x.url).then((r) => setCodes((now) => ({ ...now, [x.url]: r.code })), console.error);
+    for (const x of view?.sites ?? []) if (!codes[x.url]) getDemoSiteCode(x.url).then((r) => setCodes((now) => ({ ...now, [x.url]: r.code })), console.error);
   }, [urls]);
   if (!view) return null;
   return (
@@ -1833,7 +1833,7 @@ function DemoSitesBlock({ on, onAdd }: { on: boolean;  onAdd: () => void }) {
                       setRemoving(null);
                       setStatus('');
                       try {
-                        setView(await api.removeDemoSite(x.url));
+                        setView(await removeDemoSite(x.url));
                       } catch (e) {
                         setStatus(failText(e));
                       }

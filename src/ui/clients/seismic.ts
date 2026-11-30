@@ -4,9 +4,9 @@
 
 
 import type { CardDiff } from '../../core/diff';
-import type { AgentSetting, Canvas, CardAction, CardEvent, Feedback, FeedbackAnswer, PlanHistory, Skill, Group, ManualAnchor, CardPatch, ChatElsewhere, ModelInfo, ConfigSaved, ConfigView, ConfigChecked, NewCard, CloudPreset, DemoSettings, DemoSettingsView, DemoVoiceCheck, FirstProject, GitSetupPreview, MachineItem, MachineSectionId, MachineView, SetupFolder, SetupRepoCheck, VoiceSetupView, ProjectDemoSiteState, ProjectReposView, RepoConfig, ProjectSettings, ProjectSettingsView, Harness, HarnessAvailability, RepoTrust, SettingsShared, AccessView, AwayView, Pairing, RemoteSetting, Item, OwnerSetting, OwnerSettingChanges, OwnerSettingViews, ProjectConfig } from '../../core/types';
+import type { AgentSetting, Canvas, CardAction, CardEvent, Feedback, FeedbackAnswer, PlanHistory, Skill, Group, ManualAnchor, CardPatch, ChatElsewhere, ModelInfo, ConfigSaved, ConfigView, ConfigChecked, DemoSitesView, GithubRepoList, GithubRepoView, NewCard, CloudPreset, DemoSettings, DemoSettingsView, DemoVoiceCheck, FirstProject, GitSetupPreview, MachineItem, MachineSectionId, MachineView, SetupFolder, SetupRepoCheck, VoiceSetupView, ProjectDemoSiteState, ProjectReposView, RepoConfig, ProjectSettings, ProjectSettingsView, Harness, HarnessAvailability, RepoTrust, SettingsShared, AccessView, AwayView, Pairing, RemoteSetting, Item, OwnerSetting, OwnerSettingChanges, OwnerSettingViews, ProjectConfig } from '../../core/types';
 import type { SetupCheck } from '../../../plugin/skills/demo/lib/setup';
-import { agentSettingsSaved, call, send, cardBack, cardRemoved, cardSaved, projectOf, shownProject, snapshotsOf } from '../api';
+import { type AddSiteInput, agentSettingsSaved, call, send, cardBack, cardRemoved, cardSaved, projectOf, shownProject, snapshotsOf } from '../api';
 
 
 const TIMEOUT_MS = 60_000;
@@ -373,6 +373,34 @@ export const installDemoVoice = async (settings: DemoSettings): Promise<DemoSett
 /** One sentence in the voice, as a WAV to play. */
 export const getDemoVoiceSample = async (settings: DemoSettings, sampleText?: string): Promise<Blob> =>
   (await send('POST', '/api/v1/demo-settings/sample', { ...settings, ...(sampleText ? { sampleText } : {}) })).blob();
+
+/** This machine's demo sites: listed, added (once a publish there went through), connected by code, removed. */
+export const getDemoSites = async (): Promise<DemoSitesView> =>
+  (await call<{ demoSites: DemoSitesView }>('GET', '/api/v1/demo-sites', undefined, false, TIMEOUT_MS)).demoSites;
+
+export const addDemoSite = async (input: AddSiteInput): Promise<DemoSitesView> =>
+  (await call<{ demoSites: DemoSitesView }>('POST', '/api/v1/demo-sites', input, false, TIMEOUT_MS)).demoSites;
+
+export const markDemoSitesSeen = async (): Promise<DemoSitesView> =>
+  (await call<{ demoSites: DemoSitesView }>('POST', '/api/v1/demo-sites/seen', undefined, false, TIMEOUT_MS)).demoSites;
+
+export const connectDemoSite = async (code: string): Promise<DemoSitesView> =>
+  (await call<{ demoSites: DemoSitesView }>('POST', '/api/v1/demo-sites/connect', { code }, false, TIMEOUT_MS)).demoSites;
+
+export const getDemoSiteCode = async (url: string): Promise<{ code: string }> =>
+  call<{ code: string }>('GET', `/api/v1/demo-sites/code?url=${encodeURIComponent(url)}`, undefined, false, TIMEOUT_MS);
+
+export const removeDemoSite = async (url: string): Promise<DemoSitesView> =>
+  (await call<{ demoSites: DemoSitesView }>('DELETE', `/api/v1/demo-sites?url=${encodeURIComponent(url)}`, undefined, false, TIMEOUT_MS)).demoSites;
+
+export const getGithubRepos = async (): Promise<GithubRepoList> =>
+  (await call<{ repos: GithubRepoList }>('GET', '/api/v1/demo-sites/github/repos', undefined, false, TIMEOUT_MS)).repos;
+
+export const getGithubRepo = async (repo: string, folder: string): Promise<GithubRepoView> =>
+  (await call<{ repo: GithubRepoView }>('GET', `/api/v1/demo-sites/github/repo?repo=${encodeURIComponent(repo)}&folder=${encodeURIComponent(folder)}`, undefined, false, TIMEOUT_MS)).repo;
+
+export const setDemoSiteMode = async (url: string, mode: 'direct' | 'pr'): Promise<DemoSitesView> =>
+  (await call<{ demoSites: DemoSitesView }>('POST', '/api/v1/demo-sites/mode', { url, mode }, false, TIMEOUT_MS)).demoSites;
 
 /** The card's events, oldest first. */
 export const getCardEvents = async (id: string): Promise<CardEvent[]> => (await call<{ events: CardEvent[] }>('GET', `${getCardById(id)}/events`, undefined, false, TIMEOUT_MS)).events;

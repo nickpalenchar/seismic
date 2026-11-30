@@ -9,7 +9,7 @@ import { cn } from 'cn';
 import { Check } from 'lucide-react';
 import { type ReactNode, useEffect, useRef, useState } from 'react';
 import type { GitFolder, GithubRepoList, GithubRepoView } from '../core/types';
-import { api } from './api';
+import { getGithubRepo, getGithubRepos, setDemoSiteMode } from './clients/seismic';
 import { Button } from './components/button';
 import { Callout, CalloutDescription } from './components/callout';
 import { CheckLabel } from './components/checkLabel';
@@ -65,7 +65,7 @@ export function GithubSetup({ running, onAdd, cancel }: { running: boolean; onAd
   useEffect(() => sessionStorage.setItem(NAME_KEY, name), [name]);
   useEffect(() => sessionStorage.setItem(PRIVATE_KEY, priv ? '1' : ''), [priv]);
   useEffect(() => {
-    api.githubRepos().then(
+    getGithubRepos().then(
       (l) => {
         reposNow = l;
         setList(l);
@@ -211,7 +211,7 @@ function useRepoView(repo: string, folder: string): [GithubRepoView | 'loading' 
     setInfo('loading');
     const at = setTimeout(
       () =>
-        api.githubRepo(repo, folder).then(
+        getGithubRepo(repo, folder).then(
           (v) => n === asked.current && setInfo(v),
           (e) => n === asked.current && setInfo(failText(e, { detail: ['invalid'] })),
         ),
@@ -278,7 +278,7 @@ function RepoSize({ size }: { size: number }) {
  * where a push goes through, checked afresh whenever it shows) or as the rolling pull request. A
  * choice takes effect at once. Under it the repository's size.
  */
-export function PublishMode({ url, repo, git, onChanged, title = true }: { url: string; repo: string; git: GitFolder; onChanged: (v: Awaited<ReturnType<typeof api.demoSiteMode>>) => void; title?: boolean }) {
+export function PublishMode({ url, repo, git, onChanged, title = true }: { url: string; repo: string; git: GitFolder; onChanged: (v: Awaited<ReturnType<typeof setDemoSiteMode>>) => void; title?: boolean }) {
   const g = t.config.sites.github;
   const [info, recheck] = useRepoView(repo, git.folder);
   const [status, setStatus] = useState('');
@@ -291,7 +291,7 @@ export function PublishMode({ url, repo, git, onChanged, title = true }: { url: 
     if (mode !== 'direct' && mode !== 'pr') return;
     setStatus('');
     try {
-      onChanged(await api.demoSiteMode(url, mode));
+      onChanged(await setDemoSiteMode(url, mode));
     } catch (e) {
       setStatus(failText(e));
     }
