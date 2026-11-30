@@ -73,6 +73,13 @@ import { TakeSettingProposal } from './setting-proposals/_proposalId/take';
 import { ArchiveProject } from './projects/_projectId/archive';
 import { ProjectCardsArchive } from './projects/_projectId/cards/archive';
 import { PauseProject } from './projects/_projectId/pause';
+import { Project } from './projects/_projectId';
+import { ProjectAdapterSetup } from './projects/_projectId/adapter-setup';
+import { ProjectDemoSite } from './projects/_projectId/demo-site';
+import { ProjectDemoSiteInitialization } from './projects/_projectId/demo-site/init';
+import { ProjectPlanDocuments } from './projects/_projectId/plan-docs';
+import { ProjectRepos } from './projects/_projectId/repos';
+import { ProjectRepoPlanDirectory } from './projects/_projectId/repos/_repoId/plan-dir';
 import { ProjectCards } from './projects/_projectId/cards';
 import { ProjectSettings } from './projects/_projectId/settings';
 import { Reshare } from './projects/_projectId/reshare';
@@ -126,5 +133,5 @@ import { Setting } from './settings/_settingName';
  * (see `lib/singleton.ts`): none is given more than it names.
  */
 export function v1Routes(): HttpRoute[] {
-  return [Projects, Card, Undo, Name, Arrange, TakeWorkstation, KeepWorkstation, AsIdea, Release, Reorder, Unsay, Ask, Consult, PageTags, Unaccept, DismissDuplicate, ApproveMerge, Separate, Dismiss, Keep, Unbuild, StayHere, SplitOff, PlanDoc, Park, Unpark, Drop, Discard, Accept, Merge, Revise, Discuss, Build, Prototype, BuildPrototype, CodeReview, ReopenReviewItem, SkipCodeReview, StopCodeReview, EditHeld, Fold, HandOff, KeepMain, PushChanges, PushMain, Answer, Approve, Message, Pause, Resume, Snooze, StartAt, Wake, Archive, Dequeue, Restore, Share, Start, Stop, Unarchive, Dependencies, Dependency, Ungroup, Groups, Events, Skills, Diff, Versions, App, Plan, History, FeedbackRoute, StandIn, DemoRebuilt, Chats, Chat, Open, Read, Unwait, RecentChat, Canvases, CanvasById, CanvasCards, GroupById, GroupCards, ThreadCard, Preferences, Preference, AcceptPreference, RejectPreference, TakeSettingProposal, RejectSettingProposal, PauseProject, ResumeProject, RestartProject, ProjectCardsArchive, ProjectCards, ProjectSettings, Reshare, StopReshare, HintsRoute, HintSeen, Configuration, ConfigurationCheck, RetryConfiguration, TrustCommands, ShareSettings, AllFeedback, Harnesses, HarnessAvailabilityRoute, Settings, Setting, Agents, ArchiveProject, AccessRoute, PairDevice, Device, OpenFile, OpenThread, Health].map((Route) => new Route());
+  return [Projects, Card, Undo, Name, Arrange, TakeWorkstation, KeepWorkstation, AsIdea, Release, Reorder, Unsay, Ask, Consult, PageTags, Unaccept, DismissDuplicate, ApproveMerge, Separate, Dismiss, Keep, Unbuild, StayHere, SplitOff, PlanDoc, Park, Unpark, Drop, Discard, Accept, Merge, Revise, Discuss, Build, Prototype, BuildPrototype, CodeReview, ReopenReviewItem, SkipCodeReview, StopCodeReview, EditHeld, Fold, HandOff, KeepMain, PushChanges, PushMain, Answer, Approve, Message, Pause, Resume, Snooze, StartAt, Wake, Archive, Dequeue, Restore, Share, Start, Stop, Unarchive, Dependencies, Dependency, Ungroup, Groups, Events, Skills, Diff, Versions, App, Plan, History, FeedbackRoute, StandIn, DemoRebuilt, Chats, Chat, Open, Read, Unwait, RecentChat, Canvases, CanvasById, CanvasCards, GroupById, GroupCards, ThreadCard, Preferences, Preference, AcceptPreference, RejectPreference, TakeSettingProposal, RejectSettingProposal, PauseProject, ResumeProject, RestartProject, ProjectCardsArchive, ProjectCards, ProjectSettings, Project, ProjectAdapterSetup, ProjectDemoSite, ProjectDemoSiteInitialization, ProjectPlanDocuments, ProjectRepos, ProjectRepoPlanDirectory, Reshare, StopReshare, HintsRoute, HintSeen, Configuration, ConfigurationCheck, RetryConfiguration, TrustCommands, ShareSettings, AllFeedback, Harnesses, HarnessAvailabilityRoute, Settings, Setting, Agents, ArchiveProject, AccessRoute, PairDevice, Device, OpenFile, OpenThread, Health].map((Route) => new Route());
 }

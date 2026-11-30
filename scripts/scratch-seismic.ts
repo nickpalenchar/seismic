@@ -636,16 +636,6 @@ if (stage.setup) {
 }
 const allProjects = ((await (await fetch(`${base}/api/v1/projects`, { headers: owner })).json()) as { projects: { id: string; name: string }[] }).projects;
 const project = allProjects[0]!.id;
-const api = async (method: string, path: string, body?: unknown, on = project) => {
-  const r = await fetch(`${base}/api/c/${on}${path}`, {
-    method,
-    headers: { ...owner, 'content-type': 'application/json' },
-    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-  });
-  const text = await r.text();
-  if (!r.ok) fail(`${method} ${path} ${JSON.stringify(body)}: ${r.status} ${text}`);
-  return text ? JSON.parse(text) : undefined;
-};
 /** A call to the RESTful API, whose URLs name no project: the body or the ids in the path do. */
 const v1 = async (method: string, path: string, body?: unknown) => {
   const r = await fetch(`${base}/api/v1${path}`, {
@@ -657,6 +647,8 @@ const v1 = async (method: string, path: string, body?: unknown) => {
   if (!r.ok) fail(`${method} /api/v1${path} ${JSON.stringify(body)}: ${r.status} ${text}`);
   return text ? JSON.parse(text) : undefined;
 };
+/** A project's snapshot, through the RESTful API. */
+const snapshotOf = async (on = project): Promise<ProjectSnapshot> => (await v1('GET', `/projects/${on}`)).project;
 /** A card's changes, through the RESTful API: the server finds the card's project itself. */
 const patchCard = async (id: string, patch: Record<string, unknown>) => {
   const r = await fetch(`${base}/api/v1/cards/${id}`, { method: 'PATCH', headers: { ...owner, 'content-type': 'application/json' }, body: JSON.stringify(patch) });
@@ -678,11 +670,11 @@ if (stage.trusted) {
 
 if (!stage.setupProposals)
   for (const c of allProjects)
-    for (const i of ((await api('GET', '/project', undefined, c.id)) as ProjectSnapshot).items)
+    for (const i of (await snapshotOf(c.id)).items)
       if (i.state === 'proposal' && i.idea?.proposal?.setup) await fetch(`${base}/api/v1/cards/${i.id}/dismiss`, { method: 'POST', headers: owner });
 
 
-const snapshot = (await api('GET', '/project')) as ProjectSnapshot;
+const snapshot = await snapshotOf();
 const ids: Record<string, string> = {};
 const below = Math.max(0, ...snapshot.items.map((x) => x.y)) + 400;
 let placed = 0;
@@ -700,7 +692,7 @@ for (const [i, c] of stage.cards.entries()) {
     
     const at = c.from || (c.x !== undefined && c.y !== undefined) ? {} : { x: 40 + 360 * (placed % 4), y: below + 220 * Math.floor(placed++ / 4) };
     const on = c.project ? (allProjects.find((x) => x.name === c.project)?.id ?? fail(`card ${c.key ?? i}: no project named ${c.project}`)) : project;
-    const created = await api('POST', '/cards', {
+    const { card: created } = await v1('POST', `/projects/${on}/cards`, {
       
       kind: 'feature',
       title: c.title ?? '',
@@ -711,7 +703,7 @@ for (const [i, c] of stage.cards.entries()) {
       ...(c.idea ? { idea: true } : {}),
       ...(c.repo ? { repo: c.repo } : {}),
       ...(c.from ? { from: ids[c.from] } : {}),
-    }, on);
+    });
     id = created.id;
   }
   if (!id) fail(`card ${c.key ?? i}: no ${c.plan ? `plan for ${c.plan}` : `workstream ${c.workstream}`} on the project`);
@@ -1060,7 +1052,7 @@ for (const on of allProjects) {
   
   const first = stage.cards.find((c) => (c.plan || c.workstream ? on.id === project : c.project ? c.project === on.name : on.id === project));
   if (!first) continue;
-  const c = ((await api('GET', '/project', undefined, on.id)) as ProjectSnapshot).items.find((x: Item) => x.id === idOf(first, stage.cards.indexOf(first)))!;
+  const c = (await snapshotOf(on.id)).items.find((x: Item) => x.id === idOf(first, stage.cards.indexOf(first)))!;
   await patchCard(c.id, { x: c.x, y: c.y });
 }
 
@@ -1068,7 +1060,7 @@ for (const v of stage.canvases ?? []) {
   const { canvas } = (await v1('POST', '/canvases', { project, name: v.name, ...(v.icon ? { icon: v.icon } : {}) })) as { canvas: { id: string } };
   const on = (v.cards ?? []).map((k) => ids[k] ?? fail(`canvas ${v.name}: card ${k} does not exist`));
   if (!on.length) continue;
-  const before = ((await api('GET', '/project')) as ProjectSnapshot).items;
+  const before = (await snapshotOf()).items;
   await v1('POST', `/canvases/${canvas.id}/cards`, { cards: on });
   
   for (const id of on) {
@@ -1354,7 +1346,7 @@ function scratchAt(port: number) {
   const d = dirOf(port);
   if (!existsSync(join(d, 'staged.json'))) fail(`no scratch Seismic staged in ${d}`);
   const staged = JSON.parse(readFileSync(join(d, 'staged.json'), 'utf8')) as { project: string; cards: Record<string, string> };
-  return { base: `http://127.0.0.1:${port}/api/c/${staged.project}`, cards: staged.cards, headers: ownerHeaders(join(d, 'home')) };
+  return { base: `http://127.0.0.1:${port}/api/c/${staged.project}`, snapshotUrl: `http://127.0.0.1:${port}/api/v1/projects/${staged.project}`, cards: staged.cards, headers: ownerHeaders(join(d, 'home')) };
 }
 
 function cardOf(port: number, key: string) {
@@ -1363,9 +1355,9 @@ function cardOf(port: number, key: string) {
 }
 
 async function stagedCard(port: number, key: string): Promise<Item> {
-  const { base, headers, id } = cardOf(port, key);
-  const r = await fetch(`${base}/project`, { headers }).catch(() => fail(`no scratch Seismic answers on port ${port}`));
-  return ((await r.json()) as ProjectSnapshot).items.find((i) => i.id === id) ?? fail(`card ${key} is not on the project`);
+  const { snapshotUrl, headers, id } = cardOf(port, key);
+  const r = await fetch(snapshotUrl, { headers }).catch(() => fail(`no scratch Seismic answers on port ${port}`));
+  return ((await r.json()) as { project: ProjectSnapshot }).project.items.find((i) => i.id === id) ?? fail(`card ${key} is not on the project`);
 }
 
 /** The card's agent says or does `act`, through the server (`WorkerSupervisor.standIn`); returns what the agent would have read back. */

@@ -25,7 +25,7 @@ import { type ActDone, Detail, type Pending } from './detail';
 import { Cards, KoordinatorAgent } from './message';
 import { motionMs, reducedMotion, sizeSettled } from './motion';
 import type { Heard, Where } from './api';
-import { createCard, getConfiguration, getConfigurationCheck, getProjectSettings, retryConfiguration, actCard, archiveCard, archiveDoneCards, getArchivedCards, assignCards, createGroup, endGroup, dequeueCard, getAgentModels, moveToCanvas, patchCard, removeCard, restoreCard, setDependency, startCardAgent, unarchiveCard } from './clients/seismic';
+import { createCard, getProjectRepos, preparePlanDocument, movePlanDirectoryNote, getConfiguration, getConfigurationCheck, getProjectSettings, retryConfiguration, actCard, archiveCard, archiveDoneCards, getArchivedCards, assignCards, createGroup, endGroup, dequeueCard, getAgentModels, moveToCanvas, patchCard, removeCard, restoreCard, setDependency, startCardAgent, unarchiveCard } from './clients/seismic';
 import { replyOn, setReply } from './reply';
 import { ArchiveView } from './archive';
 import { CardSearch } from './cardSearch';
@@ -859,7 +859,7 @@ function Project({
   const configRevs = [...snapshot.project.repos.map((r) => `${r.id}:${r.configRev ?? 0}`), ...projects.map((c) => `${c.id}:${c.configRev ?? 0}`), `${snapshot.project.configRev ?? 0}`].join(' ');
   useEffect(() => {
     let active = true;
-    void api.projectRepos(snapshot.project.id).then(
+    void getProjectRepos(snapshot.project.id).then(
       (c) => { if (active) setProblemsOf({ project: snapshot.project.id, n: c.problems.length }); },
       (e) => {
         if (!active) return;
@@ -1653,7 +1653,7 @@ function Project({
   
   const preparePlanDoc = useCallback(async (dir: PlanDir, file: string) => {
     try {
-      const card = await api.preparePlanDoc(snapshot.project.id, dir.repo, file);
+      const card = await preparePlanDocument(snapshot.project.id, dir.repo, file);
       showAck(t.planDir.started(plain(card.title)));
     } catch (e) {
       fail(e);
@@ -2341,7 +2341,7 @@ function Project({
     const repo = d.note;
     if (repo) {
       if (d.moved && d.to)
-        api.movePlanDirNote(repo, d.to).catch((err) => {
+        movePlanDirectoryNote(repo, d.to).catch((err) => {
           console.error(err);
           setNotesMoved(({ [repo]: _, ...rest }) => rest);
         });

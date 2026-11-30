@@ -46,7 +46,7 @@ import { ConfirmDialog, Dialog, DialogContent, DialogTitle } from './components/
 import { Checkbox } from './components/checkbox';
 import { CheckLabel } from './components/checkLabel';
 import { SavingSwitch } from './components/savingSwitch';
-import { getAgentModels, getConfiguration, getConfigurationCheck, getSetting, retryConfiguration, saveSetting, shareSettings, trustCommands } from './clients/seismic';
+import { createAdapterSetupCard, getProjectDemoSite, initializeProjectDemoSite, getAgentModels, getConfiguration, getConfigurationCheck, getSetting, retryConfiguration, saveSetting, shareSettings, trustCommands } from './clients/seismic';
 import { Switch } from './components/switch';
 import { RadioGroup, RadioOption } from './components/radio';
 import { SegmentedControl } from './components/segmented';
@@ -1888,7 +1888,7 @@ export function ProjectSiteField({ project, value, onChange, homePath, language,
   useEffect(() => {
     if (!project) return;
     const look = () =>
-      api.projectSite(project).then((s) => {
+      getProjectDemoSite(project).then((s) => {
         setInit(s);
         if (!s?.init?.running) void loadSites();
       }, console.error);
@@ -1974,7 +1974,7 @@ export function ProjectSiteField({ project, value, onChange, homePath, language,
                         setStatus('');
                         commitPath();
                         try {
-                          setInit(await api.initProjectSite(project!, url, typed));
+                          setInit(await initializeProjectDemoSite(project!, url, typed));
                         } catch (e) {
                           setStatus(failText(e));
                         }
@@ -3193,7 +3193,7 @@ export function AdapterSetup({ project, repo, takeover, label = t.config.adapter
     setError('');
     try {
       if (!saved && !(await prepare?.())) return setBusy(false);
-      const card = await api.adapterSetup(project, repo);
+      const card = await createAdapterSetupCard(project, repo);
       
       keep(draftSession, project, { at: Date.now(), card: card.id, scroll: [], drafts: [] });
       location.assign(projectPath(project));

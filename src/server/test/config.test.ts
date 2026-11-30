@@ -714,11 +714,11 @@ describe('the configuration over HTTP', () => {
   });
 
   test('makes the card that fills in the settings of a repository, once while it is open', async () => {
-    const made = await call('POST', '/api/c/web/adapter-setup', { repo: 'web' });
-    expect(made).toMatchObject({ status: 200, body: { title: 'Set up Seismic for web', state: 'planned' } });
-    expect(made.body.body).toContain('seismic:settings');
-    expect((await call('POST', '/api/c/web/adapter-setup', { repo: 'web' })).body.id).toBe(made.body.id);
-    expect((await call('POST', '/api/c/web/adapter-setup', { repo: 'nope' })).status).toBe(400);
+    const made = await call('POST', '/api/v1/projects/web/adapter-setup', { repo: 'web' });
+    expect(made).toMatchObject({ status: 200, body: { card: { title: 'Set up Seismic for web', state: 'planned' } } });
+    expect((made.body.card as { body: string }).body).toContain('seismic:settings');
+    expect(((await call('POST', '/api/v1/projects/web/adapter-setup', { repo: 'web' })).body.card as { id: string }).id).toBe((made.body.card as { id: string }).id);
+    expect((await call('POST', '/api/v1/projects/web/adapter-setup', { repo: 'nope' })).status).toBe(400);
   });
 
   test('reads and saves the language in its home, keeping the file\'s other settings', async () => {

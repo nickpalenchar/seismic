@@ -202,6 +202,10 @@ Represents endpoints that are registered to the server, which can be called in a
     `MachineService`; the owner's feedback on every project is `GET /api/v1/feedback`.
   - A project's cards are added with `POST /api/v1/projects/:projectId/cards` (`{ card }`), and its own settings are
     `GET` and `PUT /api/v1/projects/:projectId/settings` (`{ projectSettings }`), through `ConfigurationService`.
+  Its snapshot is `GET /api/v1/projects/:projectId` (`{ project }`), its repositories `GET` and `PUT .../repos`
+  (`{ projectRepos }`), a plan directory's note moves with `PATCH .../repos/:repoId/plan-dir`, and plan documents,
+  adapter setup and the demo site are `POST .../plan-docs`, `POST .../adapter-setup`, `GET .../demo-site` and
+  `POST .../demo-site/init`.
   - What the owner does to a whole project is under `/api/v1/projects/:projectId`: `pause`, `resume`, `restart`,
     `archive` (leave the configuration), `cards/archive` (`GET` its archive, `POST` archives the finished cards)
     and `reshare` (`POST`, `DELETE`, and `reshare/stop`).

@@ -4,7 +4,7 @@
 
 
 import type { CardDiff } from '../../core/diff';
-import type { AgentSetting, Canvas, CardAction, CardEvent, Feedback, FeedbackAnswer, PlanHistory, Skill, Group, ManualAnchor, CardPatch, ChatElsewhere, ModelInfo, ConfigSaved, ConfigView, ConfigChecked, NewCard, ProjectSettings, ProjectSettingsView, Harness, HarnessAvailability, RepoTrust, SettingsShared, AccessView, AwayView, Pairing, RemoteSetting, Item, OwnerSetting, OwnerSettingChanges, OwnerSettingViews, ProjectConfig } from '../../core/types';
+import type { AgentSetting, Canvas, CardAction, CardEvent, Feedback, FeedbackAnswer, PlanHistory, Skill, Group, ManualAnchor, CardPatch, ChatElsewhere, ModelInfo, ConfigSaved, ConfigView, ConfigChecked, NewCard, ProjectDemoSiteState, ProjectReposView, RepoConfig, ProjectSettings, ProjectSettingsView, Harness, HarnessAvailability, RepoTrust, SettingsShared, AccessView, AwayView, Pairing, RemoteSetting, Item, OwnerSetting, OwnerSettingChanges, OwnerSettingViews, ProjectConfig } from '../../core/types';
 import { agentSettingsSaved, call, cardBack, cardRemoved, cardSaved, projectOf, shownProject, snapshotsOf } from '../api';
 
 
@@ -271,6 +271,36 @@ export const saveProjectSettings = async (project: string, settings: ProjectSett
 /** The owner adds a card to the shown project. */
 export const createCard = async (card: NewCard): Promise<Item> =>
   (await call<{ card: Item }>('POST', `/api/v1/projects/${encodeURIComponent(shownProject())}/cards`, card, false, TIMEOUT_MS)).card;
+
+const projectUrl = (project: string, path: string): string => `/api/v1/projects/${encodeURIComponent(project)}${path}`;
+
+/** A project's repositories as configured, with their check, for its settings sheet. */
+export const getProjectRepos = async (project: string): Promise<ProjectReposView> =>
+  (await call<{ projectRepos: ProjectReposView }>('GET', projectUrl(project, '/repos'), undefined, false, TIMEOUT_MS)).projectRepos;
+
+/** Saves one repository's entry (named by its path) from the settings sheet; it applies at once. */
+export const saveProjectRepo = async (project: string, repo: RepoConfig): Promise<ProjectReposView> =>
+  (await call<{ projectRepos: ProjectReposView }>('PUT', projectUrl(project, '/repos'), repo, false, TIMEOUT_MS)).projectRepos;
+
+/** A project's demo site as it stands (null when none is chosen). */
+export const getProjectDemoSite = async (project: string): Promise<ProjectDemoSiteState | null> =>
+  (await call<{ demoSite: ProjectDemoSiteState | null }>('GET', projectUrl(project, '/demo-site'), undefined, false, TIMEOUT_MS)).demoSite;
+
+/** "Initialize": the project's path on the site, with the empty overview, deployed. */
+export const initializeProjectDemoSite = async (project: string, url: string, path: string): Promise<ProjectDemoSiteState | null> =>
+  (await call<{ demoSite: ProjectDemoSiteState | null }>('POST', projectUrl(project, '/demo-site/init'), { url, path }, false, TIMEOUT_MS)).demoSite;
+
+/** The card that writes a repository's settings for everyone, on the project it belongs to (not necessarily the shown one). */
+export const createAdapterSetupCard = async (project: string, repo: string): Promise<Item> =>
+  (await call<{ card: Item }>('POST', projectUrl(project, '/adapter-setup'), { repo }, false, TIMEOUT_MS)).card;
+
+/** The card that prepares a plan document in one of the project's repositories. */
+export const preparePlanDocument = async (project: string, repo: string, file: string): Promise<Item> =>
+  (await call<{ card: Item }>('POST', projectUrl(project, '/plan-docs'), { repo, file }, false, TIMEOUT_MS)).card;
+
+/** The note on a repository's plan directory stays where the owner put it (its top left). */
+export const movePlanDirectoryNote = async (repo: string, to: { x: number; y: number }): Promise<void> =>
+  void (await call<void>('PATCH', projectUrl(shownProject(), `/repos/${encodeURIComponent(repo)}/plan-dir`), to, false, TIMEOUT_MS));
 
 /** The card's events, oldest first. */
 export const getCardEvents = async (id: string): Promise<CardEvent[]> => (await call<{ events: CardEvent[] }>('GET', `${getCardById(id)}/events`, undefined, false, TIMEOUT_MS)).events;

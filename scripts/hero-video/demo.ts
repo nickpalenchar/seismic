@@ -127,8 +127,8 @@ const field = (d: Director) => d.page.locator('.composer.tell textarea');
 async function created() {
   const refused = path.join(staged.dir, 'home', 'replay-refused.txt');
   if (fs.existsSync(refused)) throw new Error(`the recording ${REPLAY} no longer fits: ${fs.readFileSync(refused, 'utf8').trim()}; record anew`);
-  const snap = (await (await fetch(`${base}/api/c/tipjar/project`, { headers: owner() })).json()) as {
-    items: { title: string; state: string; agent?: { statusLine?: string }; review?: { answering?: true }; demo?: { held?: number[] } }[];
+  const { project: snap } = (await (await fetch(`${base}/api/v1/projects/tipjar`, { headers: owner() })).json()) as {
+    project: { items: { title: string; state: string; agent?: { statusLine?: string }; review?: { answering?: true }; demo?: { held?: number[] } }[] };
   };
   return snap.items.find((x) => /split the bill/i.test(x.title));
 }
@@ -687,7 +687,7 @@ await runDemo(
         };
       });
       
-      const snap = (await (await fetch(`${base}/api/c/tipjar/project`, { headers: owner() })).json()) as { preferences: { id: number; state: string }[] };
+      const { project: snap } = (await (await fetch(`${base}/api/v1/projects/tipjar`, { headers: owner() })).json()) as { project: { preferences: { id: number; state: string }[] } };
       const proposed = snap.preferences.filter((p) => p.state === 'proposed').map((p) => p.id);
       await d.page.addInitScript((ids) => localStorage.setItem('seismic-ksheet-tipjar', JSON.stringify({ proposalsClosed: ids })), proposed);
       

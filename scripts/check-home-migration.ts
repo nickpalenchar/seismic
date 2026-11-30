@@ -183,8 +183,8 @@ try {
     const projects = ((await (await fetch(`${base}/api/v1/projects`, { headers: owner })).json()) as { projects: { id: string; name: string }[] }).projects;
     expect(projects.length === config.length, `all ${config.length} projects of ${CONFIG_FILE} are served (${projects.map((p) => p.id).join(', ')})`);
     for (const p of projects) {
-      const r = await fetch(`${base}/api/c/${encodeURIComponent(p.id)}/project`, { headers: owner });
-      const snap = r.ok ? ((await r.json()) as { items: { id: string }[] }) : null;
+      const r = await fetch(`${base}/api/v1/projects/${encodeURIComponent(p.id)}`, { headers: owner });
+      const snap = r.ok ? ((await r.json()) as { project: { items: { id: string }[] } }).project : null;
       const shown = new Set((snap?.items ?? []).map((i) => i.id));
       const lost = (openIds[p.id] ?? []).filter((id) => !shown.has(id));
       expect(!!snap && lost.length === 0, `${p.id}: the snapshot shows all ${(openIds[p.id] ?? []).length} open cards of the database${lost.length ? `; missing ${lost.join(', ')}` : ''}`);

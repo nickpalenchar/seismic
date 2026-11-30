@@ -32,3 +32,13 @@ test("the owner adds a card to a project, and a project's settings need a config
   expect(await code(await server.send('GET', `/api/v1/projects/${id}/settings`))).toEqual([404, 'noConfiguration']);
   expect(await code(await server.send('PUT', `/api/v1/projects/${id}/settings`, {}))).toEqual([404, 'noConfiguration']);
 });
+
+test('a project answers its snapshot, its demo site and its repositories', async () => {
+  const id = server.shop().id;
+  const { project } = (await (await server.send('GET', `/api/v1/projects/${id}`)).json()) as { project: { items: unknown[] } };
+  expect(Array.isArray(project.items)).toBe(true);
+  expect(await code(await server.send('GET', '/api/v1/projects/nope'))).toEqual([404, 'unknownProject']);
+  expect(await (await server.send('GET', `/api/v1/projects/${id}/demo-site`)).json()).toEqual({ demoSite: null });
+  expect(await code(await server.send('GET', `/api/v1/projects/${id}/repos`))).toEqual([404, 'noConfiguration']);
+  expect(await code(await server.send('PATCH', `/api/v1/projects/${id}/repos/nope/plan-dir`, { x: 1, y: 2 }))).toEqual([400, 'invalid']);
+});

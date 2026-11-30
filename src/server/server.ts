@@ -574,14 +574,8 @@ export function serve(
       
       
       
-      '/api/c/:project/repos': {
-        GET: on((c) => (config ? config.projectView(c.id) : notFound())),
-        PUT: on(async (c, req) => (config ? config.saveRepo(c.id, await req.json()) : notFound())),
-      },
       
       
-      '/api/c/:project/demo-site': { GET: on((c) => c.siteState() ?? null) },
-      '/api/c/:project/demo-site/init': { POST: on(async (c, req) => c.initSite(await req.json()) ?? null) },
       
       
       '/api/restart': {
@@ -699,20 +693,9 @@ export function serve(
       
       
       
-      '/api/c/:project/project': { GET: on((c) => c.board.snapshot()) },
       
-      '/api/c/:project/adapter-setup': { POST: on(async (c, req) => c.adapterSetupCard(String(((await req.json()) as { repo?: unknown }).repo))) },
       
-      '/api/c/:project/prepare-plan-doc': {
-        POST: on(async (c, req) => {
-          const { repo, file } = ((await req.json()) ?? {}) as { repo?: unknown; file?: unknown };
-          return c.preparePlanDoc(String(repo), String(file));
-        }),
-      },
       
-      '/api/c/:project/plan-dirs/:repo': {
-        PATCH: on(async (c, req) => c.board.movePlanDirNote(req.params.repo!, await req.json())),
-      },
       
       
       

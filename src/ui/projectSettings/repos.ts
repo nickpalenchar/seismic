@@ -5,7 +5,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import type { ProjectReposView, RepoConfig } from '../../core/types';
-import { api } from '../api';
+import { getProjectRepos, saveProjectRepo } from '../clients/seismic';
 import { failText, t } from '../strings';
 
 
@@ -80,7 +80,7 @@ export function useProjectRepos(project: string, on: boolean, covered: boolean):
   };
 
   const load = () => {
-    return api.projectRepos(project).then((v) => {
+    return getProjectRepos(project).then((v) => {
       setView(v);
       
       const list = v.project.repos.map((r) => now.current.edited.get(r.path) ?? r);
@@ -116,7 +116,7 @@ export function useProjectRepos(project: string, on: boolean, covered: boolean):
       setBusy(true);
       setStatus('');
       try {
-        const v = await api.saveProjectRepo(project, body);
+        const v = await saveProjectRepo(project, body);
         now.current = { ...now.current, view: v };
         setView(v);
         setFailed((f) => (f?.path === path && (place || !f.place || whole) ? null : f));

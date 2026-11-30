@@ -280,22 +280,22 @@ describe('only the owner', () => {
     expect(set).toContain('HttpOnly; SameSite=Strict');
     const cookie = set.split(';')[0]!;
     expect((await bare('/', { headers: { cookie } })).status).toBe(200);
-    expect((await bare(api('/project'), { headers: { cookie } })).status).toBe(200);
+    expect((await bare('/api/v1/projects/main', { headers: { cookie } })).status).toBe(200);
     expect(await opens({ cookie, origin: server.url.origin })).toBe(true);
     
     expect((await bare(url)).headers.get('set-cookie')).toBe(set);
     expect(await link('/?c=main')).toBe(url);
     expect(await onward(await bare(url, { headers: { cookie } }))).toBe('/?c=main');
     
-    expect((await bare(api('/project'), { headers: { cookie: cookie.replace(`seismic-${server.port}`, `seismic-${server.port! + 1}`) } })).status).toBe(401);
-    expect((await bare(api('/project'), { headers: { cookie: `seismic-${server.port}=guessed` } })).status).toBe(401);
+    expect((await bare('/api/v1/projects/main', { headers: { cookie: cookie.replace(`seismic-${server.port}`, `seismic-${server.port! + 1}`) } })).status).toBe(401);
+    expect((await bare('/api/v1/projects/main', { headers: { cookie: `seismic-${server.port}=guessed` } })).status).toBe(401);
   });
 
   test('a link for one browser (through the system’s `open`) signs in only the first', async () => {
     const url = await link('/?c=main', true);
     expect(url).not.toBe(await link('/?c=main'));
     const cookie = (await bare(url)).headers.get('set-cookie')!.split(';')[0]!;
-    expect((await bare(api('/project'), { headers: { cookie } })).status).toBe(200);
+    expect((await bare('/api/v1/projects/main', { headers: { cookie } })).status).toBe(200);
     const again = await bare(url);
     expect(again.status).toBe(401);
     expect(await again.text()).toContain('for a single browser');
@@ -1437,8 +1437,8 @@ describe('landing approved work', () => {
     const landings = [approve(a.id), approve(b.id)].map((r) => r.then((res) => (answered++, res)));
     
     await until(() => existsSync(pushing));
-    expect((await fetch(new URL(`/api/c/${pushed.board.project.id}/project`, server.url))).status).toBe(200);
-    expect((await fetch(new URL(api('/project'), server.url))).status).toBe(200);
+    expect((await fetch(new URL(`/api/v1/projects/${pushed.board.project.id}`, server.url))).status).toBe(200);
+    expect((await fetch(new URL('/api/v1/projects/main', server.url))).status).toBe(200);
     expect(answered).toBe(0);
     
     expect(await codeOf(approve(a.id))).toBe('notReady');
@@ -1482,15 +1482,15 @@ describe('starting a card', () => {
     await until(() => existsSync(join(marks, 'worktree')) && existsSync(join(marks, 'fetch')));
     for (const { c, card } of starts) {
       const before = Date.now();
-      const res = await fetch(new URL(`/api/c/${c.board.project.id}/project`, server.url));
+      const res = await fetch(new URL(`/api/v1/projects/${c.board.project.id}`, server.url));
       expect(res.status).toBe(200);
       expect(Date.now() - before).toBeLessThan(1000);
-      const shown = ((await res.json()) as { items: { id: string; state: string; agent?: { statusLine?: string } }[] }).items.find((i) => i.id === card.id);
+      const shown = ((await res.json()) as { project: { items: { id: string; state: string; agent?: { statusLine?: string } }[] } }).project.items.find((i) => i.id === card.id);
       expect(shown).toMatchObject({ state: 'working', agent: { statusLine: c.board.t.worker.preparingWorkstation } });
       
       expect(runtime.sessions.some((s) => s.spec.cwd === c.board.row(card.id).workstation)).toBe(false);
     }
-    expect((await fetch(new URL(api('/project'), server.url))).status).toBe(200);
+    expect((await fetch(new URL('/api/v1/projects/main', server.url))).status).toBe(200);
 
     for (const { c, card, started } of starts) {
       await started;
@@ -1536,7 +1536,7 @@ describe('the Lesestand and the free clones', () => {
     const answers = async () => {
       for (const c of [shop, project]) {
         const before = Date.now();
-        expect((await fetch(new URL(`/api/c/${c.board.project.id}/project`, server.url))).status).toBe(200);
+        expect((await fetch(new URL(`/api/v1/projects/${c.board.project.id}`, server.url))).status).toBe(200);
         expect(Date.now() - before).toBeLessThan(1000);
       }
     };
@@ -1619,7 +1619,7 @@ describe('freeing and discarding workstations', () => {
     const answers = async () => {
       for (const c of [shop, tools, project]) {
         const before = Date.now();
-        expect((await fetch(new URL(`/api/c/${c.board.project.id}/project`, server.url))).status).toBe(200);
+        expect((await fetch(new URL(`/api/v1/projects/${c.board.project.id}`, server.url))).status).toBe(200);
         expect(Date.now() - before).toBeLessThan(1000);
       }
     };

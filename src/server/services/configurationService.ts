@@ -1,4 +1,4 @@
-import type { Harness, ModelInfo, ProjectSettingsView } from '../../core/types';
+import type { Harness, ModelInfo, ProjectReposView, ProjectSettingsView } from '../../core/types';
 import type { Config } from '../config';
 import { NotFound } from '../notFound';
 import type { OwnerSettings } from '../ownerSettings';
@@ -34,6 +34,16 @@ export class ConfigurationService {
   /** Saves some of a project's own settings into the configuration; they apply at once. */
   async saveProjectSettings(project: ProjectRuntime, input: unknown): Promise<void> {
     await (await this.getConfig()).saveProject(project.id, input);
+  }
+
+  /** The repositories of a project as the configuration holds them. */
+  async getProjectRepos(project: ProjectRuntime): Promise<ProjectReposView> {
+    return (await this.getConfig()).projectView(project.id);
+  }
+
+  /** Saves one repository's entry of a project into the configuration; it applies at once. */
+  async saveProjectRepo(project: ProjectRuntime, input: unknown): Promise<ProjectReposView> {
+    return (await this.getConfig()).saveRepo(project.id, input);
   }
 
   /** The owner's system-level settings. */

@@ -59,7 +59,7 @@ test('stages a scratch Seismic with its cards in the states the stage file gives
   expect(Bun.spawnSync([process.execPath, script, '--login', String(port)]).stdout.toString().trim()).toBe(staged.url);
   
   const headers = ownerHeaders(join(dir, 'home'));
-  const { items } = (await (await fetch(`http://127.0.0.1:${port}/api/c/${staged.project}/project`, { headers })).json()) as ProjectSnapshot;
+  const { project: { items } } = (await (await fetch(`http://127.0.0.1:${port}/api/v1/projects/${staged.project}`, { headers })).json()) as { project: ProjectSnapshot };
   const card = (key: string) => items.find((i) => i.id === staged.cards[key])!;
   expect(card('P')).toMatchObject({ kind: 'plan', x: 0, y: 0 });
   expect(card('W1')).toMatchObject({ state: 'working', agent: { statusLine: 'Liest ein' }, plan: { label: 'W1' } });
@@ -82,8 +82,8 @@ test('stages a scratch Seismic with its cards in the states the stage file gives
 test("--say and --artifact act as a staged card's agent, through the server", async () => {
   const staged = JSON.parse(readFileSync(join(dir, 'staged.json'), 'utf8')) as { project: string; cards: Record<string, string> };
   const headers = ownerHeaders(join(dir, 'home'));
-  const api = async <T,>(path: string) => (await (await fetch(`http://127.0.0.1:${port}/api/c/${staged.project}${path}`, { headers })).json()) as T;
-  const card = async (key: string) => (await api<ProjectSnapshot>('/project')).items.find((i) => i.id === staged.cards[key])!;
+  const api = async <T,>(path: string) => (await (await fetch(`http://127.0.0.1:${port}/api/v1/projects/${staged.project}${path}`, { headers })).json()) as T;
+  const card = async (key: string) => (await api<{ project: ProjectSnapshot }>('')).project.items.find((i) => i.id === staged.cards[key])!;
   const run = (...a: string[]) => Bun.spawnSync([process.execPath, script, ...a, '--dir', dir]);
   const say = run('--say', String(port), 'A', 'say', 'Reading the parser first.');
   expect(say.stderr.toString()).toBe('');

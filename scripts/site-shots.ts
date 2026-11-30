@@ -93,7 +93,7 @@ console.log('staged', staged.url);
 
 const settled = Date.now() + 3 * 60_000;
 while (Date.now() < settled) {
-  const snap = (await (await fetch(`${base}/api/c/tipjar/project`, { headers: ownerHeaders(join(staged.dir, 'home')) })).json()) as { items: { kind: string; plan?: { arranging?: true } }[] };
+  const { project: snap } = (await (await fetch(`${base}/api/v1/projects/tipjar`, { headers: ownerHeaders(join(staged.dir, 'home')) })).json()) as { project: { items: { kind: string; plan?: { arranging?: true } }[] } };
   if (!snap.items.some((i) => i.kind === 'plan' && i.plan?.arranging)) break;
   await new Promise((r) => setTimeout(r, 1000));
 }

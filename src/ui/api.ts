@@ -10,7 +10,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { afterAttachments } from './attachmentSwitch';
 import { prepareSessionHandOver, sessionWithDrafts } from './draftSession';
 import { type Place, placeParam } from '../core/layout';
-import type { ProjectReposView, RepoConfig, ActivityPage, CloudPreset, ProjectInfo, ProjectSnapshot, ClientMessage, DemoSettings, DemoSettingsView, DemoVoiceCheck, ProjectDemoSiteState, DemoSitesView, GithubRepoList, GithubRepoView, TagProposalJob, PageTags, NarrationLanguage, FirstProject, GitSetupPreview, MachineItem, MachineSectionId, MachineView, SetupCheck, SetupFolder, SetupRepoCheck, VoiceSetupView, CardEvent, Item, Notice, OwnerHold, PendingRestart, ServerMessage, SourceUpdate, SpotInput, TalkRef, AppUpdate, Usage, Waiting, DeveloperView } from '../core/types';
+import type { ActivityPage, CloudPreset, ProjectInfo, ProjectSnapshot, ClientMessage, DemoSettings, DemoSettingsView, DemoVoiceCheck, DemoSitesView, GithubRepoList, GithubRepoView, TagProposalJob, PageTags, NarrationLanguage, FirstProject, GitSetupPreview, MachineItem, MachineSectionId, MachineView, SetupCheck, SetupFolder, SetupRepoCheck, VoiceSetupView, CardEvent, Item, Notice, OwnerHold, PendingRestart, ServerMessage, SourceUpdate, SpotInput, TalkRef, AppUpdate, Usage, Waiting, DeveloperView } from '../core/types';
 import type { Wish } from '../core/wish';
 import { sameJson } from './sameJson';
 import { noteMessage, watchPageStalls } from './stalls';
@@ -185,17 +185,13 @@ export const api = {
   /** What waits for the owner on each project, by project id, as the project's connection sends it. */
   waiting: () => call<Record<string, Waiting>>('GET', '/api/waiting'),
   activity: (project: string, all: boolean, before?: number) => call<ActivityPage>('GET', `/api/activity?project=${encodeURIComponent(project)}${all ? '&all=1' : ''}${before ? `&before=${before}` : ''}`),
-  project: (id: string) => call<ProjectSnapshot>('GET', `/api/c/${encodeURIComponent(id)}/project`),
+  project: async (id: string) => (await call<{ project: ProjectSnapshot }>('GET', `/api/v1/projects/${encodeURIComponent(id)}`)).project,
   
   
   
   /** Seismic's key for pushes, and whether this device gets them. */
   push: () => call<{ key: string; on: boolean }>('GET', '/api/push'),
   subscribe: (subscription: PushSubscriptionJSON) => call<void>('PUT', '/api/push', subscription),
-  /** A project's repositories as configured, with their check, for its settings sheet. */
-  projectRepos: (project: string) => call<ProjectReposView>('GET', `/api/c/${encodeURIComponent(project)}/repos`),
-  /** Saves one repository's entry (named by its path) from the settings sheet; it applies at once. */
-  saveProjectRepo: (project: string, repo: RepoConfig) => call<ProjectReposView>('PUT', `/api/c/${encodeURIComponent(project)}/repos`, repo),
   /** The setup assistant's list: what Seismic needs on this machine; `sections`: only those, all where left out. */
   setup: (sections?: readonly MachineSectionId[]) => call<MachineView>('GET', `/api/setup${sections ? `?sections=${sections.join(',')}` : ''}`),
   setupInstall: (section: MachineSectionId, id: MachineItem['id']) => call<MachineView>('POST', '/api/setup/install', { section, id }),
@@ -229,9 +225,6 @@ export const api = {
   githubRepos: () => call<GithubRepoList>('GET', '/api/demo-sites/github/repos'),
   githubRepo: (repo: string, folder: string) => call<GithubRepoView>('GET', `/api/demo-sites/github/repo?repo=${encodeURIComponent(repo)}&folder=${encodeURIComponent(folder)}`),
   demoSiteMode: (url: string, mode: 'direct' | 'pr') => call<DemoSitesView>('POST', '/api/demo-sites/mode', { url, mode }),
-  /** A project's demo site as it stands, and "Initialize": its path on the site, with the empty overview, deployed. */
-  projectSite: (project: string) => call<ProjectDemoSiteState | null>('GET', `/api/c/${encodeURIComponent(project)}/demo-site`),
-  initProjectSite: (project: string, url: string, path: string) => call<ProjectDemoSiteState | null>('POST', `/api/c/${encodeURIComponent(project)}/demo-site/init`, { url, path }),
   proposeTags: (path: string, current: PageTags | undefined, language: NarrationLanguage | null) =>
     call<{ job: TagProposalJob }>('POST', '/api/tag-proposal', { path, ...(current ? { current } : {}), ...(language ? { language } : {}) }),
   tagProposal: (path: string) => call<{ job: TagProposalJob | null; available: boolean }>('GET', `/api/tag-proposal?path=${encodeURIComponent(path)}`),
@@ -252,11 +245,6 @@ export const api = {
   /** Fast-forwards the checkout Seismic runs from to its upstream; Seismic then restarts with the new code once the workers paused. */
   pullSource: () => call<{ source: SourceUpdate | null }>('POST', '/api/source-update/pull'),
   
-  /** The card that writes a repository's settings for everyone, on the project it belongs to (not necessarily the shown one). */
-  adapterSetup: (project: string, repo: string) => call<Item>('POST', `/api/c/${encodeURIComponent(project)}/adapter-setup`, { repo }),
-  /** The note on a repository's plan directory stays where the owner put it (its top left). */
-  movePlanDirNote: (repo: string, to: { x: number; y: number }) => call<void>('PATCH', at(`/plan-dirs/${encodeURIComponent(repo)}`), to),
-  preparePlanDoc: (project: string, repo: string, file: string) => call<Item>('POST', `/api/c/${encodeURIComponent(project)}/prepare-plan-doc`, { repo, file }),
   /** Downloads a card's demo as a ZIP of its page with the files, or as one HTML file. */
   exportDemo: (id: string, as: 'zip' | 'html', demo?: number) => download(cardAt(id, `/export?as=${as}${demo === undefined ? '' : `&demo=${demo}`}`), `demo.${as}`),
   /** The size of a card's demo video in bytes, the latest one or earlier one `n`; null when unknown. */

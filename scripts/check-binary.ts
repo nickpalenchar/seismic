@@ -233,7 +233,7 @@ if (args.includes('--worker')) {
     card = created.id;
     await api(`/api/v1/cards/${card}/start`, { json: {} });
     const item = await until('the card is handed over', 20 * 60_000, async () => {
-      const it = (await json(`/api/c/${project}/project`)).items.find((i: { id: string }) => i.id === card);
+      const it = (await json(`/api/v1/projects/${project}`)).project.items.find((i: { id: string }) => i.id === card);
       if (it?.state === 'waiting' && it.need === 'question') throw new Error(`the agent asks: ${JSON.stringify(it.question)}`);
       return it?.state === 'waiting' && it;
     });
@@ -251,7 +251,7 @@ if (args.includes('--worker')) {
         const ev = ((await json(`/api/v1/cards/${card}/events`)) as { events: { text?: string }[] }).events;
         return ev.some((e) => (e.text ?? '').includes(siteUrl)) && ev;
       });
-      const url = (await json(`/api/c/${project}/project`)).items.find((i: { id: string }) => i.id === card)?.demo?.share?.url;
+      const url = (await json(`/api/v1/projects/${project}`)).project.items.find((i: { id: string }) => i.id === card)?.demo?.share?.url;
       expect(url && (await fetch(url)).ok, `the page ${url} is not on the site`);
       return events.map((e) => e.text ?? '').find((t) => t.includes(siteUrl));
     });
