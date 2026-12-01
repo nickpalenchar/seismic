@@ -637,17 +637,17 @@ export class MachineSetup {
     try {
       return { repo: true, branch: (await repoInfoAsync(path)).branch };
     } catch {
-      return withoutGit(path) ? { repo: false, folder: true } : { repo: false };
+      return (await withoutGit(path)) ? { repo: false, folder: true } : { repo: false };
     }
   }
 
   /** What the first commit of a folder without git would hold; changes nothing. */
-  gitPreview(input: unknown): GitSetupPreview {
+  async gitPreview(input: unknown): Promise<GitSetupPreview> {
     return previewGitSetup(folderOf(input));
   }
 
   /** Sets up git in a folder that has none, with its first commit; the owner saw the preview. */
-  gitSetup(input: unknown): { branch: string } {
+  async gitSetup(input: unknown): Promise<{ branch: string }> {
     return setUpGit(folderOf(input));
   }
 

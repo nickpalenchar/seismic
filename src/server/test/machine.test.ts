@@ -415,8 +415,8 @@ describe('the first project', () => {
     writeFileSync(process.env.GIT_CONFIG_GLOBAL, '[user]\n\tname = Ada\n\temail = ada@example.com\n[init]\n\tdefaultBranch = main\n');
     try {
       const s = setup();
-      expect(s.gitPreview({ path: shop })).toMatchObject({ files: 2, ignored: ['node_modules/'] });
-      expect(s.gitSetup({ path: shop })).toEqual({ branch: 'main' });
+      expect(await s.gitPreview({ path: shop })).toMatchObject({ files: 2, ignored: ['node_modules/'] });
+      expect(await s.gitSetup({ path: shop })).toEqual({ branch: 'main' });
       expect(await s.project({ path: shop })).toMatchObject({ project: 'shop', branch: 'main' });
     } finally {
       if (before === undefined) delete process.env.GIT_CONFIG_GLOBAL;

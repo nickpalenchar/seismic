@@ -40,9 +40,9 @@ afterEach(() => {
 });
 
 describe('setting up git in a folder', () => {
-  test('the preview shows what goes in and what stays out, and changes nothing', () => {
+  test('the preview shows what goes in and what stays out, and changes nothing', async () => {
     const before = readdirSync(folder).sort();
-    const p = previewGitSetup(folder);
+    const p = await previewGitSetup(folder);
     expect(p).toMatchObject({ path: folder, branch: 'main', gitignore: DEFAULT_GITIGNORE, files: 4 });
     expect(p.entries.map((e) => e.path)).toEqual(['src/', '.gitignore', 'data.bin', 'README.md']);
     expect(p.entries[0]).toMatchObject({ dir: true, files: 1 });
@@ -51,39 +51,39 @@ describe('setting up git in a folder', () => {
     expect(readdirSync(folder).sort()).toEqual(before);
   });
 
-  test('the first commit holds every file not ignored, without node_modules and .env', () => {
-    expect(setUpGit(folder)).toEqual({ branch: 'main' });
+  test('the first commit holds every file not ignored, without node_modules and .env', async () => {
+    expect(await setUpGit(folder)).toEqual({ branch: 'main' });
     expect(git(folder, 'ls-tree', '-r', '--name-only', 'HEAD').split('\n')).toEqual(['.gitignore', 'README.md', 'data.bin', 'src/app.ts']);
     expect(git(folder, 'symbolic-ref', '--short', 'HEAD')).toBe('main');
     expect(git(folder, 'log', '-1', '--format=%an <%ae>')).toBe('Ada Lovelace <ada@example.com>');
     expect(git(folder, 'status', '--porcelain')).toBe('');
-    expect(withoutGit(folder)).toBe(false);
+    expect(await withoutGit(folder)).toBe(false);
   });
 
-  test("starts on git's init.defaultBranch, and keeps the folder's own .gitignore", () => {
+  test("starts on git's init.defaultBranch, and keeps the folder's own .gitignore", async () => {
     globalGit('[user]\n\tname = Ada\n\temail = ada@example.com\n[init]\n\tdefaultBranch = trunk\n');
     writeFileSync(join(folder, '.gitignore'), 'node_modules/\n');
-    const p = previewGitSetup(folder);
+    const p = await previewGitSetup(folder);
     expect(p.branch).toBe('trunk');
     expect(p.gitignore).toBeUndefined();
     expect(p.ignored).toEqual(['node_modules/']);
-    setUpGit(folder);
+    await setUpGit(folder);
     expect(readFileSync(join(folder, '.gitignore'), 'utf8')).toBe('node_modules/\n');
     expect(git(folder, 'ls-tree', '-r', '--name-only', 'trunk')).toContain('.env');
   });
 
-  test('without a name and e-mail for commits nothing happens', () => {
+  test('without a name and e-mail for commits nothing happens', async () => {
     globalGit('');
-    expect(() => setUpGit(folder)).toThrow(expect.objectContaining({ code: 'noIdentity' }));
+    await expect(setUpGit(folder)).rejects.toMatchObject({ code: 'noIdentity' });
     expect(existsSync(join(folder, '.git'))).toBe(false);
     expect(existsSync(join(folder, '.gitignore'))).toBe(false);
   });
 
-  test('only in a folder without git', () => {
+  test('only in a folder without git', async () => {
     const repo = gitRepo(join(dir, 'repo'));
-    expect(withoutGit(repo)).toBe(false);
-    expect(withoutGit(join(dir, 'nirgends'))).toBe(false);
-    expect(() => previewGitSetup(repo)).toThrow(expect.objectContaining({ code: 'invalid' }));
-    expect(() => setUpGit(join(dir, 'nirgends'))).toThrow(expect.objectContaining({ code: 'invalid' }));
+    expect(await withoutGit(repo)).toBe(false);
+    expect(await withoutGit(join(dir, 'nirgends'))).toBe(false);
+    await expect(previewGitSetup(repo)).rejects.toMatchObject({ code: 'invalid' });
+    await expect(setUpGit(join(dir, 'nirgends'))).rejects.toMatchObject({ code: 'invalid' });
   });
 });

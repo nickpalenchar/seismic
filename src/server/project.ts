@@ -2305,7 +2305,7 @@ export class ProjectRuntime {
       this.taken(path);
       const config = this.deps.config;
       if (!config) throw new Error('no configuration to add the repository to');
-      const repo = makeRepo(path, t);
+      const repo = await makeRepo(path, t);
       undo.push(repo.undo);
       const { resolved } = await config.check(config.current());
       const here = resolved.findIndex((r) => r?.id === this.id);

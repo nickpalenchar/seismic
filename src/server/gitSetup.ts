@@ -4,7 +4,7 @@
 
 
 
-import { existsSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { access, mkdtemp, rm, stat, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { type GitSetupPreview, LARGE_FILE } from '../core/types';
@@ -42,46 +42,49 @@ Thumbs.db
 `;
 
 
-const run = (args: string[], cwd?: string) => {
-  const r = Bun.spawnSync([GIT, ...args], { cwd, env: process.env, stderr: 'pipe' });
-  return { ok: r.exitCode === 0, out: r.stdout.toString(), err: r.stderr.toString().trim() };
+const run = async (args: string[], cwd?: string) => {
+  const process_ = Bun.spawn([GIT, ...args], { cwd, env: process.env, stdout: 'pipe', stderr: 'pipe' });
+  const [out, err, exitCode] = await Promise.all([new Response(process_.stdout).text(), new Response(process_.stderr).text(), process_.exited]);
+  return { ok: exitCode === 0, out, err: err.trim() };
 };
 
+const exists = (path: string) => access(path).then(() => true, () => false);
+
 /** Whether the path is a folder in which git finds no repository. */
-export function withoutGit(path: string): boolean {
+export async function withoutGit(path: string): Promise<boolean> {
   try {
-    if (!statSync(path).isDirectory()) return false;
+    if (!(await stat(path)).isDirectory()) return false;
   } catch {
     return false;
   }
-  return !run(['-C', path, 'rev-parse', '--git-dir']).ok;
+  return !(await run(['-C', path, 'rev-parse', '--git-dir'])).ok;
 }
 
-const needsFolder = (path: string) => {
-  if (!withoutGit(path)) throw new BadRequest('invalid', `${path} is no folder without a git repository`);
+const needsFolder = async (path: string) => {
+  if (!(await withoutGit(path))) throw new BadRequest('invalid', `${path} is no folder without a git repository`);
 };
 
 /** The branch a new repository starts on: git's `init.defaultBranch`, else `main`. */
-export function initialBranch(): string {
-  return run(['config', '--get', 'init.defaultBranch']).out.trim() || 'main';
+export async function initialBranch(): Promise<string> {
+  return (await run(['config', '--get', 'init.defaultBranch'])).out.trim() || 'main';
 }
 
 /** What the first commit of the folder would hold, and what stays out; changes nothing in the folder. */
-export function previewGitSetup(path: string): GitSetupPreview {
-  needsFolder(path);
-  const own = existsSync(join(path, '.gitignore'));
-  const scratch = mkdtempSync(join(tmpdir(), 'seismic-git-setup-'));
+export async function previewGitSetup(path: string): Promise<GitSetupPreview> {
+  await needsFolder(path);
+  const own = await exists(join(path, '.gitignore'));
+  const scratch = await mkdtemp(join(tmpdir(), 'seismic-git-setup-'));
   try {
     const gitDir = join(scratch, 'git');
-    if (!run(['init', '--quiet', '--bare', gitDir]).ok) throw new Error(`git init in ${scratch} failed`);
+    if (!(await run(['init', '--quiet', '--bare', gitDir])).ok) throw new Error(`git init in ${scratch} failed`);
     const exclude = join(scratch, 'gitignore');
-    writeFileSync(exclude, own ? '' : DEFAULT_GITIGNORE);
-    const list = (...more: string[]) => {
-      const r = run([`--git-dir=${gitDir}`, `--work-tree=${path}`, 'ls-files', '-z', '--others', '--exclude-standard', `--exclude-from=${exclude}`, ...more], path);
+    await writeFile(exclude, own ? '' : DEFAULT_GITIGNORE);
+    const list = async (...more: string[]) => {
+      const r = await run([`--git-dir=${gitDir}`, `--work-tree=${path}`, 'ls-files', '-z', '--others', '--exclude-standard', `--exclude-from=${exclude}`, ...more], path);
       if (!r.ok) throw new Error(`git ls-files in ${path}: ${r.err}`);
       return r.out.split('\0').filter(Boolean);
     };
-    const files = list().map((f) => ({ path: f, bytes: size(join(path, f)) }));
+    const files = await Promise.all((await list()).map(async (f) => ({ path: f, bytes: await size(join(path, f)) })));
     
     if (!own) files.push({ path: '.gitignore', bytes: Buffer.byteLength(DEFAULT_GITIGNORE) });
     const entries = new Map<string, { path: string; dir: boolean; files: number; bytes: number }>();
@@ -94,22 +97,22 @@ export function previewGitSetup(path: string): GitSetupPreview {
     }
     return {
       path,
-      branch: initialBranch(),
+      branch: await initialBranch(),
       ...(own ? {} : { gitignore: DEFAULT_GITIGNORE }),
       files: files.length,
       bytes: files.reduce((n, f) => n + f.bytes, 0),
       entries: [...entries.values()].sort((a, b) => Number(b.dir) - Number(a.dir) || a.path.localeCompare(b.path)),
       large: files.filter((f) => f.bytes >= LARGE_FILE).sort((a, b) => b.bytes - a.bytes),
-      ignored: list('--ignored', '--directory').sort(),
+      ignored: (await list('--ignored', '--directory')).sort(),
     };
   } finally {
-    rmSync(scratch, { recursive: true, force: true });
+    await rm(scratch, { recursive: true, force: true });
   }
 }
 
-function size(file: string): number {
+async function size(file: string): Promise<number> {
   try {
-    return statSync(file).size;
+    return (await stat(file)).size;
   } catch {
     return 0;
   }
@@ -120,25 +123,25 @@ function size(file: string): number {
  * `main`), with the default `.gitignore` where it has none, every file not ignored, under git's
  * name and e-mail. Undone where the commit fails, so the folder is as it was.
  */
-export function setUpGit(path: string): { branch: string } {
-  needsFolder(path);
-  const name = run(['config', '--get', 'user.name']).out.trim();
-  const email = run(['config', '--get', 'user.email']).out.trim();
+export async function setUpGit(path: string): Promise<{ branch: string }> {
+  await needsFolder(path);
+  const name = (await run(['config', '--get', 'user.name'])).out.trim();
+  const email = (await run(['config', '--get', 'user.email'])).out.trim();
   if (!name || !email) throw new BadRequest('noIdentity', "git has no name and e-mail for commits (user.name, user.email)");
-  const branch = initialBranch();
+  const branch = await initialBranch();
   const gitignore = join(path, '.gitignore');
-  const wrote = !existsSync(gitignore);
-  if (wrote) writeFileSync(gitignore, DEFAULT_GITIGNORE);
+  const wrote = !(await exists(gitignore));
+  if (wrote) await writeFile(gitignore, DEFAULT_GITIGNORE);
   const steps = [
     ['init', '--quiet', `--initial-branch=${branch}`],
     ['add', '--all'],
     ['commit', '--quiet', '--allow-empty', '-m', 'First commit'],
   ];
   for (const step of steps) {
-    const r = run(['-C', path, ...step]);
+    const r = await run(['-C', path, ...step]);
     if (r.ok) continue;
-    rmSync(join(path, '.git'), { recursive: true, force: true });
-    if (wrote) rmSync(gitignore, { force: true });
+    await rm(join(path, '.git'), { recursive: true, force: true });
+    if (wrote) await rm(gitignore, { force: true });
     throw new BadRequest('gitSetup', `git ${step[0]} in ${path}: ${r.err}`);
   }
   console.log(`Seismic: set up git in ${path} on ${branch}`);

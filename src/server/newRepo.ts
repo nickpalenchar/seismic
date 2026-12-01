@@ -52,7 +52,7 @@ const git = (cwd: string, ...args: string[]) => {
  * Makes the folder at `path` (absolute) a repository: created where it is missing, git set up where
  * it has none. A folder inside another repository is refused, since git there would find that one.
  */
-export function makeRepo(path: string, t: Words): MadeRepo {
+export async function makeRepo(path: string, t: Words): Promise<MadeRepo> {
   const existed = existsSync(path);
   if (existed && !statSync(path).isDirectory()) throw new BadRequest('newRepoPath', t.notFolder(path));
   if (existed) {
@@ -94,7 +94,7 @@ export function makeRepo(path: string, t: Words): MadeRepo {
     if (!hadIgnore) rmSync(gitignore, { force: true });
   };
   try {
-    setUpGit(path);
+    await setUpGit(path);
   } catch (e) {
     if (created) removeCreated();
     throw e;
