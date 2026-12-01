@@ -406,7 +406,7 @@ function MenuBody({ floating, titlebar, phone, docked, ...p }: MenuProps & { flo
   return (
     
     
-    <div className={cn('@container/menu grid grid-cols-[100%_100%_100%_100%] items-start transition-transform duration-300 ease-[cubic-bezier(.3,.9,.3,1)]', docked && 'min-h-0 flex-1 grid-rows-[minmax(0,1fr)]', page === 'agents' && '-translate-x-full', page === 'inbox' && '-translate-x-[200%]', page === 'appearance' && '-translate-x-[300%]')}>
+    <div className={cn(!docked && '@container/menu', 'grid grid-cols-[100%_100%_100%_100%] items-start transition-transform duration-300 ease-[cubic-bezier(.3,.9,.3,1)]', docked && 'min-h-0 flex-1 grid-rows-[minmax(0,1fr)]', page === 'agents' && '-translate-x-full', page === 'inbox' && '-translate-x-[200%]', page === 'appearance' && '-translate-x-[300%]')}>
       <InMenu.Provider value={!floating ? null : page === 'main' ? ACTIVE : INACTIVE}>
       <div className={cn(pageClass(page !== 'main', !docked && page !== 'main'), docked && 'flex flex-col self-stretch')} inert={page !== 'main'}>
         <div className={cn(scroller, docked && 'flex-1 pb-2')}>
@@ -575,10 +575,11 @@ const head = (titlebar?: boolean) =>
   );
 
 /**
- * A docked page's scroller: it scrolls up and down only. In the app on a Mac it keeps the sticky
- * head's height clear when it brings a focused entry into view.
+ * A docked page's scroller: it scrolls up and down only. It is the `menu` container there, so the
+ * page's queries measure the width inside its padding, as the dropdown's grid does. In the app on a
+ * Mac it keeps the sticky head's height clear when it brings a focused entry into view.
  */
-const pageScroller = (titlebar?: boolean) => cn('min-h-0 overflow-x-hidden overflow-y-auto px-3.5 pt-3.5', titlebar && 'scroll-pt-[50px]');
+const pageScroller = (titlebar?: boolean) => cn('@container/menu min-h-0 overflow-x-hidden overflow-y-auto px-3.5 pt-3.5', titlebar && 'scroll-pt-[50px]');
 
 /**
  * The Configure section's box: docked, at the foot of the menu, below the list's scroller, so it
