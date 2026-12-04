@@ -201,6 +201,12 @@ impl Hosts {
     self.list.iter().find(|d| d.id == id)
   }
 
+  /// The remote host to open in place of this machine's setup: the one chosen last, else the first.
+  pub fn fallback_remote(&self) -> Option<&Host> {
+    self.selected.as_deref().and_then(|id| self.get(id)).filter(|h| !h.local())
+      .or_else(|| self.list.iter().find(|h| !h.local()))
+  }
+
   /// The remote host at `origin` (as `origin` makes it).
   pub fn at_origin(&self, origin: &str) -> Option<&Host> {
     self.list.iter().find(|d| d.origin.as_deref() == Some(origin))
@@ -414,6 +420,19 @@ mod tests {
     assert!(hosts.save(&home).is_err());
     assert_eq!(fs::read_to_string(path).unwrap(), malformed);
     fs::remove_dir_all(home).unwrap();
+  }
+
+  #[test]
+  fn setup_gives_way_to_the_remote_chosen_last_else_the_first() {
+    let mut all = Hosts::default();
+    assert_eq!(all.fallback_remote(), None);
+    let studio = all.add("", "https://studio").unwrap().id;
+    let lab = all.add("", "https://lab").unwrap().id;
+    assert_eq!(all.fallback_remote().map(|h| &h.id), Some(&studio));
+    all.selected = Some(lab.clone());
+    assert_eq!(all.fallback_remote().map(|h| &h.id), Some(&lab));
+    all.selected = Some(LOCAL.into());
+    assert_eq!(all.fallback_remote().map(|h| &h.id), Some(&studio));
   }
 
   #[test]

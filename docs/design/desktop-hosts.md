@@ -245,7 +245,8 @@ the projects and agents of the selected installation.
   **New host** (`/hosts?new`) are no choice of this machine, as remembering them would replace the
   chosen remote with setup. A remembered remote opens without the restart handover, which belongs
   to a snapshot alone. A start that opens this machine (none remembered, a list from before this,
-  a removed host, this machine remembered) gives way to the first remote host once this
+  a removed host, this machine remembered, or a restart snapshot of it, such as **New host**'s
+  setup when an update came) gives way to the remote chosen last, else the first, once this
   machine's server says it has no project, unless the owner selected a host meanwhile. It decides
   on the answer published for the server attached then, never on one dropped as stale, and waits
   while that server has given none. Reading the projects file in the shell to decide before the

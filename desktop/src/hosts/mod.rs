@@ -283,9 +283,9 @@ struct Views {
   /// `restore` comes from a restart snapshot, whose page receives the handover; else it is the host
   /// the window showed last.
   restore_snapshot: bool,
-  /// A start without a restart snapshot that opens this machine: once its server says it has no
-  /// project, the first remote host takes the window, unless the owner selected one before
-  /// (`open_first_remote_if_unset`).
+  /// A start that opens this machine, by a restart snapshot or without one: once its server says it
+  /// has no project, the remote chosen last (else the first) takes the window, unless the owner
+  /// selected one before (`open_first_remote_if_unset`).
   first_remote_if_unset: bool,
   draft_generation: u64,
   next_load: u64,
@@ -388,7 +388,9 @@ impl Shell {
     } else {
       window::placed::primary(&saved).filter(valid).filter(|p| p.host != LOCAL).map(|p| p.host.clone())
     };
-    let (restore_snapshot, first_remote_if_unset) = (!saved.is_empty(), saved.is_empty() && restore.is_none());
+    // Any start that opens this machine, a restart snapshot of it included (New Host's setup when an
+    // update came), gives way to a remote once it turns out to have no project.
+    let (restore_snapshot, first_remote_if_unset) = (!saved.is_empty(), restore.is_none());
     let parked = saved.into_iter().filter(|p| valid(&p)).map(|p| (p.host.clone(), p)).collect();
     Shell {
       hosts: Mutex::new(hosts),
@@ -593,7 +595,7 @@ pub fn probe_local_set_up(app: &AppHandle) {
 }
 
 /// After a start that opens this machine, its server answered whether it has a project. Without
-/// one, the window shows its setup: the first remote host takes the window instead, as long as the
+/// one, the window shows its setup: the remote chosen last (else the first) takes the window, as long as the
 /// owner has not selected a host since. Decided once per start, on the answer the shell published
 /// for the server attached now (`first_remote_due`), never on one it dropped.
 fn open_first_remote_if_unset(app: &AppHandle) {
@@ -606,7 +608,7 @@ fn open_first_remote_if_unset(app: &AppHandle) {
     if !state.first_remote_due() {
       return;
     }
-    let remote = state.hosts.lock().unwrap().list.iter().find(|h| !h.local()).map(|h| h.id.clone());
+    let remote = state.hosts.lock().unwrap().fallback_remote().map(|h| h.id.clone());
     if let Some(id) = remote {
       if let Err(error) = open(&handle, &id, Opening::FirstRemote, None, None) {
         eprintln!("seismic: the remote host could not open: {error}");
@@ -876,7 +878,7 @@ pub enum Opening {
   Snapshot,
   /// The host the window showed last, on a start without a restart snapshot: no handover.
   Remembered,
-  /// The first remote host, on a start whose machine has no project (`open_first_remote_if_unset`).
+  /// The remote chosen last (else the first), on a start whose machine has no project (`open_first_remote_if_unset`).
   FirstRemote,
 }
 
@@ -1839,10 +1841,12 @@ mod tests {
     shell.remember_selected(LOCAL);
     assert_eq!(views(&Shell::new(home.clone(), vec![])), (None, false, true));
 
-    // a fresh restart snapshot takes precedence over the remembered host, and hands over
+    // a fresh restart snapshot takes precedence over the remembered host, and hands over; one of
+    // this machine (New Host's setup when an update came) gives way to the chosen remote alike
     shell.remember_selected(&studio);
     let local = Placed { primary: true, host: LOCAL.into(), ..Default::default() };
-    assert_eq!(views(&Shell::new(home.clone(), vec![local])), (None, true, false));
+    assert_eq!(views(&Shell::new(home.clone(), vec![local])), (None, true, true));
+    assert_eq!(Shell::new(home.clone(), vec![]).hosts.lock().unwrap().fallback_remote().map(|h| h.id.clone()), Some(studio.clone()));
     let remote = Placed { primary: true, host: studio.clone(), origin: Some("https://studio".into()), ..Default::default() };
     assert_eq!(views(&Shell::new(home.clone(), vec![remote])), (Some(studio.clone()), true, false));
 
