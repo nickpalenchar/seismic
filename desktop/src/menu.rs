@@ -19,7 +19,7 @@ pub const NEW_HOST: &str = "new-host";
 /// Keep the menu responsive while the switch waits for attachments and the destination.
 pub fn select(app: &AppHandle, id: &str, page: Option<&str>) {
   let (send, mut receive) = tauri::async_runtime::channel(1);
-  let queued = hosts::open(app, id, false, Some(send), page.map(str::to_owned));
+  let queued = hosts::open(app, id, hosts::Opening::Owner, Some(send), page.map(str::to_owned));
   crate::show(app);
   let app = app.clone();
   let new_host = page.is_some();

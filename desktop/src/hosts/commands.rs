@@ -52,7 +52,7 @@ pub async fn open_host(app: AppHandle, webview: Webview, id: String, page: Optio
     if !shell(app).is_current(webview.label()) {
       return Err("superseded".into());
     }
-    open(app, &id, false, Some(send), page)
+    open(app, &id, super::Opening::Owner, Some(send), page)
   }).await?;
   receive.recv().await.ok_or_else(|| "window".to_string())?
 }

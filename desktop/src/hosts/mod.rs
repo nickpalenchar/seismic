@@ -280,8 +280,12 @@ struct Views {
   /// Routes and drafts for hosts whose webviews have been closed.
   parked: HashMap<String, Placed>,
   restore: Option<String>,
-  /// A start that knew no host to open: once this machine turns out to have no project, the first
-  /// remote host takes the window, unless the owner selected one before (`open_first_remote_if_unset`).
+  /// `restore` comes from a restart snapshot, whose page receives the handover; else it is the host
+  /// the window showed last.
+  restore_snapshot: bool,
+  /// A start without a restart snapshot that opens this machine: once its server says it has no
+  /// project, the first remote host takes the window, unless the owner selected one before
+  /// (`open_first_remote_if_unset`).
   first_remote_if_unset: bool,
   draft_generation: u64,
   next_load: u64,
@@ -384,11 +388,11 @@ impl Shell {
     } else {
       window::placed::primary(&saved).filter(valid).filter(|p| p.host != LOCAL).map(|p| p.host.clone())
     };
-    let first_remote_if_unset = saved.is_empty() && hosts.selected.is_none();
+    let (restore_snapshot, first_remote_if_unset) = (!saved.is_empty(), saved.is_empty() && restore.is_none());
     let parked = saved.into_iter().filter(|p| valid(&p)).map(|p| (p.host.clone(), p)).collect();
     Shell {
       hosts: Mutex::new(hosts),
-      views: Mutex::new(Views { parked, restore, first_remote_if_unset, ..Default::default() }),
+      views: Mutex::new(Views { parked, restore, restore_snapshot, first_remote_if_unset, ..Default::default() }),
       home,
       machine: OnceLock::new(),
       granted: Mutex::default(),
@@ -428,6 +432,22 @@ impl Shell {
     }
     local.awaiting_first_probe = false;
     was_hidden != (local.known == Some(false))
+  }
+
+  /// Whether the start's first remote is to take the window now (`open_first_remote_if_unset`): the
+  /// server attached now said it has no project, and the window still shows this machine with no
+  /// selection under way. Decided once: an answer that it has one, or the owner's own selection, ends
+  /// it. While the current server has given no answer (none yet, a failed probe, a replacement
+  /// before its first), it waits for the next one.
+  fn first_remote_due(&self) -> bool {
+    let mut views = self.views.lock().unwrap();
+    let local = self.local_set_up.lock().unwrap();
+    if !views.first_remote_if_unset || views.local_port.is_none() || local.awaiting_first_probe {
+      return false;
+    }
+    let Some(set_up) = local.known else { return false };
+    views.first_remote_if_unset = false;
+    !set_up && views.pending.is_none() && !views.active.as_ref().is_some_and(|v| v.host != LOCAL)
   }
 
   /// This machine's server went: answers on their way are dropped and visibility is preserved.
@@ -564,9 +584,7 @@ pub fn probe_local_set_up(app: &AppHandle) {
         let handle = app.clone();
         let _ = app.run_on_main_thread(move || changed(&handle));
       }
-      if configured.is_some() {
-        open_first_remote_if_unset(&app, configured == Some(false));
-      }
+      open_first_remote_if_unset(&app);
     }
     if !state.probe_again() {
       break;
@@ -574,25 +592,23 @@ pub fn probe_local_set_up(app: &AppHandle) {
   });
 }
 
-/// After a start that knew no host to open, this machine's server answered whether it has a project.
-/// Without one (`unset`), the window shows its setup: the first remote host takes the window instead,
-/// as long as the owner has not selected a host since. Asked once per start.
-fn open_first_remote_if_unset(app: &AppHandle, unset: bool) {
+/// After a start that opens this machine, its server answered whether it has a project. Without
+/// one, the window shows its setup: the first remote host takes the window instead, as long as the
+/// owner has not selected a host since. Decided once per start, on the answer the shell published
+/// for the server attached now (`first_remote_due`), never on one it dropped.
+fn open_first_remote_if_unset(app: &AppHandle) {
   if !shell(app).views.lock().unwrap().first_remote_if_unset {
     return;
   }
   let handle = app.clone();
   let _ = app.run_on_main_thread(move || {
     let state = shell(&handle);
-    {
-      let mut views = state.views.lock().unwrap();
-      if !std::mem::take(&mut views.first_remote_if_unset) || !unset || views.pending.is_some() || views.active.as_ref().is_some_and(|v| v.host != LOCAL) {
-        return;
-      }
+    if !state.first_remote_due() {
+      return;
     }
     let remote = state.hosts.lock().unwrap().list.iter().find(|h| !h.local()).map(|h| h.id.clone());
     if let Some(id) = remote {
-      if let Err(error) = open(&handle, &id, false, None, None) {
+      if let Err(error) = open(&handle, &id, Opening::FirstRemote, None, None) {
         eprintln!("seismic: the remote host could not open: {error}");
       }
     }
@@ -847,13 +863,47 @@ struct Destination {
   url: Url,
   problem: Option<&'static str>,
   handed_over: bool,
+  /// Whether the next start is to open this host once its page shows (`Opening::remembers`).
+  remember: bool,
+}
+
+/// Why a host is opened.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Opening {
+  /// The owner selected it (the switcher, the Host menu, Exit setup).
+  Owner,
+  /// The restart snapshot names it: the page receives its handover.
+  Snapshot,
+  /// The host the window showed last, on a start without a restart snapshot: no handover.
+  Remembered,
+  /// The first remote host, on a start whose machine has no project (`open_first_remote_if_unset`).
+  FirstRemote,
+}
+
+impl Opening {
+  /// Whether opening host `id` (at `page`, a Hosts route) is a host to come back to. This machine
+  /// counts only where the owner selected it: a server attached by itself and New Host
+  /// (`/hosts?new`) are no choice of it, and remembering them would replace the remote the owner
+  /// chose with this machine's setup.
+  fn remembers(self, id: &str, page: Option<&str>) -> bool {
+    page.is_none() && (id != LOCAL || self == Opening::Owner)
+  }
+
+  fn handed_over(self) -> bool {
+    self == Opening::Snapshot
+  }
+
+  /// Whether `views.restore` (the start's own target) stays while this opening is under way.
+  fn restores(self) -> bool {
+    matches!(self, Opening::Snapshot | Opening::Remembered)
+  }
 }
 
 /// Prepare the new view before closing the old one. Every view has its own capability
 /// label and immutable origin, even if the selected host was visited earlier.
 fn mount(app: &AppHandle, target: Destination, turn: u64, mut outgoing: Capture) -> Result<(), String> {
   let state = shell(app);
-  let host = target.host.clone();
+  let (host, remember) = (target.host.clone(), target.remember);
   let (label, restore) = {
     let mut views = state.views.lock().unwrap();
     if views.turn != turn || !outgoing.matches(&views) {
@@ -950,7 +1000,8 @@ fn mount(app: &AppHandle, target: Destination, turn: u64, mut outgoing: Capture)
     Ok(())
   })();
   match &mounted {
-    Ok(()) => state.remember_selected(&host),
+    Ok(()) if remember => state.remember_selected(&host),
+    Ok(()) => {}
     Err(_) => {
       let _ = window::close(&w);
     }
@@ -960,9 +1011,13 @@ fn mount(app: &AppHandle, target: Destination, turn: u64, mut outgoing: Capture)
 
 /// Begin restoration from the startup view independently of local server startup.
 pub fn restore_selected(app: &AppHandle) -> Result<(), String> {
-  let restore = shell(app).views.lock().unwrap().restore.clone();
+  let state = shell(app);
+  let (restore, snapshot) = {
+    let views = state.views.lock().unwrap();
+    (views.restore.clone(), views.restore_snapshot)
+  };
   if let Some(id) = restore {
-    open(app, &id, true, None, None)?;
+    open(app, &id, if snapshot { Opening::Snapshot } else { Opening::Remembered }, None, None)?;
   }
   Ok(())
 }
@@ -1120,7 +1175,7 @@ fn attach_local(app: &AppHandle, state: &Arc<Shell>, port: u16, page: Url, hande
           Ok(())
         }
         Attach::Replace(captured) => {
-          let target = Destination { host: LOCAL.into(), own, url: page, problem: None, handed_over };
+          let target = Destination { host: LOCAL.into(), own, url: page, problem: None, handed_over, remember: false };
           mount(app, target, turn, captured)
         }
       }
@@ -1135,12 +1190,13 @@ fn attach_local(app: &AppHandle, state: &Arc<Shell>, port: u16, page: Url, hande
 /// are still running. Repeated selections of the same destination share its result.
 /// Selects host `id` in the window, at its last page; this machine's at `page` where one is given
 /// (`/hosts…`, which a remote page's switcher and the menu lead to).
-pub fn open(app: &AppHandle, id: &str, handed_over: bool, waiter: Option<OpenWaiter>, page: Option<String>) -> Result<(), String> {
+pub fn open(app: &AppHandle, id: &str, opening: Opening, waiter: Option<OpenWaiter>, page: Option<String>) -> Result<(), String> {
   let state = shell(app);
   let origin = state.hosts.lock().unwrap().get(id).ok_or("unknown")?.origin.clone();
+  let remember = opening.remembers(id, page.as_deref());
   let (turn, revision, in_place) = {
     let mut views = state.views.lock().unwrap();
-    if !handed_over {
+    if !opening.restores() {
       views.restore = None;
     }
     views.first_remote_if_unset = false;
@@ -1233,7 +1289,7 @@ pub fn open(app: &AppHandle, id: &str, handed_over: bool, waiter: Option<OpenWai
               }
             }
           };
-          let target = Destination { host: id, own, url, problem, handed_over };
+          let target = Destination { host: id, own, url, problem, handed_over: opening.handed_over(), remember };
           mount(app, target, turn, outgoing)
         })();
         if opened.as_ref().is_err_and(|e| e == "moved") {
@@ -1353,7 +1409,7 @@ fn open_paired(app: &AppHandle, id: &str, origin: &str, link: Url, outgoing: Cap
     }
     views.turn
   };
-  mount(app, Destination { host: id.into(), own, url: link, problem: None, handed_over: false }, turn, outgoing)
+  mount(app, Destination { host: id.into(), own, url: link, problem: None, handed_over: false, remember: true }, turn, outgoing)
 }
 
 
@@ -1772,25 +1828,81 @@ mod tests {
     let studio = hosts.add("", "https://studio").unwrap().id;
     hosts.save(&home).unwrap();
     // nothing remembered: this machine first, the first remote once it turns out to have no project
-    let views = |shell: &Shell| { let v = shell.views.lock().unwrap(); (v.restore.clone(), v.first_remote_if_unset) };
-    assert_eq!(views(&Shell::new(home.clone(), vec![])), (None, true));
+    let views = |shell: &Shell| { let v = shell.views.lock().unwrap(); (v.restore.clone(), v.restore_snapshot, v.first_remote_if_unset) };
+    assert_eq!(views(&Shell::new(home.clone(), vec![])), (None, false, true));
 
+    // the remembered remote opens without a restart handover
     let shell = Shell::new(home.clone(), vec![]);
     shell.remember_selected(&studio);
-    assert_eq!(views(&Shell::new(home.clone(), vec![])), (Some(studio.clone()), false));
+    assert_eq!(views(&Shell::new(home.clone(), vec![])), (Some(studio.clone()), false, false));
+    // this machine, remembered: it opens, and gives way to the first remote where it has no project
     shell.remember_selected(LOCAL);
-    assert_eq!(views(&Shell::new(home.clone(), vec![])), (None, false));
+    assert_eq!(views(&Shell::new(home.clone(), vec![])), (None, false, true));
 
-    // a fresh restart snapshot takes precedence over the remembered host
+    // a fresh restart snapshot takes precedence over the remembered host, and hands over
     shell.remember_selected(&studio);
     let local = Placed { primary: true, host: LOCAL.into(), ..Default::default() };
-    assert_eq!(views(&Shell::new(home.clone(), vec![local])), (None, false));
+    assert_eq!(views(&Shell::new(home.clone(), vec![local])), (None, true, false));
+    let remote = Placed { primary: true, host: studio.clone(), origin: Some("https://studio".into()), ..Default::default() };
+    assert_eq!(views(&Shell::new(home.clone(), vec![remote])), (Some(studio.clone()), true, false));
 
     // a removed host is forgotten
     let mut removed = shell.hosts.lock().unwrap().clone();
     removed.remove(&studio).unwrap();
     removed.save(&home).unwrap();
-    assert_eq!(views(&Shell::new(home.clone(), vec![])), (None, true));
+    assert_eq!(views(&Shell::new(home.clone(), vec![])), (None, false, true));
+    let _ = std::fs::remove_dir_all(&home);
+  }
+
+  #[test]
+  fn only_the_owners_choice_of_a_host_is_remembered() {
+    use Opening::*;
+    assert!(Owner.remembers("studio", None) && Owner.remembers(LOCAL, None));
+    // New Host leads to this machine's Hosts page or setup: no choice of this machine
+    assert!(!Owner.remembers(LOCAL, Some("/hosts?new")));
+    // a start opens this machine by itself: no choice either
+    for opening in [Snapshot, Remembered, FirstRemote] {
+      assert!(!opening.remembers(LOCAL, None) && opening.remembers("studio", None));
+    }
+    assert!(Snapshot.handed_over() && !Remembered.handed_over() && !FirstRemote.handed_over() && !Owner.handed_over());
+  }
+
+  #[test]
+  fn the_first_remote_waits_for_the_current_servers_own_answer() {
+    let home = std::env::temp_dir().join(format!("seismic-first-remote-{}", Uuid::new_v4()));
+    let shell = Shell::new(home.clone(), vec![]);
+    let attach = |port| {
+      let mut views = shell.views.lock().unwrap();
+      views.local_port = Some(port);
+      shell.local_server_changed();
+      drop(views);
+      shell.local_server().unwrap()
+    };
+    // no server yet, then one that has not answered: wait
+    assert!(!shell.first_remote_due());
+    let first = attach(4417);
+    assert!(!shell.first_remote_due());
+    // its probe failed: still no answer of its own
+    shell.know_local_set_up(first, None);
+    assert!(!shell.first_remote_due() && shell.views.lock().unwrap().first_remote_if_unset);
+
+    // a replacement attached: the first server's late answer that it has no project is dropped
+    let replacement = attach(4418);
+    shell.know_local_set_up(first, Some(false));
+    assert!(!shell.first_remote_due());
+    // and a late answer that it has one does not end the wait either
+    shell.know_local_set_up(first, Some(true));
+    assert!(!shell.first_remote_due() && shell.views.lock().unwrap().first_remote_if_unset);
+    // the replacement's own answer decides, once
+    shell.know_local_set_up(replacement, Some(false));
+    assert!(shell.first_remote_due());
+    assert!(!shell.first_remote_due());
+
+    // a server with a project ends it without a switch
+    let shell = Shell::new(home.clone(), vec![]);
+    let server = { shell.views.lock().unwrap().local_port = Some(4417); shell.local_server_changed(); shell.local_server().unwrap() };
+    shell.know_local_set_up(server, Some(true));
+    assert!(!shell.first_remote_due() && !shell.views.lock().unwrap().first_remote_if_unset);
     let _ = std::fs::remove_dir_all(&home);
   }
 

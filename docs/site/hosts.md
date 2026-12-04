@@ -129,9 +129,9 @@ recovers unsent conversations, issue drafts and settings edits.
 
 ## When the app starts
 
-The app opens the host it showed when you last used it. If that was a remote one, you go
-straight to it, without passing through this machine's setup. When the app remembers no host and
-this machine has no project yet, it opens the first remote host on the list.
+The app opens the host you last chose. If that was a remote one, you go straight to it, without
+passing through this machine's setup; opening **New host** does not change that. When the app
+opens this machine and it has no project yet, it switches to the first remote host on the list.
 
 ## After an update
 

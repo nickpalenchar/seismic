@@ -239,12 +239,17 @@ the projects and agents of the selected installation.
 - **A start opens the host the window showed last** (2026-11-30). The restart snapshot below
   lives a minute (half an hour for an installer), so a start after a quit, or of a new version
   installed by hand, used to open this machine, and after **Remote connection** that meant its
-  setup. `app-hosts.json` keeps the last shown host as `selected`, written once a switch mounts
-  its page and dropped with the host; a fresh snapshot takes precedence. A start that remembers
-  no host (lists from before this, a removed host) opens this machine and, when its first
-  configuration probe says it has no project, the first remote host, unless the owner selected
-  a host meanwhile. Reading the projects file in the shell to decide before the server is up was
-  rejected: the server owns what counts as configured.
+  setup. `app-hosts.json` keeps the last chosen host as `selected`, written once its page mounts
+  and dropped with the host; a fresh snapshot takes precedence. Only a choice counts: the owner's
+  selection, pairing, or a remote a start opened. This machine's server attaching by itself and
+  **New host** (`/hosts?new`) are no choice of this machine, as remembering them would replace the
+  chosen remote with setup. A remembered remote opens without the restart handover, which belongs
+  to a snapshot alone. A start that opens this machine (none remembered, a list from before this,
+  a removed host, this machine remembered) gives way to the first remote host once this
+  machine's server says it has no project, unless the owner selected a host meanwhile. It decides
+  on the answer published for the server attached then, never on one dropped as stale, and waits
+  while that server has given none. Reading the projects file in the shell to decide before the
+  server is up was rejected: the server owns what counts as configured.
 - Save one native placement and the selected host in `app-windows.json`, alongside each
   visited host's route and drafts. Older snapshots keep their routes and drafts, and the
   previously focused window supplies the selection when migrating. The saved remote can reopen
