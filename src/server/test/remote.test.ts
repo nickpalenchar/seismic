@@ -62,7 +62,7 @@ const viaTailnet = (path: string, headers: Record<string, string> = {}, init: Re
 const view = async () => ((await (await local('/api/v1/access')).json()) as { access: AccessView }).access;
 const turnOn = async (remote: unknown = { via: 'tailscale' }) =>
   ((await (await local('/api/v1/access', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ remote }) })).json()) as { access: AccessView }).access;
-const pairing = async () => ((await (await local('/api/v1/access/pair', { method: 'POST' })).json()) as { pairing: Pairing }).pairing;
+const pairing = async () => ((await (await local('/api/v1/access/pairings', { method: 'POST' })).json()) as { pairing: Pairing }).pairing;
 const cookieOf = (res: Response) => res.headers.get('set-cookie')!.split(';')[0]!;
 const opens = (headers: Record<string, string>) =>
   new Promise<WebSocket | null>((done) => {
@@ -217,7 +217,7 @@ describe('pairing', () => {
   });
 
   test('the code from the QR code pairs the phone once; it then opens the project, until it is removed', async () => {
-    expect((await local('/api/v1/access/pair', { method: 'POST' })).status).toBe(400);
+    expect((await local('/api/v1/access/pairings', { method: 'POST' })).status).toBe(400);
     await turnOn();
     const p = await pairing();
     expect(p.code).toMatch(/^\d{6}$/);
@@ -409,7 +409,7 @@ describe('pairing', () => {
     const { code } = await pairing();
     let path = `/pair?code=${code}`;
     if (method === 'link') {
-      const traded = await viaTailnet('/api/pair', { 'content-type': 'application/json' }, { method: 'POST', body: JSON.stringify({ code }) });
+      const traded = await viaTailnet('/api/v1/access/pairings/redeem', { 'content-type': 'application/json' }, { method: 'POST', body: JSON.stringify({ code }) });
       const url = new URL(((await traded.json()) as { url: string }).url);
       path = `${url.pathname}${url.search}`;
     }
@@ -435,7 +435,7 @@ describe('pairing', () => {
     const { keep, header } = jarOf();
     keep(await viaTailnet(`/pair?code=${(await pairing()).code}`));
     const original = header();
-    const traded = await viaTailnet('/api/pair', { 'content-type': 'application/json' }, { method: 'POST', body: JSON.stringify({ code: (await pairing()).code }) });
+    const traded = await viaTailnet('/api/v1/access/pairings/redeem', { 'content-type': 'application/json' }, { method: 'POST', body: JSON.stringify({ code: (await pairing()).code }) });
     const url = new URL(((await traded.json()) as { url: string }).url);
     const link = `${url.pathname}${url.search}`;
     
@@ -472,7 +472,7 @@ describe('pairing', () => {
     keep(await viaTailnet(`/pair?code=${(await pairing()).code}`, { cookie: header() }));
     expect((await viaTailnet('/api/v1/projects', { cookie: header() })).status).toBe(200);
     
-    const traded = await viaTailnet('/api/pair', { 'content-type': 'application/json' }, { method: 'POST', body: JSON.stringify({ code: (await pairing()).code }) });
+    const traded = await viaTailnet('/api/v1/access/pairings/redeem', { 'content-type': 'application/json' }, { method: 'POST', body: JSON.stringify({ code: (await pairing()).code }) });
     const url = new URL(((await traded.json()) as { url: string }).url);
     const link = `${url.pathname}${url.search}`;
     const lost = await viaTailnet(link, { cookie: c });
@@ -497,7 +497,7 @@ describe('pairing', () => {
     const current = cookieOf(await viaTailnet(`/pair?code=${(await pairing()).code}`, { cookie: first }));
     expect((await viaTailnet('/api/v1/projects', { cookie: current })).status).toBe(200);
     const id = (await view()).devices[0]!.id;
-    const traded = await viaTailnet('/api/pair', { 'content-type': 'application/json' }, { method: 'POST', body: JSON.stringify({ code: (await pairing()).code }) });
+    const traded = await viaTailnet('/api/v1/access/pairings/redeem', { 'content-type': 'application/json' }, { method: 'POST', body: JSON.stringify({ code: (await pairing()).code }) });
     const url = new URL(((await traded.json()) as { url: string }).url);
     const link = `${url.pathname}${url.search}`;
     expect((await viaTailnet(link, { cookie: original })).status).toBe(303);
@@ -639,7 +639,7 @@ describe('pairing', () => {
     try {
       const otherLocal = (path: string, init: RequestInit = {}) => asOwner(() => other).fetch(new URL(path, other.url), init);
       await otherLocal('/api/v1/access', { method: 'PUT', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ remote: { via: 'hosts', hosts: [NAME] } }) });
-      const otherCode = async () => ((await (await otherLocal('/api/v1/access/pair', { method: 'POST' })).json()) as { pairing: Pairing }).pairing.code;
+      const otherCode = async () => ((await (await otherLocal('/api/v1/access/pairings', { method: 'POST' })).json()) as { pairing: Pairing }).pairing.code;
 
       
       const jar = new Map<string, { value: string; secure: boolean }>();
@@ -698,10 +698,10 @@ describe('pairing', () => {
     }
   });
 
-  describe('POST /api/pair', () => {
+  describe('POST /api/v1/access/pairings/redeem', () => {
     /** The desktop app's shell: no cookies, no browser headers. */
     const shellPairs = (code: unknown, headers: Record<string, string> = {}) =>
-      viaTailnet('/api/pair', { 'content-type': 'application/json', 'user-agent': 'Seismic desktop', ...headers }, { method: 'POST', body: JSON.stringify({ code }) });
+      viaTailnet('/api/v1/access/pairings/redeem', { 'content-type': 'application/json', 'user-agent': 'Seismic desktop', ...headers }, { method: 'POST', body: JSON.stringify({ code }) });
     const linkOf = async (res: Response) => {
       const { url } = (await res.json()) as { url: string };
       const at = new URL(url);
@@ -823,12 +823,12 @@ describe('pairing', () => {
     test('only JSON from a program at another address: not a form, not a page of another site, not this machine', async () => {
       await turnOn();
       const p = await pairing();
-      expect((await viaTailnet('/api/pair', { 'content-type': 'text/plain' }, { method: 'POST', body: JSON.stringify({ code: p.code }) })).status).toBe(400);
-      expect((await viaTailnet('/api/pair', { 'content-type': 'application/x-www-form-urlencoded' }, { method: 'POST', body: `code=${p.code}` })).status).toBe(400);
+      expect((await viaTailnet('/api/v1/access/pairings/redeem', { 'content-type': 'text/plain' }, { method: 'POST', body: JSON.stringify({ code: p.code }) })).status).toBe(400);
+      expect((await viaTailnet('/api/v1/access/pairings/redeem', { 'content-type': 'application/x-www-form-urlencoded' }, { method: 'POST', body: `code=${p.code}` })).status).toBe(400);
       expect((await shellPairs(Number(p.code))).status).toBe(400);
       expect((await shellPairs(p.code, { 'content-type': 'Application/JSON-extra' })).status).toBe(400);
       expect((await shellPairs(p.code, { 'sec-fetch-site': 'cross-site', origin: 'https://evil.example' })).status).toBe(403);
-      const here = await fetch(new URL('/api/pair', server.url), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: p.code }) });
+      const here = await fetch(new URL('/api/v1/access/pairings/redeem', server.url), { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ code: p.code }) });
       expect(here.status).toBe(409);
       expect(await here.json()).toMatchObject({ code: 'onThisMachine' });
       
@@ -985,7 +985,7 @@ describe('pairing', () => {
           [`${NAME}:8443`]: { server, code: async () => (await pairing()).code, devices: async () => (await view()).devices },
           [`${NAME}:9443`]: {
             server: other,
-            code: async () => ((await (await otherLocal('/api/v1/access/pair', { method: 'POST' })).json()) as { pairing: Pairing }).pairing.code,
+            code: async () => ((await (await otherLocal('/api/v1/access/pairings', { method: 'POST' })).json()) as { pairing: Pairing }).pairing.code,
             devices: async () => ((await (await otherLocal('/api/v1/access')).json()) as { access: AccessView }).access.devices,
           },
         };
@@ -999,7 +999,7 @@ describe('pairing', () => {
         const { jar, keep, header: cookies } = jarOf();
         const window = async (at: At, path: string) => keep(await to(at, path, { 'user-agent': IPHONE, cookie: cookies() }));
         const pairThroughShell = async (at: At) => {
-          const res = await to(at, '/api/pair', { 'content-type': 'application/json' }, { method: 'POST', body: JSON.stringify({ code: await seismics[at].code() }) });
+          const res = await to(at, '/api/v1/access/pairings/redeem', { 'content-type': 'application/json' }, { method: 'POST', body: JSON.stringify({ code: await seismics[at].code() }) });
           expect(res.status).toBe(200);
           const { url } = (await res.json()) as { url: string };
           expect(new URL(url).host).toBe(at);
@@ -1079,7 +1079,7 @@ describe('pairing', () => {
     const cookie = cookieOf(await viaTailnet(`/pair?code=${(await pairing()).code}`));
     const own = { cookie, origin: `https://${NAME}`, 'content-type': 'application/json' };
     expect(await (await viaTailnet('/api/v1/access', { cookie })).json()).toEqual({ access: { local: false, host: hostname() } });
-    expect((await viaTailnet('/api/v1/access/pair', own, { method: 'POST' })).status).toBe(403);
+    expect((await viaTailnet('/api/v1/access/pairings', own, { method: 'POST' })).status).toBe(403);
     expect((await viaTailnet('/api/v1/access', own, { method: 'PUT', body: JSON.stringify({ remote: null }) })).status).toBe(403);
     const id = (await view()).devices[0]!.id;
     expect((await viaTailnet(`/api/v1/access/devices/${id}`, own, { method: 'DELETE' })).status).toBe(403);
@@ -1200,7 +1200,7 @@ describe('on another address', () => {
     expect(cookie).toStartWith(`seismic-device-http-${server.port}.`);
     expect((await there(`${at}/api/v1/projects`, { cookie })).status).toBe(200);
     
-    expect((await there(`${at}/api/v1/access/pair`, { cookie, origin: at, 'sec-fetch-site': 'same-origin' }, { method: 'POST' })).status).toBe(403);
+    expect((await there(`${at}/api/v1/access/pairings`, { cookie, origin: at, 'sec-fetch-site': 'same-origin' }, { method: 'POST' })).status).toBe(403);
     expect((await there(link)).status).toBe(401);
   });
 

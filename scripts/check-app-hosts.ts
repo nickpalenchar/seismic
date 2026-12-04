@@ -190,11 +190,11 @@ const startProxy = (port = proxyPort) => {
     hostname: useIPv6 ? '::1' : HOST,
     async fetch(req, server) {
       const url = new URL(req.url);
-      if (req.method === 'POST' && url.pathname === '/api/pair') pairRequests++;
+      if (req.method === 'POST' && url.pathname === '/api/v1/access/pairings/redeem') pairRequests++;
       if (req.method === 'GET' && url.pathname === '/pair' && url.searchParams.has('token')) pairingLinkLoads++;
       if (req.method === 'GET' && url.pathname === '/pair' && !url.search) barePairGets++;
       if (unrelatedPairing) {
-        if (url.pathname === '/api/pair') return Response.json({ url: new URL('/unrelated', req.url).href });
+        if (url.pathname === '/api/v1/access/pairings/redeem') return Response.json({ url: new URL('/unrelated', req.url).href });
         if (url.pathname === '/unrelated') unrelatedPageRequests++;
         return Response.json({ service: 'unrelated' });
       }
@@ -273,7 +273,7 @@ const startProxy = (port = proxyPort) => {
         rejectedHealthChecks++;
         return new Response(null, { status: 503 });
       }
-      if (url.pathname === '/api/app-rebuilt' && remoteBusy) {
+      if (url.pathname === '/api/v1/desktop-app/rebuild/check' && remoteBusy) {
         busyChecks++;
         return Response.json({ now: false, kept: false });
       }
@@ -328,8 +328,8 @@ const startProxy = (port = proxyPort) => {
   });
 };
 const code = async () => {
-  const response = await asOwner('/api/v1/access/pair', { method: 'POST' });
-  const endpoint = `POST ${remoteUrl}/api/v1/access/pair (HTTP ${response.status})`;
+  const response = await asOwner('/api/v1/access/pairings', { method: 'POST' });
+  const endpoint = `POST ${remoteUrl}/api/v1/access/pairings (HTTP ${response.status})`;
   const data = await response.json().catch(error => {
     throw new Error(`${endpoint} did not return pairing JSON: ${messageOf(error)}`, { cause: error });
   });
@@ -667,7 +667,7 @@ const appApi = async (path: string, body?: object, allowStopped = false) => {
     body: body === undefined ? undefined : JSON.stringify(body),
     signal: AbortSignal.timeout(5_000),
   }).catch(error => {
-    if (path === '/api/app-update' && error.cause?.code === 'ECONNRESET') return null;
+    if (path === '/api/v1/desktop-app/update' && error.cause?.code === 'ECONNRESET') return null;
     throw error;
   });
   return response && { response, url };
@@ -677,7 +677,7 @@ const stopLocalServer = async (owner: string, timeout: number) => {
   let stopError: string | undefined;
   try {
     origin = entry()?.url;
-    await appApi('/api/stop', undefined, true);
+    await appApi('/api/v1/server/stop', undefined, true);
   } catch (error) {
     stopError = messageOf(error);
   }
@@ -697,9 +697,9 @@ const expectAppAction = async (path: string, flag: 'updating' | 'taking', body?:
   });
   expectEqual(`POST ${url} returned HTTP ${response.status} with ${flag}`, data?.[flag], true);
 };
-const relaunch = () => expectAppAction('/api/app-update', 'updating', { rebuilt: true });
+const relaunch = () => expectAppAction('/api/v1/desktop-app/update', 'updating', { rebuilt: true });
 const takeOver = async (samePort: boolean, timeout: number) => {
-  const requestError = await expectAppAction('/api/app-takeover', 'taking').then(() => undefined, messageOf);
+  const requestError = await expectAppAction('/api/v1/desktop-app/takeover', 'taking').then(() => undefined, messageOf);
   const expectedPort = samePort ? `port ${oldPort}` : `a different port from ${oldPort}`;
   try {
     return await until(`the app-owned server to register on ${expectedPort} after takeover`, timeout, () => {

@@ -18,6 +18,9 @@ import { ProjectRegistry } from './projectRegistry';
 import { ConfigurationService } from './services/configurationService';
 import { MachineService } from './services/machineService';
 import { DemoSiteService } from './services/demoSiteService';
+import { DesktopAppService } from './services/desktopAppService';
+import { ServerService } from './services/serverService';
+import { SourceService } from './services/sourceService';
 import { VoiceSetupService } from './services/voiceSetupService';
 import { type Dropped, findDropped, localImage } from './files';
 import type { ProjectRuntime } from './project';
@@ -213,11 +216,6 @@ export function serve(
   const handOver = new HandOver();
   
   
-  const handOverScope = (req: Request) => JSON.stringify([
-    access.deviceOf(req) ?? null,
-    req.headers.get('x-forwarded-host') ?? req.headers.get('host'),
-    req.headers.get('x-forwarded-proto') ?? new URL(req.url).protocol,
-  ]);
   const started = crypto.randomUUID();
   const sockets = new Map<string, Set<ServerWebSocket<ProjectSocket>>>();
   
@@ -487,6 +485,9 @@ export function serve(
   provide(MachineService, new MachineService(machine));
   provide(VoiceSetupService, new VoiceSetupService(setup));
   provide(DemoSiteService, new DemoSiteService(sites));
+  provide(ServerService, new ServerService(restarter, developer, stop));
+  provide(SourceService, new SourceService(sources));
+  provide(DesktopAppService, new DesktopAppService(updates, restarter, handOver, access));
   provide(ConfigurationService, new ConfigurationService(config, ownerSettings, config ? async (harness) => (offersCatalog(config, harness, machine) ? (harness === 'codex' ? codexModels() : agyModels()) : []) : undefined));
   const options = {
     port,
@@ -502,17 +503,7 @@ export function serve(
       
       '/login': { GET: (req, srv) => access.loginRoute(req, srv) },
       
-      '/api/login-link': {
-        POST: async (req, srv) => {
-          if (!access.isLocal(req, srv)) return onlyHere();
-          const { next, once } = ((await req.json().catch(() => null)) ?? {}) as { next?: unknown; once?: unknown };
-          return Response.json({ url: access.owner.link(new URL(req.url).origin, typeof next === 'string' ? next : '/', once === true) });
-        },
-      },
-      
       '/pair': { GET: (req, srv) => access.pairRoute(req, srv), POST: (req, srv) => access.pairRoute(req, srv) },
-      
-      '/api/pair': { POST: (req, srv) => access.pairApi(req, srv) },
       
       '/icons/180.png': { GET: () => new Response(Bun.file(icon180), { headers: { 'cache-control': 'max-age=86400' } }) },
       '/icons/512.png': { GET: () => new Response(Bun.file(icon512), { headers: { 'cache-control': 'max-age=86400' } }) },
@@ -579,41 +570,6 @@ export function serve(
       
       
       
-      
-      
-      
-      '/api/restart': {
-        POST: () =>
-          handle(() => {
-            const due = !!restarter?.due();
-            
-            if (due) setTimeout(() => restarter!.now(), 100);
-            return { restarting: due };
-          }),
-      },
-      
-      '/api/developer': { GET: () => handle(() => developer) },
-      '/api/developer/:what': {
-        POST: (req) =>
-          handle(() => {
-            const what = req.params.what;
-            if ((what !== 'restart' && what !== 'rebuild') || !restarter || !developer[what])
-              return Response.json({ code: 'invalid', error: `Seismic cannot ${what} itself here` }, { status: 409 });
-            
-            setTimeout(() => restarter.request(what === 'rebuild' ? 'rebuild' : 'owner'), 100);
-            return { requested: what };
-          }),
-      },
-      
-      '/api/stop': {
-        POST: (req) =>
-          handle(() => {
-            if (!stop) return { stopping: false };
-            const graceful = req.headers.get('X-Seismic-Stop-Once') === '1';
-            setTimeout(() => stop(graceful), 100);
-            return { stopping: true };
-          }),
-      },
       
       
       
@@ -734,59 +690,6 @@ export function serve(
           }
         },
       },
-      
-      '/api/app-update': {
-        GET: () => Response.json(updates.current()),
-        POST: async (req) =>
-          handle(async () => {
-            const body = await req.json();
-            
-            if (body?.rebuilt === true) return (restarter?.request('update'), { updating: !!restarter });
-            return updates.report(body);
-          }),
-      },
-      
-      
-      
-      '/api/app-takeover': {
-        POST: () =>
-          handle(() => {
-            
-            restarter?.request('takeover');
-            return { taking: !!restarter };
-          }),
-      },
-      
-      
-      
-      '/api/app-rebuilt': {
-        POST: (req) =>
-          handle(async () => {
-            const { kept } = ((await req.json().catch(() => null)) ?? {}) as { kept?: unknown };
-            return { now: !restarter?.owner().length, kept: handOver.has(handOverScope(req), kept) };
-          }),
-      },
-      
-      '/api/app-rebuilt/handover': {
-        GET: (req) => Response.json(handOver.read(handOverScope(req))),
-        POST: (req) => handle(async () => (handOver.give(handOverScope(req), await req.json()), { ok: true })),
-        DELETE: (req) => (handOver.taken(handOverScope(req), new URL(req.url).searchParams.get('token')), new Response(null, { status: 204 })),
-      },
-      
-      '/api/app-update/install': {
-        POST: () =>
-          handle(() => {
-            const update = updates.current();
-            if (!restarter || !update || update.download) throw new BadRequest('invalid', 'no update the app can install');
-            
-            setTimeout(() => restarter.request('update'), 100);
-            return { updating: true };
-          }),
-      },
-      
-      '/api/source-update': { GET: () => Response.json(sources?.current() ?? null) },
-      
-      '/api/source-update/pull': { POST: needs(sources, async (s) => (await s.pull(), { source: s.current() })) },
       
       '/api/c/:project/cards/:id/export': {
         GET: on(async (c, req) => {
@@ -994,4 +897,3 @@ export function serve(
 /** Pushes go to a paired device: the machine Seismic runs on gets none. */
 const onlyDevices = () => Response.json({ code: 'onlyDevices', error: 'only a paired device gets pushes' }, { status: 403 });
 
-const onlyHere = () => Response.json({ code: 'onlyHere', error: 'only on the machine Seismic runs on' }, { status: 403 });

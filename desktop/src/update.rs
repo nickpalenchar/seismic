@@ -5,7 +5,7 @@
 // - At start and every six hours the shell asks for latest.json of the newest release. A newer
 //   version is downloaded and its signature checked at once, so that installing it later takes
 //   seconds, not a download.
-// - Every few seconds the shell tells the server about it (`POST /api/app-update`): the bar shows
+// - Every few seconds the shell tells the server about it (`POST /api/v1/desktop-app/update`): the bar shows
 //   it, and the owner installs it from there. That goes as a restart for new code goes: the server
 //   waits for the workers (and the owner's video or dictation) and ends with EXIT; the shell then
 //   installs the update and starts the app again, whose server resumes the workers.
@@ -214,7 +214,7 @@ fn report(app: &AppHandle, seismic: &Seismic, updates: &Updates) {
   // The local server can defer for its own activity. Check the remote pages before asking it
   // to stop, and again once it has stopped, since workers may take time to finish.
   if body["rebuilt"] != true || (retry_snapshot_ready(app, updates) && hosts::ready(app, false).is_some()) {
-    post(port, "/api/app-update", &body);
+    post(port, "/api/v1/desktop-app/update", &body);
   }
 }
 
@@ -223,7 +223,7 @@ fn report(app: &AppHandle, seismic: &Seismic, updates: &Updates) {
 /// so) and its window is hidden or in front, after the page handed over what a reload keeps
 /// (src/ui/api.ts, `handOver`), or did not within a few seconds (a page that does not know how).
 fn start_again(app: &AppHandle, port: u16) -> io::Result<()> {
-  let ask = |kept: &str| post(port, "/api/app-rebuilt", &json!({ "kept": kept }));
+  let ask = |kept: &str| post(port, "/api/v1/desktop-app/rebuild/check", &json!({ "kept": kept }));
   let now = |a: &Option<serde_json::Value>| a.as_ref().is_some_and(|a| a["now"] == true);
   if !now(&ask("")) || RebuildWindow::current(app).is_none() || hosts::ready(app, false).is_none() {
     return Ok(());

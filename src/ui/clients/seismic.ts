@@ -4,7 +4,7 @@
 
 
 import type { CardDiff } from '../../core/diff';
-import type { AgentSetting, Canvas, CardAction, CardEvent, Feedback, FeedbackAnswer, PlanHistory, Skill, Group, ManualAnchor, CardPatch, ChatElsewhere, ModelInfo, ConfigSaved, ConfigView, ConfigChecked, DemoSitesView, GithubRepoList, GithubRepoView, NewCard, CloudPreset, DemoSettings, DemoSettingsView, DemoVoiceCheck, FirstProject, GitSetupPreview, MachineItem, MachineSectionId, MachineView, SetupFolder, SetupRepoCheck, VoiceSetupView, ProjectDemoSiteState, ProjectReposView, RepoConfig, ProjectSettings, ProjectSettingsView, Harness, HarnessAvailability, RepoTrust, SettingsShared, AccessView, AwayView, Pairing, RemoteSetting, Item, OwnerSetting, OwnerSettingChanges, OwnerSettingViews, ProjectConfig } from '../../core/types';
+import type { AgentSetting, Canvas, CardAction, CardEvent, Feedback, FeedbackAnswer, PlanHistory, Skill, Group, ManualAnchor, CardPatch, ChatElsewhere, ModelInfo, ConfigSaved, ConfigView, ConfigChecked, DemoSitesView, DeveloperView, SourceUpdate, GithubRepoList, GithubRepoView, NewCard, CloudPreset, DemoSettings, DemoSettingsView, DemoVoiceCheck, FirstProject, GitSetupPreview, MachineItem, MachineSectionId, MachineView, SetupFolder, SetupRepoCheck, VoiceSetupView, ProjectDemoSiteState, ProjectReposView, RepoConfig, ProjectSettings, ProjectSettingsView, Harness, HarnessAvailability, RepoTrust, SettingsShared, AccessView, AwayView, Pairing, RemoteSetting, Item, OwnerSetting, OwnerSettingChanges, OwnerSettingViews, ProjectConfig } from '../../core/types';
 import type { SetupCheck } from '../../../plugin/skills/demo/lib/setup';
 import { type AddSiteInput, agentSettingsSaved, call, send, cardBack, cardRemoved, cardSaved, projectOf, shownProject, snapshotsOf } from '../api';
 
@@ -216,7 +216,7 @@ export const saveAccess = async (remote: RemoteSetting | null): Promise<AccessVi
   (await call<{ access: AccessView }>('PUT', '/api/v1/access', { remote }, false, TIMEOUT_MS)).access;
 
 /** Opens a pairing for a new device (from this machine only). */
-export const pairDevice = async (): Promise<Pairing> => (await call<{ pairing: Pairing }>('POST', '/api/v1/access/pair', undefined, false, TIMEOUT_MS)).pairing;
+export const pairDevice = async (): Promise<Pairing> => (await call<{ pairing: Pairing }>('POST', '/api/v1/access/pairings', undefined, false, TIMEOUT_MS)).pairing;
 
 /** Removes a paired device (from this machine only). */
 export const removeDevice = (id: string): Promise<{ removed: boolean }> =>
@@ -401,6 +401,26 @@ export const getGithubRepo = async (repo: string, folder: string): Promise<Githu
 
 export const setDemoSiteMode = async (url: string, mode: 'direct' | 'pr'): Promise<DemoSitesView> =>
   (await call<{ demoSites: DemoSitesView }>('POST', '/api/v1/demo-sites/mode', { url, mode }, false, TIMEOUT_MS)).demoSites;
+
+/** What the Developer section may do in this Seismic. */
+export const getServer = async (): Promise<DeveloperView> =>
+  (await call<{ server: DeveloperView }>('GET', '/api/v1/server', undefined, false, TIMEOUT_MS)).server;
+
+/** Restarts Seismic, or installs its dependencies again and restarts it, once no worker is in the middle of a turn. */
+export const requestServerRestart = async (what: 'restart' | 'rebuild'): Promise<{ requested: string }> =>
+  call<{ requested: string }>('POST', `/api/v1/server/${what}`, undefined, false, TIMEOUT_MS);
+
+/** Has a restart that waits for workers go ahead now; false when none waits. */
+export const runWaitingRestart = async (): Promise<{ restarting: boolean }> =>
+  call<{ restarting: boolean }>('POST', '/api/v1/server/restart/now', undefined, false, TIMEOUT_MS);
+
+/** Installs the newer version of the app once the workers paused, as a restart waits for them. */
+export const installAppUpdate = async (): Promise<{ updating: boolean }> =>
+  call<{ updating: boolean }>('POST', '/api/v1/desktop-app/update/install', undefined, false, TIMEOUT_MS);
+
+/** Fast-forwards the checkout Seismic runs from to its upstream; Seismic then restarts with the new code once the workers paused. */
+export const pullSource = async (): Promise<{ source: SourceUpdate | null }> =>
+  call<{ source: SourceUpdate | null }>('POST', '/api/v1/source/pull', undefined, false, TIMEOUT_MS);
 
 /** The card's events, oldest first. */
 export const getCardEvents = async (id: string): Promise<CardEvent[]> => (await call<{ events: CardEvent[] }>('GET', `${getCardById(id)}/events`, undefined, false, TIMEOUT_MS)).events;

@@ -98,7 +98,7 @@ the projects and agents of the selected installation.
 - **Pair in the shell over HTTP** (2026-11-23). The shell reads the result directly and opens
   the returned login link in the host's webview. Sending the webview to the interactive
   pairing form was rejected because redirects, frames and late loads made success ambiguous.
-- `POST /api/pair` accepts JSON `{ code }` and returns a one-time login link with its expiry. The
+- `POST /api/v1/access/pairings/redeem` accepts JSON `{ code }` and returns a one-time login link with its expiry. The
   server holds the link in memory for a minute. A wrong code spends one of five tries and
   returns `401 wrongCode`. Expired or used codes return `410 codeExpired`, invalid input returns
   `400`, and attempting to pair this machine returns `409 onThisMachine`. The link must name a
@@ -222,7 +222,7 @@ the projects and agents of the selected installation.
   Resolve pending attachments before redeeming a pairing code, since the resulting link lasts
   only a minute. Run the health check above (`/api/v1/health`) before redeeming it too, so a timeout or a proxy error leaves the code usable for the
   next try; whether the pairing is still current is checked after that probe, right before the
-  `POST /api/pair` (2026-11-24). Going back during automatic local reattachment waits for idle
+  `POST /api/v1/access/pairings/redeem` (2026-11-24). Going back during automatic local reattachment waits for idle
   uploads before retrying without another prompt (2026-11-24).
   A WebSocket reconnect can also reload a page, so it waits for attachments before navigating.
   An active native switch keeps the outgoing document through draft capture and navigation.

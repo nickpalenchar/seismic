@@ -119,7 +119,7 @@ test('a slow handover answer holds startup only briefly, still fills in what is 
     draftSession.setItem('seismic-setting-draft-2', 'new edit');
     draftSession.removeItem('seismic-setting-draft-2'); 
     expect(performance.now() - started).toBeLessThan(1_000);
-    expect(asked).toEqual(['GET /api/app-rebuilt/handover']);
+    expect(asked).toEqual(['GET /api/v1/desktop-app/handover']);
     answer.resolve(Response.json({ token: '9', entries: [
       ['seismic-drafts-shop', 'older'],
       ['seismic-kept-shop', 'older'],
@@ -142,7 +142,7 @@ test('a slow handover answer holds startup only briefly, still fills in what is 
     });
     viewReady.resolve();
     await applied.promise;
-    expect(asked[1]).toBe('DELETE /api/app-rebuilt/handover?token=9');
+    expect(asked[1]).toBe('DELETE /api/v1/desktop-app/handover?token=9');
     expect(sessionStorage.getItem('seismic-drafts-shop')).toBe('restored by the shell');
     expect(sessionStorage.getItem('seismic-kept-shop')).toBeNull();
     expect(sessionStorage.getItem('seismic-setting-draft-2')).toBeNull();
@@ -161,7 +161,7 @@ test('a handover read that fails leaves the server copy for the next load', asyn
     throw new TypeError('connection reset');
   }) as unknown as typeof fetch;
   await takeHandOver();
-  expect(asked).toEqual(['GET /api/app-rebuilt/handover']);
+  expect(asked).toEqual(['GET /api/v1/desktop-app/handover']);
 });
 
 test('snapshots take the latest draft when session storage rejects writes, removals, and restored entries', async () => {

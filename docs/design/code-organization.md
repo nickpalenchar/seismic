@@ -214,7 +214,7 @@ Represents endpoints that are registered to the server, which can be called in a
   - What the owner does to a whole project is under `/api/v1/projects/:projectId`: `pause`, `resume`, `restart`,
     `archive` (leave the configuration), `cards/archive` (`GET` its archive, `POST` archives the finished cards)
     and `reshare` (`POST`, `DELETE`, and `reshare/stop`).
-  - Who may reach Seismic from other devices is `/api/v1/access` (`GET`, `PUT`), `/access/pair` (`POST`) and
+  - Who may reach Seismic from other devices is `/api/v1/access` (`GET`, `PUT`), `/access/pairings` (`POST`), `/access/pairings/redeem`, `/access/login-links` and
     `/access/devices/:deviceId` (`DELETE`). Each is for the machine Seismic runs on (403 `onlyHere` elsewhere); only
     `GET` answers a paired device, with the host's name alone.
   - Params name what they stand for (`:cardId`), never a bare `:id`.

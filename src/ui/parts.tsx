@@ -11,8 +11,7 @@ import { clip } from '../core/text';
 import { agentFailed, type AppUpdate, type ProjectInfo, type ClonePool, finished, finishedArchivable, type Item, merging, needsYou, pausable, type PendingRestart, halted, type PoolHost, type PlanHistory, type SourceUpdate, stoppedArchivable, snoozeOf, isPausing, offCanvas, reviewLimited, type CardAction } from '../core/types';
 import { CardMore } from './canvases';
 import { PlanTalk } from './koordinator';
-import { api } from './api';
-import { actCard, pauseProject, restartProject, resumeProject, getPlanDoc, getPlanHistory, dequeueCard, pauseCard, resumeCard } from './clients/seismic';
+import { installAppUpdate, pullSource, runWaitingRestart, actCard, pauseProject, restartProject, resumeProject, getPlanDoc, getPlanHistory, dequeueCard, pauseCard, resumeCard } from './clients/seismic';
 import type { Cam, Sides } from './camera';
 import type { Shape } from './groups';
 import { Doc, Inline, plain } from './markdown';
@@ -427,7 +426,7 @@ export function RestartPill({ restart, items, project, onOpen }: { restart: Pend
       project={project}
       onOpen={onOpen}
       elsewhere={restart.elsewhere}
-      go={api.restartNow}
+      go={runWaitingRestart}
       going={stop ? t.restart.goingStop : update ? t.restart.goingUpdate : t.restart.going}
       say={t.restart.pill(n, owner, restart.reason)}
       
@@ -632,7 +631,7 @@ export function UpdatePill({ update }: { update: AppUpdate }) {
   const [asked, setAsked] = useState(false);
   const install = () => {
     setAsked(true);
-    api.installUpdate().catch(() => setAsked(false));
+    installAppUpdate().catch(() => setAsked(false));
   };
   return (
     <TipPill
@@ -671,7 +670,7 @@ export function SourcePill({ source }: { source: SourceUpdate }) {
   useEffect(() => setAsked(false), [source]);
   const pull = () => {
     setAsked(true);
-    api.pullSource().catch(() => setAsked(false));
+    pullSource().catch(() => setAsked(false));
   };
   const more = source.count - source.commits.length;
   const how = !source.blocked

@@ -48,3 +48,16 @@ test('machine setup, voice setup and demo settings need what a Seismic without t
     expect(await code(await server.send(method, path, method === 'GET' ? undefined : {}))).toEqual([404, 'noConfiguration']);
   }
 });
+
+test('the server, the desktop app and the source checkout answer on their own URLs', async () => {
+  expect(await (await server.send('GET', '/api/v1/server')).json()).toEqual({ server: { restart: false, rebuild: false, why: 'dev' } });
+  expect(await code(await server.send('POST', '/api/v1/server/restart', {}))).toEqual([400, 'invalid']);
+  expect(await (await server.send('POST', '/api/v1/server/restart/now', {})).json()).toEqual({ restarting: false });
+  expect(await (await server.send('POST', '/api/v1/server/stop', {})).json()).toEqual({ stopping: false });
+  expect(await (await server.send('GET', '/api/v1/source')).json()).toEqual({ source: null });
+  expect(await code(await server.send('POST', '/api/v1/source/pull', {}))).toEqual([404, 'noConfiguration']);
+  expect(await (await server.send('GET', '/api/v1/desktop-app/update')).json()).toEqual({ update: null });
+  expect(await code(await server.send('POST', '/api/v1/desktop-app/update/install', {}))).toEqual([400, 'invalid']);
+  expect(await (await server.send('POST', '/api/v1/desktop-app/takeover', {})).json()).toEqual({ taking: false });
+  expect(await (await server.send('GET', '/api/v1/desktop-app/handover')).json()).toBeNull();
+});

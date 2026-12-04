@@ -251,8 +251,8 @@ try {
     return `exit ${code}`;
   });
   await check('stopping over HTTP ends the server, then the app', async () => {
-    const res = await fetch(`${url}/api/stop`, { method: 'POST', headers: ownerHeaders(home) });
-    expect(res.ok, `POST /api/stop: ${res.status}`);
+    const res = await fetch(`${url}/api/v1/server/stop`, { method: 'POST', headers: ownerHeaders(home) });
+    expect(res.ok, `POST /api/v1/server/stop: ${res.status}`);
     const code = await exited(app!, 30_000);
     expect(code !== null, 'the app is still running');
     expect(!entry(), 'the home still names a server');
@@ -280,7 +280,7 @@ try {
       await exited(app!, 10_000);
       expect(await answers(e.url), 'it does not answer');
     });
-    await fetch(`${e.url}/api/stop`, { method: 'POST', headers: ownerHeaders(home) }).catch(() => {});
+    await fetch(`${e.url}/api/v1/server/stop`, { method: 'POST', headers: ownerHeaders(home) }).catch(() => {});
     await exited(server, 30_000);
   } else console.log('- the app beside an Seismic from a terminal: not checked (the AppImage keeps its server inside)');
 } finally {

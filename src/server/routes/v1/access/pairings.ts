@@ -4,8 +4,8 @@ import { HttpRoute, type RouteRequest } from '../../httpRoute';
 import { singleton } from '../../../lib/singleton';
 
 /** Opens a pairing for a new device (`{ pairing }`), from this machine only. */
-export class PairDevice extends HttpRoute {
-  readonly path = '/api/v1/access/pair';
+export class Pairings extends HttpRoute {
+  readonly path = '/api/v1/access/pairings';
 
   constructor(private readonly accessService = singleton(AccessService)) {
     super();

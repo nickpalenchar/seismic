@@ -59,7 +59,7 @@ export const ownerHeaders = (home: string) => ({ [KEY_HEADER]: ownerKey(home) })
 /** A link for `base` (`http://127.0.0.1:4417`) to open signed in, from the Seismic there that holds the key of `home`; `null` when none answers. */
 export async function loginLink(base: string, home: string, next = '/'): Promise<string | null> {
   try {
-    const r = await fetch(`${base.replace(/\/$/, '')}/api/login-link`, {
+    const r = await fetch(`${base.replace(/\/$/, '')}/api/v1/access/login-links`, {
       method: 'POST',
       headers: { ...ownerHeaders(home), 'content-type': 'application/json' },
       body: JSON.stringify({ next }),

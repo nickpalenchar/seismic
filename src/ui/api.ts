@@ -10,7 +10,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { afterAttachments } from './attachmentSwitch';
 import { prepareSessionHandOver, sessionWithDrafts } from './draftSession';
 import { type Place, placeParam } from '../core/layout';
-import type { ActivityPage, ProjectInfo, ProjectSnapshot, ClientMessage, TagProposalJob, PageTags, NarrationLanguage, CardEvent, Item, Notice, OwnerHold, PendingRestart, ServerMessage, SourceUpdate, SpotInput, TalkRef, AppUpdate, Usage, Waiting, DeveloperView } from '../core/types';
+import type { ActivityPage, ProjectInfo, ProjectSnapshot, ClientMessage, TagProposalJob, PageTags, NarrationLanguage, CardEvent, Item, Notice, OwnerHold, PendingRestart, ServerMessage, SourceUpdate, SpotInput, TalkRef, AppUpdate, Usage, Waiting } from '../core/types';
 import type { Wish } from '../core/wish';
 import { sameJson } from './sameJson';
 import { noteMessage, watchPageStalls } from './stalls';
@@ -196,16 +196,6 @@ export const api = {
     call<{ job: TagProposalJob }>('POST', '/api/tag-proposal', { path, ...(current ? { current } : {}), ...(language ? { language } : {}) }),
   tagProposal: (path: string) => call<{ job: TagProposalJob | null; available: boolean }>('GET', `/api/tag-proposal?path=${encodeURIComponent(path)}`),
   tagProposalTaken: (path: string) => call<object>('DELETE', `/api/tag-proposal?path=${encodeURIComponent(path)}`),
-  /** What the Developer section may do in this Seismic. */
-  developer: () => call<DeveloperView>('GET', '/api/developer'),
-  /** Restarts Seismic, or installs its dependencies again and restarts it, once no worker is in the middle of a turn. */
-  developerRestart: (what: 'restart' | 'rebuild') => call<{ requested: string }>('POST', `/api/developer/${what}`),
-  /** Has a restart that waits for workers go ahead now; false when none waits. */
-  restartNow: () => call<{ restarting: boolean }>('POST', '/api/restart'),
-  /** Installs the newer version of the app once the workers paused, as a restart waits for them. */
-  installUpdate: () => call<{ updating: boolean }>('POST', '/api/app-update/install'),
-  /** Fast-forwards the checkout Seismic runs from to its upstream; Seismic then restarts with the new code once the workers paused. */
-  pullSource: () => call<{ source: SourceUpdate | null }>('POST', '/api/source-update/pull'),
   
   /** Downloads a card's demo as a ZIP of its page with the files, or as one HTML file. */
   exportDemo: (id: string, as: 'zip' | 'html', demo?: number) => download(cardAt(id, `/export?as=${as}${demo === undefined ? '' : `&demo=${demo}`}`), `demo.${as}`),
@@ -454,7 +444,7 @@ export function reload() {
  * storage, which the new shell's webview starts without. `token` tells the shell it is there.
  */
 export async function handOver(token: string, signal?: AbortSignal) {
-  const response = await fetch('/api/app-rebuilt/handover', {
+  const response = await fetch('/api/v1/desktop-app/handover', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ token, entries: snapshotSession() }),
@@ -477,13 +467,13 @@ export function snapshotSession() {
 export async function takeHandOver(restoredDrafts?: ReadonlySet<string>, wait = 1_500) {
   const session = prepareSessionHandOver(restoredDrafts);
   const taking = (async () => {
-    const response = await fetch('/api/app-rebuilt/handover');
+    const response = await fetch('/api/v1/desktop-app/handover');
     await refused(response);
     if (response.status === 204) return;
     const handed = await response.json() as { token: string; entries: [string, string][] } | null;
     if (!handed) return;
     await session.apply(handed.entries);
-    await fetch(`/api/app-rebuilt/handover?token=${encodeURIComponent(handed.token)}`, { method: 'DELETE' });
+    await fetch(`/api/v1/desktop-app/handover?token=${encodeURIComponent(handed.token)}`, { method: 'DELETE' });
   })().catch(() => {}).finally(session.close);
   let deadline: ReturnType<typeof setTimeout> | undefined;
   await Promise.race([taking, new Promise<void>((resolve) => { deadline = setTimeout(resolve, wait); })]);

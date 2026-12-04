@@ -1,7 +1,21 @@
 
 import { AccessRoute } from './access';
 import { Device } from './access/devices/_deviceId';
-import { PairDevice } from './access/pair';
+import { Pairings } from './access/pairings';
+import { LoginLinks } from './access/login-links';
+import { RedeemPairing } from './access/pairings/redeem';
+import { ServerRoute } from './server';
+import { ServerStop } from './server/stop';
+import { ServerRestart } from './server/restart';
+import { ServerRestartNow } from './server/restart/now';
+import { ServerRebuild } from './server/rebuild';
+import { SourceRoute } from './source';
+import { SourcePull } from './source/pull';
+import { DesktopAppUpdate } from './desktop-app/update';
+import { DesktopAppUpdateInstall } from './desktop-app/update/install';
+import { DesktopAppTakeover } from './desktop-app/takeover';
+import { DesktopAppRebuildCheck } from './desktop-app/rebuild/check';
+import { DesktopAppHandover } from './desktop-app/handover';
 import type { HttpRoute } from '../httpRoute';
 import { Agents } from './agents';
 import { Card } from './cards/_cardId';
@@ -159,5 +173,5 @@ import { Setting } from './settings/_settingName';
  * (see `lib/singleton.ts`): none is given more than it names.
  */
 export function v1Routes(): HttpRoute[] {
-  return [Projects, Card, Undo, Name, Arrange, TakeWorkstation, KeepWorkstation, AsIdea, Release, Reorder, Unsay, Ask, Consult, PageTags, Unaccept, DismissDuplicate, ApproveMerge, Separate, Dismiss, Keep, Unbuild, StayHere, SplitOff, PlanDoc, Park, Unpark, Drop, Discard, Accept, Merge, Revise, Discuss, Build, Prototype, BuildPrototype, CodeReview, ReopenReviewItem, SkipCodeReview, StopCodeReview, EditHeld, Fold, HandOff, KeepMain, PushChanges, PushMain, Answer, Approve, Message, Pause, Resume, Snooze, StartAt, Wake, Archive, Dequeue, Restore, Share, Start, Stop, Unarchive, Dependencies, Dependency, Ungroup, Groups, Events, Skills, Diff, Versions, App, Plan, History, FeedbackRoute, StandIn, DemoRebuilt, Chats, Chat, Open, Read, Unwait, RecentChat, Canvases, CanvasById, CanvasCards, GroupById, GroupCards, ThreadCard, Preferences, Preference, AcceptPreference, RejectPreference, TakeSettingProposal, RejectSettingProposal, PauseProject, ResumeProject, RestartProject, ProjectCardsArchive, ProjectCards, ProjectSettings, DemoSites, DemoSitesSeen, DemoSitesConnect, DemoSitesCode, DemoSitesMode, DemoSitesGithubRepos, DemoSitesGithubRepo, Machine, MachineInstall, MachineLogin, MachineToken, MachineIdentity, MachineFolder, MachineRepository, MachineGitPreview, MachineGit, MachineFirstProject, MachineFolderPicker, VoiceSetupRoute, VoiceSetupInstall, VoiceSetupMeasure, VoiceSetupCloud, DemoSettingsCheck, DemoSettingsSetup, DemoSettingsInstall, DemoSettingsSample, Project, ProjectAdapterSetup, ProjectDemoSite, ProjectDemoSiteInitialization, ProjectPlanDocuments, ProjectRepos, ProjectRepoPlanDirectory, Reshare, StopReshare, HintsRoute, HintSeen, Configuration, ConfigurationCheck, RetryConfiguration, TrustCommands, ShareSettings, AllFeedback, Harnesses, HarnessAvailabilityRoute, Settings, Setting, Agents, ArchiveProject, AccessRoute, PairDevice, Device, OpenFile, OpenThread, Health].map((Route) => new Route());
+  return [Projects, Card, Undo, Name, Arrange, TakeWorkstation, KeepWorkstation, AsIdea, Release, Reorder, Unsay, Ask, Consult, PageTags, Unaccept, DismissDuplicate, ApproveMerge, Separate, Dismiss, Keep, Unbuild, StayHere, SplitOff, PlanDoc, Park, Unpark, Drop, Discard, Accept, Merge, Revise, Discuss, Build, Prototype, BuildPrototype, CodeReview, ReopenReviewItem, SkipCodeReview, StopCodeReview, EditHeld, Fold, HandOff, KeepMain, PushChanges, PushMain, Answer, Approve, Message, Pause, Resume, Snooze, StartAt, Wake, Archive, Dequeue, Restore, Share, Start, Stop, Unarchive, Dependencies, Dependency, Ungroup, Groups, Events, Skills, Diff, Versions, App, Plan, History, FeedbackRoute, StandIn, DemoRebuilt, Chats, Chat, Open, Read, Unwait, RecentChat, Canvases, CanvasById, CanvasCards, GroupById, GroupCards, ThreadCard, Preferences, Preference, AcceptPreference, RejectPreference, TakeSettingProposal, RejectSettingProposal, PauseProject, ResumeProject, RestartProject, ProjectCardsArchive, ProjectCards, ProjectSettings, DemoSites, DemoSitesSeen, DemoSitesConnect, DemoSitesCode, DemoSitesMode, DemoSitesGithubRepos, DemoSitesGithubRepo, Machine, MachineInstall, MachineLogin, MachineToken, MachineIdentity, MachineFolder, MachineRepository, MachineGitPreview, MachineGit, MachineFirstProject, MachineFolderPicker, VoiceSetupRoute, VoiceSetupInstall, VoiceSetupMeasure, VoiceSetupCloud, DemoSettingsCheck, DemoSettingsSetup, DemoSettingsInstall, DemoSettingsSample, Project, ProjectAdapterSetup, ProjectDemoSite, ProjectDemoSiteInitialization, ProjectPlanDocuments, ProjectRepos, ProjectRepoPlanDirectory, Reshare, StopReshare, HintsRoute, HintSeen, Configuration, ConfigurationCheck, RetryConfiguration, TrustCommands, ShareSettings, AllFeedback, Harnesses, HarnessAvailabilityRoute, Settings, Setting, Agents, ArchiveProject, AccessRoute, Pairings, LoginLinks, RedeemPairing, ServerRoute, ServerStop, ServerRestart, ServerRestartNow, ServerRebuild, SourceRoute, SourcePull, DesktopAppUpdate, DesktopAppUpdateInstall, DesktopAppTakeover, DesktopAppRebuildCheck, DesktopAppHandover, Device, OpenFile, OpenThread, Health].map((Route) => new Route());
 }

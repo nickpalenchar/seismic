@@ -286,7 +286,7 @@ cycling through terminals.
   is in `CONTRIBUTING.md`, not on the screen (the owner's call, 2026-11-28). Both live in the home's `settings.json` (`developerMode`, `attachRunningServers`),
   because the shell has to decide before any server answers; developer mode off clears the other.
   Windows and Linux have no such permissions: there the app shows any server on the home, and
-  Settings has neither control. A stop the server refuses (`POST /api/stop` not answering
+  Settings has neither control. A stop the server refuses (`POST /api/v1/server/stop` not answering
   `stopping: true`) counts as failed, on the screen and for Quit alike, rather than as a stop to
   wait for. The refused server holds the home while the process its entry names runs: a moment
   without an answer does not end the screen (only its entry going, or 30 s without an answer, 90

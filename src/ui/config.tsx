@@ -46,7 +46,7 @@ import { ConfirmDialog, Dialog, DialogContent, DialogTitle } from './components/
 import { Checkbox } from './components/checkbox';
 import { CheckLabel } from './components/checkLabel';
 import { SavingSwitch } from './components/savingSwitch';
-import { addDemoSite, connectDemoSite, getDemoSiteCode, getDemoSites, markDemoSitesSeen, removeDemoSite, setUpDemo, checkDemoVoice, getDemoVoiceSample, getVoiceSetup, installDemoVoice, installVoice, createAdapterSetupCard, getProjectDemoSite, initializeProjectDemoSite, getAgentModels, getConfiguration, getConfigurationCheck, getSetting, retryConfiguration, saveSetting, shareSettings, trustCommands } from './clients/seismic';
+import { getServer, requestServerRestart, addDemoSite, connectDemoSite, getDemoSiteCode, getDemoSites, markDemoSitesSeen, removeDemoSite, setUpDemo, checkDemoVoice, getDemoVoiceSample, getVoiceSetup, installDemoVoice, installVoice, createAdapterSetupCard, getProjectDemoSite, initializeProjectDemoSite, getAgentModels, getConfiguration, getConfigurationCheck, getSetting, retryConfiguration, saveSetting, shareSettings, trustCommands } from './clients/seismic';
 import { Switch } from './components/switch';
 import { RadioGroup, RadioOption } from './components/radio';
 import { SegmentedControl } from './components/segmented';
@@ -172,7 +172,7 @@ export function ConfigDialog({ on, usage, onClose, onTalk, onConnect, onProjectS
     if (s) setSectionState(s);
     setAddingSiteState(!!sessionStorage.getItem(ADD_SITE_KEY));
     getSetting('projectDefaults').then(setDefaults, console.error);
-    api.developer().then(setDeveloper, console.error);
+    getServer().then(setDeveloper, console.error);
     getSetting('developerMode').then(setDeveloperMode, console.error);
     getConfiguration().then(
       (v) => setMacHost(v.server.platform === 'darwin'),
@@ -432,7 +432,7 @@ function RestartBlock({ view }: { view: DeveloperView | null }) {
   const ask = async (what: 'restart' | 'rebuild') => {
     setStatus('');
     try {
-      await api.developerRestart(what);
+      await requestServerRestart(what);
       setStatus(l.asked);
     } catch (e) {
       setStatus(failText(e));

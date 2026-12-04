@@ -124,7 +124,7 @@ async function stopServer(): Promise<boolean> {
     const entry = JSON.parse(readFileSync(join(home, 'server.json'), 'utf8')) as { url?: string; app?: boolean };
     if (!entry.app || !entry.url?.startsWith('http://127.0.0.1:')) return false;
     const key = readFileSync(join(home, 'owner.key'), 'utf8').trim();
-    const answer = await fetch(`${entry.url}/api/stop`, {
+    const answer = await fetch(`${entry.url}/api/v1/server/stop`, {
       method: 'POST', headers: { 'X-Seismic-Key': key, 'X-Seismic-Stop-Once': '1' }, signal: AbortSignal.timeout(2_000),
     });
     return answer.ok;

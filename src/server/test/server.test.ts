@@ -151,8 +151,8 @@ describe('who may', () => {
     
     expect((await newCard({ host: '127.0.0.1:41234' })).status).toBe(200);
     
-    expect(await (await at('/api/stop', {}, { method: 'POST' })).json()).toEqual({ stopping: false });
-    expect((await at('/api/stop', { origin: 'https://evil.example' }, { method: 'POST' })).status).toBe(403);
+    expect(await (await at('/api/v1/server/stop', {}, { method: 'POST' })).json()).toEqual({ stopping: false });
+    expect((await at('/api/v1/server/stop', { origin: 'https://evil.example' }, { method: 'POST' })).status).toBe(403);
     expect(board.snapshot().items.length).toBe(4);
   });
 
@@ -160,8 +160,8 @@ describe('who may', () => {
     server.stop(true);
     const stops: (boolean | undefined)[] = [];
     server = serve([project], { transcriber: { transcribe: async () => ({ text: '', doubtful: false }) } }, 0, false, undefined, undefined, undefined, undefined, (graceful) => { stops.push(graceful); });
-    expect(await (await fetch(new URL('/api/stop', server.url), { method: 'POST', headers: { 'X-Seismic-Stop-Once': '1' } })).json()).toEqual({ stopping: true });
-    expect(await (await post('/api/stop', '')).json()).toEqual({ stopping: true });
+    expect(await (await fetch(new URL('/api/v1/server/stop', server.url), { method: 'POST', headers: { 'X-Seismic-Stop-Once': '1' } })).json()).toEqual({ stopping: true });
+    expect(await (await post('/api/v1/server/stop', '')).json()).toEqual({ stopping: true });
     await sleep(150);
     expect(stops).toEqual([true, false]);
   });
@@ -252,15 +252,15 @@ describe('only the owner', () => {
     });
   /** Where a signed-in page goes on to: from a page of its own, not a redirect (owner.ts). */
   const onward = async (res: Response) => (await res.text()).match(/location\.replace\("([^"]*)"\)/)?.[1];
-  const link = async (next?: string, once = false) => ((await (await post('/api/login-link', JSON.stringify({ ...(next ? { next } : {}), ...(once ? { once } : {}) }))).json()) as { url: string }).url;
+  const link = async (next?: string, once = false) => ((await (await post('/api/v1/access/login-links', JSON.stringify({ ...(next ? { next } : {}), ...(once ? { once } : {}) }))).json()) as { url: string }).url;
 
   test('nothing without the key: not the API, not the page, not the WebSocket', async () => {
     const res = await bare('/api/v1/projects/main/cards', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: 'Fremd', x: 0, y: 0 }) });
     expect(res.status).toBe(401);
     expect(((await res.json()) as { code: string }).code).toBe('notOwner');
     expect((await bare('/api/v1/demo-settings/sample', { method: 'POST', body: JSON.stringify({ voice: 'command', command: 'touch /tmp/x' }) })).status).toBe(401);
-    expect((await bare('/api/stop', { method: 'POST' })).status).toBe(401);
-    expect((await bare('/api/login-link', { method: 'POST' })).status).toBe(401);
+    expect((await bare('/api/v1/server/stop', { method: 'POST' })).status).toBe(401);
+    expect((await bare('/api/v1/access/login-links', { method: 'POST' })).status).toBe(401);
     expect((await bare('/api/c/main/cards/x/act', { method: 'POST', headers: { 'x-seismic-key': 'guessed' } })).status).toBe(401);
     const page = await bare('/');
     expect(page.status).toBe(401);
@@ -976,15 +976,14 @@ describe('the Developer section', () => {
     
     server.stop(true);
     server = serve([project], { transcriber }, 0, false, undefined, restarter);
-    expect(await (await fetch(new URL('/api/developer', server.url))).json()).toEqual({ restart: false, rebuild: false, why: 'dev' });
-    expect(await codeOf(post('/api/developer/restart', ''))).toBe('invalid');
+    expect(await (await fetch(new URL('/api/v1/server', server.url))).json()).toEqual({ server: { restart: false, rebuild: false, why: 'dev' } });
+    expect(await codeOf(post('/api/v1/server/restart', ''))).toBe('invalid');
     expect(restarter.due()).toBeNull();
 
     server.stop(true);
     server = serve([project], { transcriber }, 0, false, undefined, restarter, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, { restart: true, rebuild: false, rebuildWhy: 'compiled' });
-    expect(await codeOf(post('/api/developer/rebuild', ''))).toBe('invalid');
-    expect(await codeOf(post('/api/developer/other', ''))).toBe('invalid');
-    expect(await (await post('/api/developer/restart', '')).json()).toEqual({ requested: 'restart' });
+    expect(await codeOf(post('/api/v1/server/rebuild', ''))).toBe('invalid');
+    expect(await (await post('/api/v1/server/restart', '')).json()).toEqual({ requested: 'restart' });
     await until(() => restarter.due()?.reason === 'owner');
     busy = [];
     await until(() => gone.length === 1);
@@ -1007,19 +1006,19 @@ describe('a newer version of the app', () => {
     await until(() => shown().length === 1);
     expect(shown()[0]!.update).toBeNull();
     
-    expect(await codeOf(post('/api/app-update/install', ''))).toBe('invalid');
+    expect(await codeOf(post('/api/v1/desktop-app/update/install', ''))).toBe('invalid');
 
-    expect(await codeOf(post('/api/app-update', JSON.stringify({ notes: 'x' })))).toBe('invalid');
+    expect(await codeOf(post('/api/v1/desktop-app/update', JSON.stringify({ notes: 'x' })))).toBe('invalid');
     const report = { version: '0.2.0', notes: '- Faster.\n- Smaller.', date: Date.UTC(2026, 9, 12), download: null };
-    expect(await (await post('/api/app-update', JSON.stringify(report))).json()).toEqual({ version: '0.2.0', notes: '- Faster.\n- Smaller.', date: Date.UTC(2026, 9, 12) });
+    expect(await (await post('/api/v1/desktop-app/update', JSON.stringify(report))).json()).toEqual({ version: '0.2.0', notes: '- Faster.\n- Smaller.', date: Date.UTC(2026, 9, 12) });
     await until(() => shown().length === 2);
     expect(shown()[1]!.update).toMatchObject({ version: '0.2.0' });
     
-    await post('/api/app-update', JSON.stringify(report));
+    await post('/api/v1/desktop-app/update', JSON.stringify(report));
     await sleep(50);
     expect(shown()).toHaveLength(2);
 
-    expect(await (await post('/api/app-update/install', '')).json()).toEqual({ updating: true });
+    expect(await (await post('/api/v1/desktop-app/update/install', '')).json()).toEqual({ updating: true });
     await until(() => restarter.due()?.reason === 'update');
     expect(gone).toEqual([]);
     busy = [];
@@ -1039,12 +1038,12 @@ describe('a newer version of the app', () => {
     const updates = new AppUpdates();
     server.stop(true);
     server = serve([project], { transcriber: { transcribe: async () => ({ text: '', doubtful: false }) } }, 0, false, undefined, restarter, undefined, undefined, undefined, updates);
-    await post('/api/app-update', JSON.stringify({ version: '0.2.0', download: 'https://github.com/nickpalenchar/seismic/releases/tag/v0.2.0' }));
+    await post('/api/v1/desktop-app/update', JSON.stringify({ version: '0.2.0', download: 'https://github.com/nickpalenchar/seismic/releases/tag/v0.2.0' }));
     expect(updates.current()).toEqual({ version: '0.2.0', download: 'https://github.com/nickpalenchar/seismic/releases/tag/v0.2.0' });
-    expect(await codeOf(post('/api/app-update/install', ''))).toBe('invalid');
+    expect(await codeOf(post('/api/v1/desktop-app/update/install', ''))).toBe('invalid');
     expect(restarter.due()).toBeNull();
     
-    await post('/api/app-update', JSON.stringify({ version: '9.9.9', download: 'https://example.com/seismic.deb' }));
+    await post('/api/v1/desktop-app/update', JSON.stringify({ version: '9.9.9', download: 'https://example.com/seismic.deb' }));
     expect(updates.current()).toEqual({ version: '9.9.9' });
   });
 
@@ -1055,12 +1054,12 @@ describe('a newer version of the app', () => {
     const updates = new AppUpdates();
     server.stop(true);
     server = serve([project], { transcriber: { transcribe: async () => ({ text: '', doubtful: false }) } }, 0, false, undefined, restarter, undefined, undefined, undefined, updates);
-    expect(await (await post('/api/app-update', JSON.stringify({ rebuilt: true }))).json()).toEqual({ updating: true });
+    expect(await (await post('/api/v1/desktop-app/update', JSON.stringify({ rebuilt: true }))).json()).toEqual({ updating: true });
     
     expect(updates.current()).toBeNull();
     expect(restarter.due()?.reason).toBe('update');
     
-    await post('/api/app-update', JSON.stringify({ rebuilt: true }));
+    await post('/api/v1/desktop-app/update', JSON.stringify({ rebuilt: true }));
     busy = [];
     await until(() => gone.length === 1);
     expect(gone).toEqual(['update']);
@@ -1073,7 +1072,7 @@ describe('a newer version of the app', () => {
     server.stop(true);
     server = serve([project], { transcriber: { transcribe: async () => ({ text: '', doubtful: false }) } }, 0, false, undefined, restarter, undefined, undefined, undefined, new AppUpdates());
     restarter.request('code');
-    expect(await (await post('/api/app-takeover', '')).json()).toEqual({ taking: true });
+    expect(await (await post('/api/v1/desktop-app/takeover', '')).json()).toEqual({ taking: true });
     await until(() => restarter.due()?.reason === 'takeover');
     
     expect(restarter.due()?.reason).toBe('takeover');
@@ -1117,7 +1116,7 @@ describe('a newer version of the app', () => {
     const restarter = new Restarter({ busy: () => [{ project: 'main', card: 'k1' }], go: (reason) => gone.push(reason) });
     server.stop(true);
     server = serve([project], { transcriber: { transcribe: async () => ({ text: '', doubtful: false }) } }, 0, false, undefined, restarter, undefined, undefined, undefined, new AppUpdates());
-    const ask = async (kept = '') => (await post('/api/app-rebuilt', JSON.stringify({ kept }))).json();
+    const ask = async (kept = '') => (await post('/api/v1/desktop-app/rebuild/check', JSON.stringify({ kept }))).json();
     
     expect(await ask()).toEqual({ now: true, kept: false });
     restarter.hold('page1', ['voice']);
@@ -1125,17 +1124,17 @@ describe('a newer version of the app', () => {
     restarter.hold('page1');
 
     const entries = [['seismic-kept-main', '{"card":"k1"}'], ['seismic-drafts-main', '{"k1":{"text":"half a sentence"}}']];
-    expect(await codeOf(post('/api/app-rebuilt/handover', JSON.stringify({ token: '7', entries: [['a', 1]] })))).toBe('invalid');
-    await post('/api/app-rebuilt/handover', JSON.stringify({ token: '7', entries }));
+    expect(await codeOf(post('/api/v1/desktop-app/handover', JSON.stringify({ token: '7', entries: [['a', 1]] })))).toBe('invalid');
+    await post('/api/v1/desktop-app/handover', JSON.stringify({ token: '7', entries }));
     expect(await ask('6')).toEqual({ now: true, kept: false });
     expect(await ask('7')).toEqual({ now: true, kept: true });
     
-    const read = async () => (await fetch(new URL('/api/app-rebuilt/handover', server.url))).json();
+    const read = async () => (await fetch(new URL('/api/v1/desktop-app/handover', server.url))).json();
     expect(await read()).toEqual({ token: '7', entries });
     expect(await read()).toEqual({ token: '7', entries });
-    await fetch(new URL('/api/app-rebuilt/handover?token=6', server.url), { method: 'DELETE' });
+    await fetch(new URL('/api/v1/desktop-app/handover?token=6', server.url), { method: 'DELETE' });
     expect(await read()).toEqual({ token: '7', entries });
-    await fetch(new URL('/api/app-rebuilt/handover?token=7', server.url), { method: 'DELETE' });
+    await fetch(new URL('/api/v1/desktop-app/handover?token=7', server.url), { method: 'DELETE' });
     expect(await read()).toBeNull();
     
     expect(gone).toEqual([]);
@@ -1169,23 +1168,23 @@ describe('new commits on the upstream of the checkout Seismic runs from', () => 
     await sources.check(false);
     await until(() => shown().length === 3);
     expect(shown()[2]!.source?.blocked).toEqual({ why: 'local', files: ['src/a.ts'] });
-    expect(await codeOf(post('/api/source-update/pull', ''))).toBe('invalid');
+    expect(await codeOf(post('/api/v1/source/pull', ''))).toBe('invalid');
     git(clone, 'checkout', '--', 'src/a.ts');
     ws.send(JSON.stringify({ type: 'back' } satisfies ClientMessage));
     await until(() => shown().length === 4);
     expect(shown()[3]!.source?.blocked).toBeUndefined();
-    expect(await (await post('/api/source-update/pull', '')).json()).toEqual({ source: null });
+    expect(await (await post('/api/v1/source/pull', '')).json()).toEqual({ source: null });
     expect(git(clone, 'rev-parse', 'HEAD')).toBe(git(up, 'rev-parse', 'HEAD'));
     await until(() => shown().length === 5);
     expect(shown()[4]!.source).toBeNull();
     
-    expect(await codeOf(post('/api/source-update/pull', ''))).toBe('invalid');
+    expect(await codeOf(post('/api/v1/source/pull', ''))).toBe('invalid');
     ws.close();
   });
 
   test('an Seismic that runs from no checkout has none', async () => {
-    expect((await post('/api/source-update/pull', '')).status).toBe(404);
-    expect(await (await fetch(new URL('/api/source-update', server.url))).json()).toBeNull();
+    expect((await post('/api/v1/source/pull', '')).status).toBe(404);
+    expect(await (await fetch(new URL('/api/v1/source', server.url))).json()).toEqual({ source: null });
   });
 });
 
@@ -1244,7 +1243,7 @@ describe('a restart that waits', () => {
     await until(() => restarts().length === 1);
     expect(restarts()[0]!.restart).toBeNull();
     
-    expect(await (await post('/api/restart', '')).json()).toEqual({ restarting: false });
+    expect(await (await post('/api/v1/server/restart/now', '')).json()).toEqual({ restarting: false });
 
     restarter.request('code');
     await until(() => restarts().length === 2);
@@ -1253,7 +1252,7 @@ describe('a restart that waits', () => {
     await until(() => restarts().length === 3);
     expect(restarts()[2]!.restart).toMatchObject({ cards: ['k1'], elsewhere: [] });
 
-    expect(await (await post('/api/restart', '')).json()).toEqual({ restarting: true });
+    expect(await (await post('/api/v1/server/restart/now', '')).json()).toEqual({ restarting: true });
     await until(() => gone === 1);
     ws.close();
   });

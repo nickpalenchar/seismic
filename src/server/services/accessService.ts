@@ -12,7 +12,7 @@ import { ApiRequestService } from './apiRequestService';
  */
 export class AccessService {
   constructor(
-    private readonly access: Pick<Access, 'view' | 'save' | 'pair' | 'remove'> = singleton(Access),
+    private readonly access: Pick<Access, 'view' | 'save' | 'pair' | 'remove' | 'pairApi' | 'owner'> = singleton(Access),
     private readonly apiRequestService: ApiRequestService = singleton(ApiRequestService),
   ) {}
 
@@ -31,6 +31,17 @@ export class AccessService {
   async pairDevice(request: Request, server: Bun.Server<unknown>) {
     this.requireLocal(request, server);
     return this.access.pair();
+  }
+
+  /** A link that signs a browser on this machine in (`next`: where it leads, `once`: it works once). */
+  async createLoginLink(request: Request, server: Bun.Server<unknown>, input: { next?: unknown; once?: unknown }): Promise<{ url: string }> {
+    this.requireLocal(request, server);
+    return { url: this.access.owner.link(new URL(request.url).origin, typeof input.next === 'string' ? input.next : '/', input.once === true) };
+  }
+
+  /** A new device or the desktop app trades the code of a pairing (`{ code }`) for a one-time link; the answer is the response of that trade, refusals included. */
+  async redeemPairing(request: Request, server: Bun.Server<unknown>): Promise<Response> {
+    return this.access.pairApi(request, server);
   }
 
   /** Removes a paired device; false when it was not there. */

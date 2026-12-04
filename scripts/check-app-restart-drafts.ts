@@ -150,7 +150,7 @@ const preload = join(dir, 'gate.js');
 prepare(() => writeFileSync(preload, `
 const serve = Bun.serve;
 Bun.serve = (options) => {
-  const route = options.routes?.['/api/app-rebuilt/handover'];
+  const route = options.routes?.['/api/v1/desktop-app/handover'];
   if (route) {
     options.idleTimeout = 120;
     const get = route.GET;
@@ -177,7 +177,7 @@ const env: Record<string, string> = {
   SEISMIC_CHECKOUT: ROOT,
 };
 const projectsUrl = `${local}/api/v1/projects`;
-const handoverUrl = `${local}/api/app-rebuilt/handover`;
+const handoverUrl = `${local}/api/v1/desktop-app/handover`;
 const handover = async (): Promise<Handover | null> => {
   const response = await request(handoverUrl, {
     headers: { ...ownerHeaders(home), 'x-seismic-check-probe': '1' },
@@ -292,7 +292,7 @@ try {
       window.seismicSnapshotSession = () => snapshot().filter(([key]) => !${JSON.stringify([draftKey, viewKey])}.includes(key));
       const fetch = window.fetch;
       window.fetch = (url, init) => {
-        if (url !== '/api/app-rebuilt/handover' || init?.method !== 'POST') return fetch(url, init);
+        if (url !== '/api/v1/desktop-app/handover' || init?.method !== 'POST') return fetch(url, init);
         const body = JSON.parse(init.body);
         const entries = new Map(body.entries);
         entries.set(${JSON.stringify(draftKey)}, JSON.stringify({ seismic: { text: ${JSON.stringify(draft)}, images: [] } }));

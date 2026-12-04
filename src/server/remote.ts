@@ -104,6 +104,8 @@ const SERVE_FILE = 'tailscale-serve.json';
 export const PUBLIC = new Set(['/sw.js', '/icons/180.png', '/icons/512.png']);
 
 const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
+
+const REDEEM_PAIRING = '/api/v1/access/pairings/redeem';
 const FORWARDED = ['x-forwarded-for', 'x-forwarded-host', 'forwarded'];
 
 const sha256 = (text: string) => new Bun.CryptoHasher('sha256').update(text).digest('hex');
@@ -396,8 +398,8 @@ export class Access implements Gate {
     
     if (PUBLIC.has(route)) return null;
     
-    if (this.isLocal(req, server)) return route === '/login' || route === '/api/pair' ? null : this.owner.refusal(req, server.port!, route);
-    if (route === '/pair' || route === '/api/pair') return null;
+    if (this.isLocal(req, server)) return route === '/login' || route === REDEEM_PAIRING ? null : this.owner.refusal(req, server.port!, route);
+    if (route === '/pair' || route === REDEEM_PAIRING) return null;
     const device = this.device(req);
     if (device) {
       this.from.set(req, device.id);
@@ -565,7 +567,7 @@ export class Access implements Gate {
 
   /**
    * `/pair`: the address in the QR code (`?code=`) or the form of the page for devices not paired
-   * yet, or the one-time link `POST /api/pair` answers with (`?token=`). A device with the right
+   * yet, or the one-time link `POST /api/v1/access/pairings/redeem` answers with (`?token=`). A device with the right
    * code or link gets its cookie and goes to the project; one already paired is paired again.
    */
   async pairRoute(req: Request, server: Bun.Server<unknown>): Promise<Response> {
@@ -620,7 +622,7 @@ export class Access implements Gate {
   }
 
   /**
-   * `POST /api/pair` with `{ code }`: the desktop app's shell pairing with this Seismic over HTTP,
+   * `POST /api/v1/access/pairings/redeem` with `{ code }`: the desktop app's shell pairing with this Seismic over HTTP,
    * before it opens a window here. The right code buys a one-time link, valid for `LINK_MS`, that
    * pairs the browser which opens it (`pairRoute`); the code is spent with it. A wrong code spends
    * one of its tries, as on the page. Only for a program, not for a page of another site: the guard

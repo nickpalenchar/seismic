@@ -54,7 +54,7 @@ fn probe_page(app: &AppHandle, w: Webview, own: Own, snapshot: bool, hand_over: 
           const controller = new AbortController();
           const timeout = setTimeout(() => controller.abort(), 2000);
           try {{
-            const response = await fetch('/api/app-rebuilt', {{
+            const response = await fetch('/api/v1/desktop-app/rebuild/check', {{
               method: 'POST', headers: {{ 'content-type': 'application/json' }}, body: '{{}}',
               signal: controller.signal,
             }});

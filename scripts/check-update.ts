@@ -176,7 +176,7 @@ try {
   const first = await until('the app starts its server', 120_000, () => serverEntry());
   const found = await check(`the app finds ${NEW}, downloads it, and its server shows it`, async () => {
     const update = await until('the update in the server', 120_000, async () => {
-      const u = (await api('GET', '/api/app-update')) as { version?: string; download?: string } | null;
+      const u = ((await api('GET', '/api/v1/desktop-app/update')) as { update: { version?: string; download?: string } | null }).update;
       return u?.version ? u : null;
     });
     expect(update.version === NEW, `the server shows ${update.version}`);
@@ -186,7 +186,7 @@ try {
   });
   if (found) {
     await check(`installing it ends the server, replaces the app with ${NEW} and starts it again`, async () => {
-      const asked = (await api('POST', '/api/app-update/install')) as { updating?: boolean } | null;
+      const asked = (await api('POST', '/api/v1/desktop-app/update/install')) as { updating?: boolean } | null;
       expect(asked?.updating, `the server answered ${JSON.stringify(asked)}`);
       const code = await exited(app!, 120_000);
       expect(code !== null, 'the old app did not end');
@@ -203,12 +203,12 @@ try {
     });
     await check('the new version finds nothing newer', async () => {
       await sleep(12_000);
-      const u = await api('GET', '/api/app-update');
+      const { update: u } = (await api('GET', '/api/v1/desktop-app/update')) as { update: unknown };
       expect(u === null, `the server shows ${JSON.stringify(u)}`);
     });
   }
   await check('the app ends with its server', async () => {
-    await api('POST', '/api/stop');
+    await api('POST', '/api/v1/server/stop');
     await until('the home left', 60_000, () => !serverEntry());
   });
 } finally {

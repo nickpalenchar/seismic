@@ -7,14 +7,14 @@
 //   shut it down (foreign.rs). Whoever started the one it shows, it stops when the app
 //   quits. A selected remote host stays open when only the local server stops.
 // - The server picks no port of its own: 4417 ($SEISMIC_PORT) when free, else one the system hands out.
-// - Quitting stops the server through `POST /api/stop`, the way Ctrl-C does: workers in the middle
+// - Quitting stops the server through `POST /api/v1/server/stop`, the way Ctrl-C does: workers in the middle
 //   of a turn pause first (at most 15 minutes), and the window shows that until the server is gone.
 //   Quitting again goes ahead at once. No signal: Windows has no SIGTERM, and a killed server would
 //   cut its workers off mid-turn. The app ends when the server does.
 // - Single instance: starting the app again brings its window to the front.
 // - Every request to the server names the owner's key from the home (`owner.key`,
 //   src/server/owner.ts); the window signs in through a link the shell asks the server for
-//   (`POST /api/login-link`).
+//   (`POST /api/v1/access/login-links`).
 // - Links to anything but the project, and new windows, open in the default browser; so does
 //   "Open in Browser" (the page offers it when it finds `window.seismicApp`, the macOS menu too),
 //   through a link that signs that one browser in.
@@ -95,7 +95,7 @@ fn login_link(port: u16, next: &str, once: bool) -> Option<String> {
 
 /// The server's sign-in link, which only a server that answers at `port` gives.
 pub(crate) fn sign_in_link(port: u16, next: &str, once: bool) -> Option<String> {
-  post(port, "/api/login-link", &serde_json::json!({ "next": next, "once": once }))
+  post(port, "/api/v1/access/login-links", &serde_json::json!({ "next": next, "once": once }))
     .and_then(|v| v["url"].as_str().map(String::from))
 }
 
@@ -166,7 +166,7 @@ fn ask_stop(port: u16, once: bool) -> bool {
 }
 
 fn ask_stop_at(port: u16, pid: Option<i64>, once: bool) -> bool {
-  local_json(port, pid, "POST", "/api/stop", if once { STOP_ONCE_HEADER } else { "" }, "")
+  local_json(port, pid, "POST", "/api/v1/server/stop", if once { STOP_ONCE_HEADER } else { "" }, "")
     .is_some_and(|v| v["stopping"] == true)
 }
 
@@ -683,7 +683,7 @@ fn watch(app: &AppHandle, seismic: &Seismic, home: &Path) -> Started {
   loop {
     thread::sleep(Duration::from_secs(1));
     if !taking && !seismic.stopping.load(Ordering::SeqCst) && orphaned(home) {
-      taking = post(port, "/api/app-takeover", &serde_json::json!({})).is_some_and(|a| a["taking"] == true);
+      taking = post(port, "/api/v1/desktop-app/takeover", &serde_json::json!({})).is_some_and(|a| a["taking"] == true);
     }
     silent = if answers(port) { 0 } else { silent + 1 };
     // a restart keeps the home's entry, marked while new dependencies go in (up to 90 s, as a start

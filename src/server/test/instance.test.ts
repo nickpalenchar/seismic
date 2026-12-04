@@ -132,7 +132,7 @@ test('a second Seismic on the same home ends and says where the first runs; the 
     expect(signed.status).toBe(200);
     expect(signed.headers.get('set-cookie')).toContain('HttpOnly; SameSite=Strict');
 
-    expect(await (await fetch(`${i.url}/api/stop`, { method: 'POST', headers: ownerHeaders(home) })).json()).toEqual({ stopping: true });
+    expect(await (await fetch(`${i.url}/api/v1/server/stop`, { method: 'POST', headers: ownerHeaders(home) })).json()).toEqual({ stopping: true });
     expect(await first.exited).toBe(0);
     expect(existsSync(join(home, INSTANCE_FILE))).toBe(false);
   } finally {

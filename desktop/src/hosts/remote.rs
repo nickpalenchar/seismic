@@ -1,6 +1,6 @@
 // What the shell asks a remote Seismic over HTTP itself, never through a webview: whether it answers
 // (before a window opens on it), and a pairing with the code of its "Connect a device"
-// (`POST /api/pair`, src/server/remote.ts `pairApi`), whose answer is a one-time login link for the
+// (`POST /api/v1/access/pairings/redeem`, src/server/remote.ts `pairApi`), whose answer is a one-time login link for the
 // window to open.
 
 use std::{io::Read, time::Duration};
@@ -112,13 +112,13 @@ pub fn pair(origin: &str, code: &str, current: impl FnOnce() -> Result<(), Strin
   // it first; checking before redeeming keeps the code usable when that check fails in passing.
   match probe(origin) {
     Probe::Health(Health::Seismic) => {}
-    // its `/api/pair` refuses this machine just the same
+    // its `/api/v1/access/pairings/redeem` refuses this machine just the same
     Probe::ThisMachine => return Err("onThisMachine".into()),
     Probe::Health(problem) => return Err(problem.code().into()),
   }
   current()?;
   let res = agent()
-    .post(&format!("{origin}/api/pair"))
+    .post(&format!("{origin}/api/v1/access/pairings/redeem"))
     .set("content-type", "application/json")
     .send_string(&serde_json::json!({ "code": code.trim() }).to_string());
   let res = match res {
@@ -248,7 +248,7 @@ mod tests {
     ] {
       let studio = serve(vec![
         ("/api/v1/health", status, body.into()),
-        ("/api/pair", "200 OK", r#"{"url":"{origin}/pair?token=abc"}"#.into()),
+        ("/api/v1/access/pairings/redeem", "200 OK", r#"{"url":"{origin}/pair?token=abc"}"#.into()),
       ]);
       assert_eq!(health(&studio), Health::NotSeismic);
       assert_eq!(pair(&studio, "123456", || Ok(())), Err("notSeismic".into()));
@@ -280,7 +280,7 @@ mod tests {
     let unhealthy = r#"{"service":"seismic","status":"down","code":"notPaired"}"#;
     let studio = serve(vec![
       ("/api/v1/health", "401 Unauthorized", unhealthy.into()),
-      ("/api/pair", "200 OK", r#"{"url":"{origin}/pair?token=abc"}"#.into()),
+      ("/api/v1/access/pairings/redeem", "200 OK", r#"{"url":"{origin}/pair?token=abc"}"#.into()),
     ]);
     assert_eq!(health(&studio), Health::NotSeismic);
     assert_eq!(pair(&studio, "123456", || Ok(())), Err("notSeismic".into()));
@@ -303,7 +303,7 @@ mod tests {
     assert_eq!(health(&refused), Health::NotSeismic);
     let pairing = serve(vec![
       ("/api/v1/health", "200 OK", HEALTHY.into()),
-      ("/api/pair", "401 Unauthorized", format!(r#"{{"code":"wrongCode"}}{}"#, " ".repeat(PAIR_LIMIT as usize))),
+      ("/api/v1/access/pairings/redeem", "401 Unauthorized", format!(r#"{{"code":"wrongCode"}}{}"#, " ".repeat(PAIR_LIMIT as usize))),
     ]);
     assert_eq!(pair(&pairing, "123456", || Ok(())), Err("notSeismic".into()));
   }
@@ -363,7 +363,7 @@ mod tests {
     assert!(seen.lock().unwrap().iter().all(|r| !r.starts_with("POST")), "{:?}", seen.lock().unwrap());
     assert_eq!(pair(&studio, "123456", || Ok(())).unwrap().as_str(), format!("{}/pair?token=abc", &*studio));
     let seen = seen.lock().unwrap();
-    assert!(seen[1].starts_with("GET /api/v1/health") && seen[2].starts_with("POST /api/pair"), "{seen:?}");
+    assert!(seen[1].starts_with("GET /api/v1/health") && seen[2].starts_with("POST /api/v1/access/pairings/redeem"), "{seen:?}");
   }
 
   #[test]
