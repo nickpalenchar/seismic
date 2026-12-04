@@ -12,6 +12,7 @@
     "build": "bun scripts/build.ts",
     "build:app": "bun scripts/build-app.ts",
     "app": "bun scripts/app.ts",
+    "docs:preview": "bun scripts/preview-docs.ts",
     "test": "bun test --parallel",
     "knip": "knip-bun --include dependencies",
     "validate": "bun run knip && bun run typecheck",
