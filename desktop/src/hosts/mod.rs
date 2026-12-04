@@ -1209,10 +1209,14 @@ pub fn open(app: &AppHandle, id: &str, opening: Opening, waiter: Option<OpenWait
     views.cancel();
     let active = views.active.as_ref().filter(|v| v.host == id && (id != LOCAL || v.own == Own::Local(views.local_port)));
     if active.is_some() && page.is_none() {
+      drop(views);
+      // already shown, by itself or by New Host: choosing it is a choice all the same
+      if remember {
+        state.remember_selected(id);
+      }
       if let Some(waiter) = waiter {
         let _ = waiter.try_send(Ok(()));
       }
-      drop(views);
       crate::menu::refresh(app);
       return Ok(());
     }
