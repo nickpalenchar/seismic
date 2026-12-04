@@ -20,7 +20,7 @@ describe('defaultsFor', () => {
     const root = join(import.meta.dir, '../..');
     const read = parseShared(readFileSync(REPO_SETTINGS_FILES.map((f) => join(root, f)).find((f) => existsSync(f))!, 'utf8'));
     expect(read.problems).toEqual([]);
-    expect(read.settings).toMatchObject({ land: 'main', workstations: 'worktrees', checks: ['bun test --parallel', 'bun run typecheck'] });
+    expect(read.settings).toMatchObject({ land: 'main', workstations: 'worktrees', checks: ['bun test --parallel', 'bun run typecheck', 'bun scripts/check-desktop-rust.ts'] });
   });
 
   test('lands through pull requests where origin is on GitHub, else on the main branch', () => {
