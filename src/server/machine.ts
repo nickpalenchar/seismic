@@ -303,56 +303,79 @@ interface Found {
   logins: Partial<Record<MachineItem['id'], string[]>>;
 }
 
-export class MachineSetup {
-  private claudeLogin?: { process: ReturnType<typeof Bun.spawn>; terminal: Bun.Terminal; output: string; running: boolean; token: boolean; timer: ReturnType<typeof setTimeout> };
+interface ClaudeLoginSession {
+  caller: string;
+  token: boolean;
+  output: string;
+  running: boolean;
+  timer: ReturnType<typeof setTimeout>;
+  pty?: { process: ReturnType<typeof Bun.spawn>; terminal: Bun.Terminal };
+}
 
-  /** A single Claude login process, attached to a PTY so OAuth prompts work from any client. */
-  async interactiveClaudeLogin(action: unknown, input?: unknown, token = false): Promise<{ output: string; running: boolean }> {
+export class MachineSetup {
+  private claudeLogin?: ClaudeLoginSession;
+
+  /** A single Claude login process whose PTY belongs to the caller who started it. */
+  async interactiveClaudeLogin(caller: string, action: unknown, input?: unknown, token = false): Promise<{ output: string; running: boolean }> {
+    const current = this.claudeLogin;
+    const owned = current?.caller === caller ? current : undefined;
     if (action === 'stop') {
-      this.claudeLogin?.process.kill();
-      this.claudeLogin?.terminal.close();
-      if (this.claudeLogin) clearTimeout(this.claudeLogin.timer);
-      this.claudeLogin = undefined;
+      if (owned) this.discardClaudeLogin(owned);
     } else if (action === 'start') {
-      if (this.claudeLogin?.running && this.claudeLogin.token === token) return this.loginOutput();
-      if (this.claudeLogin?.running) {
-        this.claudeLogin.process.kill();
-        this.claudeLogin.terminal.close();
-        clearTimeout(this.claudeLogin.timer);
-      }
+      if (current?.running && !owned) throw new BadRequest('claudeLoginBusy', 'A Claude login is already running on another device');
+      if (!owned?.running || owned.token !== token) await this.startClaudeLogin(caller, token);
+    } else if (action === 'input') {
+      if (!owned?.pty || typeof input !== 'string' || !input.trim() || input.length > 2048 || /[\x00-\x1f\x7f]/.test(input)) throw new BadRequest('invalid', 'No active login or invalid input');
+      owned.pty.terminal.write(`${input}\r`);
+    } else if (action !== 'status') throw new BadRequest('invalid', 'Unknown login action');
+    const session = this.claudeLogin?.caller === caller ? this.claudeLogin : undefined;
+    return { output: session?.output ?? '', running: session?.running ?? false };
+  }
+
+  /** Reserves the session during executable discovery, before any competing request can start it. */
+  private async startClaudeLogin(caller: string, token: boolean): Promise<void> {
+    if (this.claudeLogin) this.discardClaudeLogin(this.claudeLogin);
+    const session: ClaudeLoginSession = {
+      caller, token, output: '', running: true,
+      timer: setTimeout(() => this.discardClaudeLogin(session), 10 * 60_000).unref(),
+    };
+    this.claudeLogin = session;
+    try {
       const { found } = await this.item('needed', 'claudeLogin');
+      if (this.claudeLogin !== session) return;
       const login = found.logins.claudeLogin;
       if (!login) throw new BadRequest('invalid', 'Claude Code is not installed');
       const argv = token ? [login[0]!, 'setup-token'] : login;
-      if (this.claudeLogin) clearTimeout(this.claudeLogin.timer);
-      const session = { process: undefined as unknown as ReturnType<typeof Bun.spawn>, terminal: undefined as unknown as Bun.Terminal, output: '', running: true, token, timer: undefined as unknown as ReturnType<typeof setTimeout> };
       const terminal = new Bun.Terminal({ cols: 100, rows: 30, data: (_, bytes) => {
-        session.output = (session.output + new TextDecoder().decode(bytes)).slice(-16_000);
+        if (this.claudeLogin === session) session.output = (session.output + new TextDecoder().decode(bytes)).slice(-16_000);
       } });
-      session.terminal = terminal;
       try {
-        session.process = Bun.spawn(argv, { env: this.env, terminal, windowsHide: true });
+        const process = Bun.spawn(argv, { env: this.env, terminal, windowsHide: true });
+        session.pty = { process, terminal };
+        void process.exited.then((code) => {
+          if (this.claudeLogin !== session) return;
+          session.pty = undefined;
+          session.running = false;
+          session.output += `\nClaude login ${code === 0 ? 'finished' : `ended (${code})`}.`;
+          terminal.close();
+        });
       } catch (error) {
         terminal.close();
         throw error;
       }
-      session.timer = setTimeout(() => session.process.kill(), 10 * 60_000);
-      this.claudeLogin = session;
-      void session.process.exited.then((code) => {
-        session.running = false;
-        clearTimeout(session.timer);
-        session.output += `\nClaude login ${code === 0 ? 'finished' : `ended (${code})`}.`;
-        terminal.close();
-      });
-    } else if (action === 'input') {
-      if (!this.claudeLogin?.running || typeof input !== 'string' || !input.trim() || input.length > 2048 || /[\x00-\x1f\x7f]/.test(input)) throw new BadRequest('invalid', 'No active login or invalid input');
-      this.claudeLogin.terminal.write(`${input}\r`);
-    } else if (action !== 'status') throw new BadRequest('invalid', 'Unknown login action');
-    return this.loginOutput();
+    } catch (error) {
+      if (this.claudeLogin === session) this.discardClaudeLogin(session);
+      throw error;
+    }
   }
 
-  private loginOutput() {
-    return { output: this.claudeLogin?.output ?? '', running: this.claudeLogin?.running ?? false };
+  private discardClaudeLogin(session: ClaudeLoginSession): void {
+    if (this.claudeLogin !== session) return;
+    this.claudeLogin = undefined;
+    session.output = '';
+    clearTimeout(session.timer);
+    session.pty?.process.kill();
+    session.pty?.terminal.close();
   }
   harnesses() { return configuredHarnesses(this.o.home, this.o.config.current()); }
 
@@ -657,6 +680,7 @@ export class MachineSetup {
     const value = typeof token === 'string' ? token.trim() : '';
     if (!value || /\s/.test(value)) throw new BadRequest('invalid', 'not a token');
     saveClaudeToken(this.o.home, value, this.env);
+    if (this.claudeLogin?.token) this.discardClaudeLogin(this.claudeLogin);
     return { saved: true };
   }
 

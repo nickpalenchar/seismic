@@ -37,7 +37,7 @@ export function ClaudeLogin({ token = false }: { token?: boolean }) {
     {open && <div className="space-y-2">
       <p className="hint">{token ? t.setup.tokenLoginHint : t.setup.loginHereHint}</p>
       {links(output).map((url) => <a className="block break-all text-primary underline" key={url} href={url} target="_blank" rel="noopener noreferrer">{t.setup.openLoginPage}</a>)}
-      <pre role="status" className="max-h-64 overflow-auto whitespace-pre-wrap break-all rounded-md border border-border bg-card p-3 text-xs select-text">{output || t.setup.loginStarting}</pre>
+      {(output || !error) && <pre role="status" className="max-h-64 overflow-auto whitespace-pre-wrap break-all rounded-md border border-border bg-card p-3 text-xs select-text">{output || t.setup.loginStarting}</pre>}
       {view.running && <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => { e.preventDefault(); void act('input'); }}>
         <Input className="min-w-48 flex-1" aria-label={t.setup.loginResponse} placeholder={t.setup.loginResponse} value={input} onChange={(e) => setInput(e.target.value)} autoComplete="off" spellCheck={false} />
         <Button size="small" type="submit" disabled={busy || !input.trim()}>{t.setup.sendLoginResponse}</Button>

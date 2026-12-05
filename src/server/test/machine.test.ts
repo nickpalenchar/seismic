@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, spyOn, test } from 'bun:test';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,11 +9,18 @@ import { Config } from '../config';
 import { Store } from '../store';
 import { claudeToken } from '../hosts';
 import { cloneName, codexHint, machineHint, MachineSetup, runnable, tried, WELCOME_FILE, welcome } from '../machine';
-import { agentSetting, saveAgents, savedHarnesses } from '../settings';
-import { gitRepo } from './helpers/testing';
+import { agentSetting, saveAgents, savedHarnesses, saveRemote } from '../settings';
+import { gitRepo, until } from './helpers/testing';
 import { HarnessCheck } from '../llms/harnesses';
 import { VoiceSetup } from '../voiceSetup';
 import { git } from '../workstations';
+import { guarded } from '../access';
+import { Access } from '../remote';
+import { bunRoutes } from '../routes/httpRoute';
+import { MachineClaudeLogin } from '../routes/v1/machine/claude-login';
+import { MachineToken } from '../routes/v1/machine/token';
+import { ApiRequestService } from '../services/apiRequestService';
+import { MachineService } from '../services/machineService';
 
 let dir: string;
 let home: string;
@@ -63,25 +70,101 @@ describe('what Seismic needs on this machine', () => {
   test('interactive Claude login accepts only a response, with no shell access', async () => {
     fake('claude', 'case "$1" in --version) echo "2.1.300 (Claude Code)";; auth) if [ "$2" = status ]; then echo \'{"loggedIn":false}\'; else echo "Visit https://claude.ai/oauth/authorize?test=1"; read answer; echo "Received $answer"; fi;; esac');
     const machine = setup();
-    expect((await machine.interactiveClaudeLogin('start')).running).toBe(true);
+    expect((await machine.interactiveClaudeLogin('local', 'start')).running).toBe(true);
     await Bun.sleep(100);
-    expect((await machine.interactiveClaudeLogin('status')).output).toContain('https://claude.ai/oauth/authorize?test=1');
-    await expect(machine.interactiveClaudeLogin('input', 'x\nwhoami')).rejects.toThrow();
-    await machine.interactiveClaudeLogin('input', 'example-code');
+    expect((await machine.interactiveClaudeLogin('local', 'status')).output).toContain('https://claude.ai/oauth/authorize?test=1');
+    await expect(machine.interactiveClaudeLogin('local', 'input', 'x\nwhoami')).rejects.toThrow();
+    await machine.interactiveClaudeLogin('local', 'input', 'example-code');
     await Bun.sleep(100);
-    expect(await machine.interactiveClaudeLogin('status')).toMatchObject({ running: false });
-    expect((await machine.interactiveClaudeLogin('status')).output).toContain('Received example-code');
-    expect(await machine.interactiveClaudeLogin('stop')).toEqual({ output: '', running: false });
+    expect(await machine.interactiveClaudeLogin('local', 'status')).toMatchObject({ running: false });
+    expect((await machine.interactiveClaudeLogin('local', 'status')).output).toContain('Received example-code');
+    expect(await machine.interactiveClaudeLogin('local', 'stop')).toEqual({ output: '', running: false });
   });
 
-  test('token renewal runs Claude setup-token in the same restricted session', async () => {
-    fake('claude', 'case "$1" in --version) echo "2.1.300 (Claude Code)";; auth) echo \'{"loggedIn":true}\';; setup-token) echo "token-started";; esac');
+  test('only the paired device renewing a Claude token can read the session until it saves the token', async () => {
+    const token = 'example-renewal-token';
+    fake('claude', `case "$1" in --version) echo "2.1.300 (Claude Code)";; auth) echo '{"loggedIn":true}';; setup-token) echo "Paste code"; read answer; echo "${token}";; esac`);
     const machine = setup();
-    await machine.interactiveClaudeLogin('start', undefined, true);
-    await Bun.sleep(100);
-    expect((await machine.interactiveClaudeLogin('status')).output).toContain('token-started');
-    expect((await machine.interactiveClaudeLogin('status')).running).toBe(false);
+    saveRemote(home, { remote: { via: 'hosts', hosts: ['localhost'] } });
+    const access = new Access({ store, home });
+    const service = new MachineService(machine);
+    const server = Bun.serve({
+      hostname: '127.0.0.1', port: 0,
+      routes: guarded({
+        ...bunRoutes([new MachineClaudeLogin(service, new ApiRequestService(access)), new MachineToken(service)]),
+        '/pair': (request, listener) => access.pairRoute(request, listener),
+      }, access) as Bun.Serve.Routes<unknown, string>,
+      fetch: () => new Response(null, { status: 404 }),
+    });
+    const request = (path: string, cookie?: string, body?: unknown) => fetch(new URL(path, server.url), {
+      method: body === undefined ? 'GET' : 'POST',
+      redirect: 'manual',
+      headers: {
+        'x-forwarded-for': '100.64.0.7',
+        ...(cookie ? { cookie } : {}),
+        ...(body === undefined ? {} : { 'content-type': 'application/json' }),
+      },
+      body: JSON.stringify(body),
+    });
+    const loginPath = '/api/v1/machine/claude-login';
+    const pair = async () => {
+      const response = await request(`/pair?code=${access.pair().code}`);
+      expect(response.status).toBe(303);
+      return response.headers.getSetCookie()[0]!.split(';')[0]!;
+    };
+    const idle = { login: { output: '', running: false } };
+    let first: string | undefined;
+    try {
+      first = await pair();
+      const second = await pair();
+      expect((await request(loginPath)).status).toBe(401);
+      expect(await (await request(loginPath, first, { action: 'start', token: true })).json()).toMatchObject({ login: { running: true } });
+      expect(await (await request(loginPath, second, { action: 'start', token: true })).json()).toMatchObject({ code: 'claudeLoginBusy' });
+      expect(await (await request(loginPath, second, { action: 'status' })).json()).toEqual(idle);
+      expect((await request(loginPath, second, { action: 'input', input: 'other-code' })).status).toBe(400);
+      expect(await (await request(loginPath, second, { action: 'stop' })).json()).toEqual(idle);
+      await until(async () => (await (await request(loginPath, first)).json()).login.output.includes('Paste code'));
+      expect((await request(loginPath, first, { action: 'input', input: 'example-code' })).ok).toBe(true);
+      await until(async () => !(await (await request(loginPath, first)).json()).login.running);
+      const finished = await request(loginPath, first);
+      expect(finished.headers.get('cache-control')).toBe('no-store');
+      expect((await finished.json()).login.output).toContain(token);
+      expect(await (await request(loginPath, second)).json()).toEqual(idle);
+      expect(await (await request(loginPath, second, { action: 'status' })).json()).toEqual(idle);
+      expect((await request('/api/v1/machine/token', first, { token })).status).toBe(204);
+      expect(await (await request(loginPath, first)).json()).toEqual(idle);
+      expect(await (await request(loginPath, second)).json()).toEqual(idle);
+    } finally {
+      if (first) await request(loginPath, first, { action: 'stop' });
+      server.stop(true);
+    }
   });
+
+  test('renewal reserves the session during discovery and discards its output on expiry even after Claude exits', async () => {
+    fake('claude', 'case "$1" in --version) echo "2.1.300 (Claude Code)";; auth) echo \'{"loggedIn":true}\';; setup-token) echo "example-renewal-token";; esac');
+    const machine = setup();
+    const set = globalThis.setTimeout;
+    let expire: (() => void) | undefined;
+    const timer = spyOn(globalThis, 'setTimeout').mockImplementation(((fn: () => void, ms: number) => {
+      if (ms === 10 * 60_000) expire = fn;
+      return set(fn, ms);
+    }) as typeof setTimeout);
+    try {
+      const first = machine.interactiveClaudeLogin('device:first', 'start', undefined, true);
+      await expect(machine.interactiveClaudeLogin('device:second', 'start', undefined, true)).rejects.toMatchObject({ code: 'claudeLoginBusy' });
+      await first;
+      const status = () => machine.interactiveClaudeLogin('device:first', 'status');
+      await until(async () => !(await status()).running);
+      expect((await status()).output).toContain('example-renewal-token');
+      expect(expire).toBeDefined();
+      expire!();
+      expect(await status()).toEqual({ output: '', running: false });
+    } finally {
+      timer.mockRestore();
+      await machine.interactiveClaudeLogin('device:first', 'stop');
+    }
+  });
+
   test('reauthenticates even when auth status still reports a login', async () => {
     fake('claude', 'case "$1" in --version) echo "2.1.300 (Claude Code)";; auth) echo \'{"loggedIn":true,"email":"ada@example.com"}\';; esac');
     const machine = setup();

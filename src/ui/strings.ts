@@ -840,6 +840,7 @@ const en = {
     trustChanged: 'The commands changed on the main branch meanwhile. Please look at the new version.',
     settingsShare: 'The settings could not be taken over into the repository:',
     setupBusy: 'An installation or a clone is running already. Try again in a moment.',
+    claudeLoginBusy: 'Claude sign-in is already running on another device.',
     notReachable: 'Other devices do not reach Seismic yet: turn on “Reachable from other devices” first.',
     notPaired: 'This device is no longer connected to Seismic.',
     notOwner: 'This browser is no longer signed in to Seismic.',

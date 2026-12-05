@@ -45,8 +45,8 @@ export class MachineService {
     return this.requireMachine().login(input);
   }
 
-  async interactiveClaudeLogin(action: unknown, input?: unknown, token?: boolean): Promise<{ output: string; running: boolean }> {
-    return this.requireMachine().interactiveClaudeLogin(action, input, token);
+  async interactiveClaudeLogin(caller: string, action: unknown, input?: unknown, token?: boolean): Promise<{ output: string; running: boolean }> {
+    return this.requireMachine().interactiveClaudeLogin(caller, action, input, token);
   }
 
   /** Saves an access token (`{ token }`). */

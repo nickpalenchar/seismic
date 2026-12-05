@@ -2387,6 +2387,7 @@ export type ErrorCode =
   | 'gitSetup'
   
   | 'setupBusy'
+  | 'claudeLoginBusy'
   
   | 'nothingOutdated'
   
