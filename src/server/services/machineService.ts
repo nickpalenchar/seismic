@@ -50,8 +50,8 @@ export class MachineService {
   }
 
   /** Saves an access token (`{ token }`). */
-  async saveToken(input: unknown): Promise<void> {
-    this.requireMachine().saveToken(input);
+  async saveToken(caller: string, input: unknown): Promise<void> {
+    this.requireMachine().saveToken(caller, input);
   }
 
   /** Sets the git identity (`{ name, email }`). */

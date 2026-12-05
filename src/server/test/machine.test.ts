@@ -88,10 +88,11 @@ describe('what Seismic needs on this machine', () => {
     saveRemote(home, { remote: { via: 'hosts', hosts: ['localhost'] } });
     const access = new Access({ store, home });
     const service = new MachineService(machine);
+    const caller = new ApiRequestService(access);
     const server = Bun.serve({
       hostname: '127.0.0.1', port: 0,
       routes: guarded({
-        ...bunRoutes([new MachineClaudeLogin(service, new ApiRequestService(access)), new MachineToken(service)]),
+        ...bunRoutes([new MachineClaudeLogin(service, caller), new MachineToken(service, caller)]),
         '/pair': (request, listener) => access.pairRoute(request, listener),
       }, access) as Bun.Serve.Routes<unknown, string>,
       fetch: () => new Response(null, { status: 404 }),
@@ -131,9 +132,16 @@ describe('what Seismic needs on this machine', () => {
       expect((await finished.json()).login.output).toContain(token);
       expect(await (await request(loginPath, second)).json()).toEqual(idle);
       expect(await (await request(loginPath, second, { action: 'status' })).json()).toEqual(idle);
+      for (const renewal of [false, true]) {
+        expect(await (await request(loginPath, second, { action: 'start', token: renewal })).json()).toMatchObject({ code: 'claudeTokenPending' });
+      }
+      expect((await request('/api/v1/machine/token', second, { token: 'manually-created-token' })).status).toBe(204);
+      expect((await (await request(loginPath, first)).json()).login.output).toContain(token);
       expect((await request('/api/v1/machine/token', first, { token })).status).toBe(204);
       expect(await (await request(loginPath, first)).json()).toEqual(idle);
       expect(await (await request(loginPath, second)).json()).toEqual(idle);
+      expect(await (await request(loginPath, second, { action: 'start', token: true })).json()).toMatchObject({ login: { running: true } });
+      await request(loginPath, second, { action: 'stop' });
     } finally {
       if (first) await request(loginPath, first, { action: 'stop' });
       server.stop(true);
@@ -159,10 +167,41 @@ describe('what Seismic needs on this machine', () => {
       expect(expire).toBeDefined();
       expire!();
       expect(await status()).toEqual({ output: '', running: false });
+      expect((await machine.interactiveClaudeLogin('device:second', 'start', undefined, true)).running).toBe(true);
     } finally {
       timer.mockRestore();
       await machine.interactiveClaudeLogin('device:first', 'stop');
+      await machine.interactiveClaudeLogin('device:second', 'stop');
     }
+  });
+
+  test('overlapping starts of the same mode share one PTY and cancellation stops it', async () => {
+    fake('claude', 'case "$1" in --version) echo "2.1.300 (Claude Code)";; auth) echo \'{"loggedIn":true}\';; setup-token) echo "$$" >> "$HOME/starts"; echo "Paste code"; read answer;; esac');
+    const machine = setup();
+    const starts = join(home, 'starts');
+    const login = (action: 'start' | 'status' | 'stop') => machine.interactiveClaudeLogin('local', action, undefined, true);
+    try {
+      const results = await Promise.all([login('start'), login('start')]);
+      expect(results.every((view) => view.running)).toBe(true);
+      await until(async () => (await login('status')).output.includes('Paste code'));
+      const pids = readFileSync(starts, 'utf8').trim().split('\n').map(Number);
+      expect(pids).toHaveLength(1);
+      expect(() => process.kill(pids[0]!, 0)).not.toThrow();
+      expect(await login('stop')).toEqual({ output: '', running: false });
+      await until(() => {
+        try { process.kill(pids[0]!, 0); return false; } catch { return true; }
+      });
+    } finally {
+      await login('stop');
+    }
+  });
+
+  test('a stop during executable discovery prevents the pending start from launching Claude', async () => {
+    fake('claude', 'case "$1" in --version) echo "2.1.300 (Claude Code)";; auth) echo \'{"loggedIn":true}\';; setup-token) echo "Paste code"; read answer;; esac');
+    const machine = setup();
+    const pending = machine.interactiveClaudeLogin('local', 'start', undefined, true);
+    await machine.interactiveClaudeLogin('local', 'stop');
+    expect(await pending).toEqual({ output: '', running: false });
   });
 
   test('reauthenticates even when auth status still reports a login', async () => {
@@ -180,9 +219,9 @@ describe('what Seismic needs on this machine', () => {
     const machine = new MachineSetup({ home, config: config(), env, platform: 'linux', arch: 'x64', compiled: true });
     expect(await machine.login({ section: 'needed', id: 'claudeLogin', token: true })).toEqual({ opened: false, command: `${bin}/claude setup-token` });
     await expect(machine.login({ section: 'needed', id: 'gh', token: true })).rejects.toThrow();
-    expect(() => machine.saveToken({ token: 'two words' })).toThrow();
-    expect(() => machine.saveToken({ token: ' ' })).toThrow();
-    expect(machine.saveToken({ token: ' sk-ant-oat01-new\n' })).toEqual({ saved: true });
+    expect(() => machine.saveToken('local', { token: 'two words' })).toThrow();
+    expect(() => machine.saveToken('local', { token: ' ' })).toThrow();
+    expect(machine.saveToken('local', { token: ' sk-ant-oat01-new\n' })).toEqual({ saved: true });
     expect(readFileSync(join(home, 'claude-token'), 'utf8')).toBe('sk-ant-oat01-new\n');
     expect(statSync(join(home, 'claude-token')).mode & 0o777).toBe(0o600);
     expect(claudeToken(home, {})).toBe('sk-ant-oat01-new');
@@ -192,7 +231,7 @@ describe('what Seismic needs on this machine', () => {
 
   test('a token kept for the hosts leaves a machine on its own login on that login', () => {
     const env: Record<string, string> = { PATH: bin, HOME: home };
-    new MachineSetup({ home, config: config(), env, platform: 'linux', arch: 'x64' }).saveToken({ token: 'sk-ant-oat01-new' });
+    new MachineSetup({ home, config: config(), env, platform: 'linux', arch: 'x64' }).saveToken('local', { token: 'sk-ant-oat01-new' });
     expect(env.CLAUDE_CODE_OAUTH_TOKEN).toBeUndefined();
   });
 

@@ -2,12 +2,8 @@ import { useEffect, useState } from 'react';
 import { interactiveClaudeLogin, type ClaudeLoginView } from '../clients/seismic';
 import { failText, t } from '../strings';
 import { Button } from './button';
+import { claudeLoginOutput } from './claudeLoginOutput';
 import { Input } from './input';
-
-const clean = (s: string) => s.replace(/\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07]*(?:\x07|\x1b\\)/g, '').replace(/\r\n?/g, '\n');
-const links = (s: string) => s.match(/https:\/\/[^\s<>"']+/g)?.map((url) => url.replace(/[),.;]+$/, '')).filter((url) => {
-  try { return new URL(url).protocol === 'https:'; } catch { return false; }
-}) ?? [];
 
 /** An interactive Claude process, with no shell and no command field exposed to the browser. */
 export function ClaudeLogin({ token = false }: { token?: boolean }) {
@@ -31,12 +27,12 @@ export function ClaudeLogin({ token = false }: { token?: boolean }) {
     } catch (e) { setError(failText(e)); }
     finally { setBusy(false); }
   };
-  const output = clean(view.output);
+  const { output, links } = claudeLoginOutput(view.output);
   return <div className="basis-full min-w-0 space-y-2">
     <Button size="small" onClick={() => { setOpen(true); void act('start'); }} disabled={busy || view.running}>{token ? t.setup.newToken : t.setup.loginHere}</Button>
     {open && <div className="space-y-2">
       <p className="hint">{token ? t.setup.tokenLoginHint : t.setup.loginHereHint}</p>
-      {links(output).map((url) => <a className="block break-all text-primary underline" key={url} href={url} target="_blank" rel="noopener noreferrer">{t.setup.openLoginPage}</a>)}
+      {links.map((url) => <a className="block break-all text-primary underline" key={url} href={url} target="_blank" rel="noopener noreferrer">{t.setup.openLoginPage}</a>)}
       {(output || !error) && <pre role="status" className="max-h-64 overflow-auto whitespace-pre-wrap break-all rounded-md border border-border bg-card p-3 text-xs select-text">{output || t.setup.loginStarting}</pre>}
       {view.running && <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => { e.preventDefault(); void act('input'); }}>
         <Input className="min-w-48 flex-1" aria-label={t.setup.loginResponse} placeholder={t.setup.loginResponse} value={input} onChange={(e) => setInput(e.target.value)} autoComplete="off" spellCheck={false} />

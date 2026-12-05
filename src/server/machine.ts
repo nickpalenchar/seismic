@@ -323,6 +323,7 @@ export class MachineSetup {
       if (owned) this.discardClaudeLogin(owned);
     } else if (action === 'start') {
       if (current?.running && !owned) throw new BadRequest('claudeLoginBusy', 'A Claude login is already running on another device');
+      if (current?.token && !owned) throw new BadRequest('claudeTokenPending', 'Another device still has a Claude renewal transcript');
       if (!owned?.running || owned.token !== token) await this.startClaudeLogin(caller, token);
     } else if (action === 'input') {
       if (!owned?.pty || typeof input !== 'string' || !input.trim() || input.length > 2048 || /[\x00-\x1f\x7f]/.test(input)) throw new BadRequest('invalid', 'No active login or invalid input');
@@ -675,12 +676,12 @@ export class MachineSetup {
   }
 
   /** The token the owner got from `claude setup-token`, for the sessions that run on a token. */
-  saveToken(input: unknown): { saved: true } {
+  saveToken(caller: string, input: unknown): { saved: true } {
     const { token } = (input ?? {}) as { token?: unknown };
     const value = typeof token === 'string' ? token.trim() : '';
     if (!value || /\s/.test(value)) throw new BadRequest('invalid', 'not a token');
     saveClaudeToken(this.o.home, value, this.env);
-    if (this.claudeLogin?.token) this.discardClaudeLogin(this.claudeLogin);
+    if (this.claudeLogin?.token && this.claudeLogin.caller === caller) this.discardClaudeLogin(this.claudeLogin);
     return { saved: true };
   }
 
