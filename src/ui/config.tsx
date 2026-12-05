@@ -1044,7 +1044,6 @@ function AgentsBlock({ on, onProjectSettings }: { on: boolean; onProjectSettings
           <p className="hint">{a.codexAutoReviewHint}</p>
         </>
       )}
-      {agyOn && <p className="hint">{a.agyScope}</p>}
       {(codexOn || agyOn) && (loading || catalogError) && <p className={`hint ${statusClass}`}>{loading ? a.loadingModels : catalogError} {!loading && <button type="button" onClick={loadModels}>{a.reloadModels}</button>}</p>}
       <div className="cfg-agents grid grid-cols-[minmax(0,1.4fr)_minmax(130px,.85fr)_minmax(160px,1fr)_minmax(100px,.65fr)] gap-y-0 gap-x-3.5 items-center max-w-[1000px] max-[900px]:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,.8fr)]">
         <span className="max-[900px]:hidden" />
