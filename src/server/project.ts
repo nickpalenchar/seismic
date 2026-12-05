@@ -1129,7 +1129,7 @@ export class ProjectRuntime {
     if (this.settings().modelFeedback !== feedbackBefore) this.configChanged();
     else if (this.settings().archive !== archiveBefore) this.board.changed();
     
-    if (JSON.stringify(this.settings().codeReviews) !== reviewsBefore) for (const r of this.repos) (r.workers.holdAutoReviews(), void r.workers.codeReviewsChanged());
+    if (JSON.stringify(this.settings().codeReviews) !== reviewsBefore) for (const r of this.repos) (r.workers.holdAutoReviews(), void r.workers.codeReviewsChanged(true));
     return this.settingsChanged();
   }
 

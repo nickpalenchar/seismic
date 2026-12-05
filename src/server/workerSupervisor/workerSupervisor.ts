@@ -1587,11 +1587,14 @@ export class WorkerSupervisor {
    * The project's "Code reviews" setting changed (or Seismic started): work waiting for the owner's
    * approval gets the "Start code review" button where the project reviews manually, and loses its
    * review where the project reviews no more. Automatic reviews start at handovers only, never here;
-   * cards still at work or planned follow the setting when they hand over.
+   * cards still at work or planned follow the setting when they hand over. Only `settingChanged`
+   * (the owner changed it just now) stops a review at work where the project reviews no more: at a
+   * start, or once a worker took in the owner's words, the setting is what it was, and a review
+   * running then (one verifying fixes, which starts whatever the setting) goes on.
    */
-  codeReviewsChanged(): Promise<void> {
+  codeReviewsChanged(settingChanged = false): Promise<void> {
     
-    return (this.catchingUp = this.catchingUp.then(() => this.catchUpCodeReviews()));
+    return (this.catchingUp = this.catchingUp.then(() => this.catchUpCodeReviews(settingChanged)));
   }
 
   private catchingUp: Promise<void> = Promise.resolve();
@@ -1607,7 +1610,7 @@ export class WorkerSupervisor {
   }
 
 
-  private async catchUpCodeReviews(): Promise<void> {
+  private async catchUpCodeReviews(settingChanged: boolean): Promise<void> {
     for (const i of this.o.board.items()) {
       if (i.kind !== 'task' || (this.o.repo && i.repo !== this.o.repo)) continue;
       try {
@@ -1620,7 +1623,7 @@ export class WorkerSupervisor {
         const mode = this.reviewModeOf(this.o.board.row(i.id), work);
         
         if (!mode && this.o.codeReviews?.().on) continue;
-        this.reviews.applyMode(i.id, e.id, mode);
+        this.reviews.applyMode(i.id, e.id, mode, settingChanged);
       } catch (err) {
         console.error(`Seismic: the code review setting did not reach card ${i.id}: ${err instanceof Error ? err.message : err}`);
       }

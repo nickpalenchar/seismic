@@ -160,14 +160,15 @@ export class CodeReviews {
    * The project's setting changed under work waiting for approval: `mode` where the work is reviewed
    * (null: not). Only the mode changes, and a card without a review gets the manual start; findings
    * stay as they are and nothing starts. Where there is no review now, one that has run stays in
-   * manual mode, with its items (one at work stops); one that never ran is dropped.
+   * manual mode, with its items; one at work stops only where the owner turned reviews off just now
+   * (`settingChanged`). One that never ran is dropped.
    */
-  applyMode(cardId: string, handover: number, mode: CodeReviewMode | null): void {
+  applyMode(cardId: string, handover: number, mode: CodeReviewMode | null, settingChanged = true): void {
     const had = codeReviewOf(this.o.board.row(cardId));
     if (!mode) {
       if (!had) return;
       if (this.ran(cardId, had)) {
-        this.cancel(cardId);
+        if (settingChanged) this.cancel(cardId);
         const now = codeReviewOf(this.o.board.row(cardId));
         if (now && now.mode !== 'manual') this.save(cardId, { ...now, mode: 'manual' });
         return;

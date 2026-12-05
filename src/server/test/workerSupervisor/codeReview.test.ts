@@ -1018,6 +1018,39 @@ describe('code reviews', () => {
     expect(itemsOf(id)).toHaveLength(3);
   });
 
+  test('a review verifying fixes where the project reviews no work goes on after a restart; turning reviews off stops it', async () => {
+    reviewing('auto', false);
+    const id = await started();
+    await handOver(id, 'export.ts');
+    workers.startCodeReview(id);
+    await until(() => reviewers().length === 1);
+    await review(id, reviewers()[0]!);
+    workers.message(id, '', [], false, undefined, undefined, { 1: 'self' });
+    await handOver(id, 'fix.ts');
+    await until(() => reviewers().length === 2);
+    reviewers()[1]!.emit({ type: 'session', id: 'verify-1' });
+
+    workers.shutdown();
+    reviewing('auto', false);
+    workers.resumeAll();
+    await until(() => reviewers().length === 3);
+    await workers.codeReviewsChanged();
+    const resumed = reviewers()[2]!;
+    expect(resumed.spec.resume).toBe('verify-1');
+    expect(resumed.closed).toBe(false);
+    expect(board.item(id)!.review?.codeReview).toMatchObject({ mode: 'manual', state: 'running' });
+    await review(id, resumed, [], [{ number: 1, fixed: true }]);
+    expect(statuses(id)).toEqual(['fixed', 'raised', 'raised']);
+
+    workers.message(id, '', [], false, undefined, undefined, { 2: 'self' });
+    await handOver(id, 'fix2.ts');
+    await until(() => reviewers().length === 4);
+    await workers.codeReviewsChanged(true);
+    expect(reviewers()[3]!.closed).toBe(true);
+    expect(board.item(id)!.review?.codeReview).toMatchObject({ mode: 'manual' });
+    expect(board.item(id)!.review?.codeReview?.state).not.toBe('running');
+  });
+
   test('a manually started review is pending immediately and resumes after restart', async () => {
     reviewing('manual');
     const id = await started();
