@@ -20,6 +20,8 @@ not how it is built; a change users notice updates them in the same change.
   older Bun ignores the flag and runs them one after the other). `bun run validate` runs Knip,
   TypeScript, and repo-wide Oxlint. During development, `bun run lint` checks changed files and
   `bun run lint --all` checks the whole repo.
+- The shared desktop check, `bun scripts/check-desktop-rust.ts`, also needs Cargo and, on Linux,
+  the native packages in `CONTRIBUTING.md` (Cards). `bun install` does not install either.
 - `bun install` sets up the Lefthook Git pre-commit hook. It lints staged JavaScript and TypeScript
   paths and runs Knip and TypeScript across the project. Keep the checks passing throughout
   development. A failing required check blocks committing and any claim that the work is complete:

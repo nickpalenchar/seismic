@@ -27,8 +27,20 @@ plan is done, its lasting decisions and constraints move into the design doc and
 
 ## Cards
 
+A checkout that runs the shared checks needs [Bun](https://bun.sh) and a Rust toolchain
+([rustup](https://rustup.rs) installs Cargo). Run `bun install` for JavaScript dependencies.
+On Debian or Ubuntu Linux, install the desktop app's native dependencies too, as in
+[`build.yml`](.github/workflows/build.yml):
+
+```sh
+sudo apt-get update
+sudo apt-get install -y libwebkit2gtk-4.1-dev libxdo-dev libssl-dev libayatana-appindicator3-dev librsvg2-dev \
+  gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-libav
+```
+
 A task is a card. Its agent works in its own clone or worktree on a branch of its own, asks on the
-card when a decision is not its to make, runs `bun test --parallel` and `bun run typecheck`, and hands over
+card when a decision is not its to make, runs `bun test --parallel`, `bun run typecheck`, and
+`bun scripts/check-desktop-rust.ts`, and hands over
 with a demo and a short summary. Approval lands the branch on `main`; feedback sends the card back
 to its agent. Something it notices beyond its task becomes a proposed card, not a wider change.
 
