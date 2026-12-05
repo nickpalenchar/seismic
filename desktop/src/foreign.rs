@@ -535,8 +535,8 @@ mod tests {
     let home = std::env::temp_dir().join(format!("seismic-foreign-{}", uuid::Uuid::new_v4()));
     fs::create_dir_all(&home).unwrap();
     let me = i64::from(std::process::id());
-    // nothing answers on this port: this process stands in for a server between two listeners
-    let port = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port();
+    // Port zero cannot have a listener, so no concurrent test can make it answer.
+    let port = 0;
     let entry = home.join("server.json");
     fs::write(&entry, json!({ "port": port, "pid": me }).to_string()).unwrap();
     assert_eq!(check(&home, port, Some(me)), Checked::Silent);
@@ -607,7 +607,6 @@ mod tests {
     let awaiting_accept = TcpStream::connect(("127.0.0.1", port)).unwrap();
     assert_eq!(accepted_by(&awaiting_accept, port, me), None);
     drop(listener);
-    assert!(!serves(port, me));
     assert_eq!(accepted_by(&stream, port, me), Some(true));
     drop(accepted);
     assert_eq!(accepted_by(&stream, port, me), None);

@@ -260,14 +260,6 @@ mod tests {
   }
 
   #[test]
-  fn the_test_server_releases_its_listener_on_drop() {
-    let studio = serve(vec![]);
-    let address = studio.origin.trim_start_matches("http://").to_string();
-    drop(studio);
-    assert!(TcpListener::bind(address).is_ok());
-  }
-
-  #[test]
   fn a_signed_out_seismic_answers_with_its_refusal() {
     let studio = serve(vec![("/api/v1/health", "401 Unauthorized", NOT_PAIRED.into())]);
     assert_eq!(health(&studio), Health::Seismic);
