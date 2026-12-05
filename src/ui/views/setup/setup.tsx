@@ -31,6 +31,7 @@ import { OsPermissionList, useCanGrantOsPermissions } from '../../osPermissions'
 import { Callout, CalloutDescription, type CalloutKind, CalloutTitle } from '../../components/callout';
 import { Check, CircleCheck, Info, TriangleAlert } from 'lucide-react';
 import { Input } from '../../components/input';
+import { ClaudeLogin } from '../../components/claudeLogin';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../../components/collapsible';
 import { Select, SelectItem } from '../../components/select';
 import { Dialog, DialogContent, DialogTitle } from '../../components/dialog';
@@ -482,6 +483,7 @@ export function Setup({ first, onClose, wizard, notice }: { first?: boolean; onC
       if (job.error) return <span className="text-destructive m-0 text-sm">{s.failed(job.error.split('\n').at(-1) ?? '')}</span>;
     }
     if (i.act === 'identity') return <Identity onSaved={update} onError={failed} />;
+    if (i.id === 'claudeLogin' && i.act === 'login') return <><ClaudeLogin /><CheckAgain variant="ghost" checking={isChecking(section.id)} onClick={recheckOf(section.id)} /></>;
     const detail = section.id === 'voice' && i.id === 'recognition' && <RecognitionDetail item={i} busy={running} changed={recheckOf('voice')} />;
     if (!i.act) return detail || null;
     if (i.act === 'login' || i.act === 'terminal')

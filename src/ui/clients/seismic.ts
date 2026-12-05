@@ -314,6 +314,10 @@ export const installMachineItem = async (section: MachineSectionId, id: MachineI
 export const loginMachineItem = async (section: MachineSectionId, id: MachineItem['id'], token?: boolean): Promise<{ opened: boolean; command: string }> =>
   (await call<{ login: { opened: boolean; command: string } }>('POST', '/api/v1/machine/login', { section, id, ...(token ? { token } : {}) }, false, TIMEOUT_MS)).login;
 
+export type ClaudeLoginView = { output: string; running: boolean };
+export const interactiveClaudeLogin = async (action: 'start' | 'status' | 'input' | 'stop', input?: string, token = false): Promise<ClaudeLoginView> =>
+  (await call<{ login: ClaudeLoginView }>(action === 'status' ? 'GET' : 'POST', '/api/v1/machine/claude-login', action === 'status' ? undefined : { action, input, token }, false, TIMEOUT_MS)).login;
+
 /** The token from `claude setup-token`, for the sessions that run on a token. */
 export const saveMachineToken = async (token: string): Promise<void> =>
   void (await call<void>('POST', '/api/v1/machine/token', { token }, false, TIMEOUT_MS));

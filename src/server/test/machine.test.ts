@@ -60,6 +60,28 @@ const setup = (o: { compiled?: boolean; env?: Record<string, string> } = {}) =>
 const section = (v: MachineView, id: string) => v.sections.find((s) => s.id === id)!;
 
 describe('what Seismic needs on this machine', () => {
+  test('interactive Claude login accepts only a response, with no shell access', async () => {
+    fake('claude', 'case "$1" in --version) echo "2.1.300 (Claude Code)";; auth) if [ "$2" = status ]; then echo \'{"loggedIn":false}\'; else echo "Visit https://claude.ai/oauth/authorize?test=1"; read answer; echo "Received $answer"; fi;; esac');
+    const machine = setup();
+    expect((await machine.interactiveClaudeLogin('start')).running).toBe(true);
+    await Bun.sleep(100);
+    expect((await machine.interactiveClaudeLogin('status')).output).toContain('https://claude.ai/oauth/authorize?test=1');
+    await expect(machine.interactiveClaudeLogin('input', 'x\nwhoami')).rejects.toThrow();
+    await machine.interactiveClaudeLogin('input', 'example-code');
+    await Bun.sleep(100);
+    expect(await machine.interactiveClaudeLogin('status')).toMatchObject({ running: false });
+    expect((await machine.interactiveClaudeLogin('status')).output).toContain('Received example-code');
+    expect(await machine.interactiveClaudeLogin('stop')).toEqual({ output: '', running: false });
+  });
+
+  test('token renewal runs Claude setup-token in the same restricted session', async () => {
+    fake('claude', 'case "$1" in --version) echo "2.1.300 (Claude Code)";; auth) echo \'{"loggedIn":true}\';; setup-token) echo "token-started";; esac');
+    const machine = setup();
+    await machine.interactiveClaudeLogin('start', undefined, true);
+    await Bun.sleep(100);
+    expect((await machine.interactiveClaudeLogin('status')).output).toContain('token-started');
+    expect((await machine.interactiveClaudeLogin('status')).running).toBe(false);
+  });
   test('reauthenticates even when auth status still reports a login', async () => {
     fake('claude', 'case "$1" in --version) echo "2.1.300 (Claude Code)";; auth) echo \'{"loggedIn":true,"email":"ada@example.com"}\';; esac');
     const machine = setup();

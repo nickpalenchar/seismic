@@ -304,6 +304,56 @@ interface Found {
 }
 
 export class MachineSetup {
+  private claudeLogin?: { process: ReturnType<typeof Bun.spawn>; terminal: Bun.Terminal; output: string; running: boolean; token: boolean; timer: ReturnType<typeof setTimeout> };
+
+  /** A single Claude login process, attached to a PTY so OAuth prompts work from any client. */
+  async interactiveClaudeLogin(action: unknown, input?: unknown, token = false): Promise<{ output: string; running: boolean }> {
+    if (action === 'stop') {
+      this.claudeLogin?.process.kill();
+      this.claudeLogin?.terminal.close();
+      if (this.claudeLogin) clearTimeout(this.claudeLogin.timer);
+      this.claudeLogin = undefined;
+    } else if (action === 'start') {
+      if (this.claudeLogin?.running && this.claudeLogin.token === token) return this.loginOutput();
+      if (this.claudeLogin?.running) {
+        this.claudeLogin.process.kill();
+        this.claudeLogin.terminal.close();
+        clearTimeout(this.claudeLogin.timer);
+      }
+      const { found } = await this.item('needed', 'claudeLogin');
+      const login = found.logins.claudeLogin;
+      if (!login) throw new BadRequest('invalid', 'Claude Code is not installed');
+      const argv = token ? [login[0]!, 'setup-token'] : login;
+      if (this.claudeLogin) clearTimeout(this.claudeLogin.timer);
+      const session = { process: undefined as unknown as ReturnType<typeof Bun.spawn>, terminal: undefined as unknown as Bun.Terminal, output: '', running: true, token, timer: undefined as unknown as ReturnType<typeof setTimeout> };
+      const terminal = new Bun.Terminal({ cols: 100, rows: 30, data: (_, bytes) => {
+        session.output = (session.output + new TextDecoder().decode(bytes)).slice(-16_000);
+      } });
+      session.terminal = terminal;
+      try {
+        session.process = Bun.spawn(argv, { env: this.env, terminal, windowsHide: true });
+      } catch (error) {
+        terminal.close();
+        throw error;
+      }
+      session.timer = setTimeout(() => session.process.kill(), 10 * 60_000);
+      this.claudeLogin = session;
+      void session.process.exited.then((code) => {
+        session.running = false;
+        clearTimeout(session.timer);
+        session.output += `\nClaude login ${code === 0 ? 'finished' : `ended (${code})`}.`;
+        terminal.close();
+      });
+    } else if (action === 'input') {
+      if (!this.claudeLogin?.running || typeof input !== 'string' || !input.trim() || input.length > 2048 || /[\x00-\x1f\x7f]/.test(input)) throw new BadRequest('invalid', 'No active login or invalid input');
+      this.claudeLogin.terminal.write(`${input}\r`);
+    } else if (action !== 'status') throw new BadRequest('invalid', 'Unknown login action');
+    return this.loginOutput();
+  }
+
+  private loginOutput() {
+    return { output: this.claudeLogin?.output ?? '', running: this.claudeLogin?.running ?? false };
+  }
   harnesses() { return configuredHarnesses(this.o.home, this.o.config.current()); }
 
   /** Readiness is transient and only affects choices among explicitly connected harnesses. */
