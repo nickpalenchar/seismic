@@ -843,6 +843,7 @@ const en = {
     claudeLoginBusy: 'Claude sign-in is already running on another device.',
     claudeLoginEnded: 'That Claude sign-in session has ended.',
     claudeTokenPending: 'Another device started a token renewal. Finish it there or wait for it to expire.',
+    claudeRenewalHere: 'A token renewal is open on this device. Return to it to finish or clear it before signing in.',
     notReachable: 'Other devices do not reach Seismic yet: turn on “Reachable from other devices” first.',
     notPaired: 'This device is no longer connected to Seismic.',
     notOwner: 'This browser is no longer signed in to Seismic.',

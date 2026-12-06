@@ -23,7 +23,7 @@ coming soon.
 
 When Claude Code is installed but signed out, **Log in to Claude Code** in Seismic's setup starts a restricted login session on the computer running Seismic. Open the sign-in link on the device you are using and paste a response into Seismic if Claude asks for one. The same control appears when a Claude agent needs to sign in again.
 
-Finish sign-in from the device where you started it. You can reopen the renewal there for up to ten minutes. When the new token is ready, select **Save generated token** or choose **Discard renewal** to clear the session without saving. If you created the token in a terminal, you can still paste it into the token field. Other devices can start a new sign-in once the renewal is cleared or expires.
+Finish sign-in from the device where you started it. You can reopen the renewal there for up to ten minutes. When the new token is ready, select **Save generated token** or choose **Discard renewal** to clear the session without saving. If you created the token in a terminal, you can still paste it into the token field. You can start a new sign-in once the renewal is cleared or expires.
 
 Once Seismic runs, set up each repository it works on with its
 [repository settings](/docs/reference/settings/).

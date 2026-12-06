@@ -137,6 +137,7 @@ describe('what Seismic needs on this machine', () => {
       expect(await (await request(loginPath, first, { action: 'stop', sessionId: obsolete })).json()).toEqual(idle);
       expect((await request('/api/v1/machine/token', first, { token, sessionId: obsolete })).status).toBe(400);
       expect(await (await request(loginPath, first)).json()).toEqual(idle);
+      expect(await (await request(loginPath, first, { action: 'start' })).json()).toMatchObject({ code: 'claudeRenewalHere' });
       expect(await (await request(loginPath, second, { action: 'start', token: true })).json()).toMatchObject({ code: 'claudeLoginBusy' });
       expect(await (await request(loginPath, second, { action: 'status' })).json()).toEqual(idle);
       expect((await request(loginPath, second, { action: 'input', input: 'other-code', sessionId })).status).toBe(400);
@@ -155,6 +156,7 @@ describe('what Seismic needs on this machine', () => {
       expect(completed.expiresInMs).toBeGreaterThan(0);
       expect(completed.expiresInMs).toBeLessThanOrEqual(10 * 60_000);
       expect(await (await request(loginPath, first, { action: 'start', sessionId: obsolete })).json()).toMatchObject({ code: 'claudeLoginEnded' });
+      expect(await (await request(loginPath, first, { action: 'start', sessionId })).json()).toMatchObject({ code: 'claudeRenewalHere' });
       expect(await (await request(statusPath, second)).json()).toEqual(idle);
       expect(await (await request(loginPath, second, { action: 'status', sessionId })).json()).toEqual(idle);
       for (const renewal of [false, true]) {
@@ -165,6 +167,9 @@ describe('what Seismic needs on this machine', () => {
       expect((await request('/api/v1/machine/token', first, { token, sessionId })).status).toBe(204);
       expect(await (await request(statusPath, first)).json()).toEqual(idle);
       expect(await (await request(loginPath, second)).json()).toEqual(idle);
+      const ordinary = (await (await request(loginPath, first, { action: 'start' })).json()).login;
+      expect(ordinary.running).toBe(true);
+      await request(loginPath, first, { action: 'stop', sessionId: ordinary.sessionId });
       const next = await (await request(loginPath, second, { action: 'start', token: true })).json();
       expect(next).toMatchObject({ login: { running: true } });
       await request(loginPath, second, { action: 'stop', sessionId: next.login.sessionId });
@@ -211,6 +216,7 @@ describe('what Seismic needs on this machine', () => {
       queued.forEach((callback) => callback());
       await until(async () => !(await status()).running);
       expect(await status()).toMatchObject({ canSaveToken: true });
+      await expect(machine.interactiveClaudeLogin('local', 'start')).rejects.toMatchObject({ code: 'claudeRenewalHere' });
       const reopened = await machine.interactiveClaudeLogin('local', 'status', undefined, true);
       expect(reopened).toMatchObject({ sessionId, canSaveToken: true });
       expect(await machine.interactiveClaudeLogin('local', 'start', undefined, true)).toMatchObject({ sessionId, canSaveToken: true });
@@ -235,6 +241,7 @@ describe('what Seismic needs on this machine', () => {
     }) as typeof setTimeout);
     try {
       const first = machine.interactiveClaudeLogin('device:first', 'start', undefined, true);
+      await expect(machine.interactiveClaudeLogin('device:first', 'start')).rejects.toMatchObject({ code: 'claudeRenewalHere' });
       await expect(machine.interactiveClaudeLogin('device:second', 'start', undefined, true)).rejects.toMatchObject({ code: 'claudeLoginBusy' });
       await first;
       const status = () => machine.interactiveClaudeLogin('device:first', 'status', undefined, true);

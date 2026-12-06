@@ -337,6 +337,7 @@ export class MachineSetup {
       if (sessionId !== undefined && !selected) throw new BadRequest('claudeLoginEnded', 'That Claude sign-in session has ended');
       if (current?.running && !owned) throw new BadRequest('claudeLoginBusy', 'A Claude login is already running on another device');
       if (current?.token && !owned) throw new BadRequest('claudeTokenPending', 'Another device still has a Claude renewal transcript');
+      if (owned?.token && !token) throw new BadRequest('claudeRenewalHere', 'Finish or clear the existing Claude token renewal first');
       session = owned?.token === token && (owned.running || owned.generatedToken) ? owned : await this.startClaudeLogin(caller, token);
     } else if (action === 'input') {
       if (!selected?.pty || typeof input !== 'string' || !input.trim() || input.length > 2048 || /[\x00-\x1f\x7f]/.test(input)) throw new BadRequest('invalid', 'No active login or invalid input');
