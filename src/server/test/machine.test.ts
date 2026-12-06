@@ -67,6 +67,36 @@ const setup = (o: { compiled?: boolean; env?: Record<string, string> } = {}) =>
 const section = (v: MachineView, id: string) => v.sections.find((s) => s.id === id)!;
 
 describe('what Seismic needs on this machine', () => {
+  test.each([false, true])('in-app login and renewal override the host browser only for the Claude child (%p)', async (token) => {
+    fake('host-browser', 'echo called > "$HOME/browser-opened"');
+    fake('claude', 'case "$1 $2" in "--version ") echo "2.1.300 (Claude Code)";; "auth status") echo \'{"loggedIn":false}\';; *) "$BROWSER" https://example.test; echo "Sign-in prompt";; esac');
+    const env = { PATH: bin, HOME: home, BROWSER: join(bin, 'host-browser') };
+    const machine = new MachineSetup({ home, config: config(), env, platform: 'linux', compiled: true });
+    const { sessionId } = await machine.interactiveClaudeLogin('local', 'start', undefined, token);
+    const status = () => machine.interactiveClaudeLogin('local', 'status', undefined, token, sessionId);
+    try {
+      await until(async () => !(await status()).running);
+      expect((await status()).output).toContain('Sign-in prompt');
+      expect(existsSync(join(home, 'browser-opened'))).toBe(false);
+      expect(env.BROWSER).toBe(join(bin, 'host-browser'));
+    } finally {
+      await machine.interactiveClaudeLogin('local', 'stop', undefined, token, sessionId);
+    }
+  });
+
+  test('Windows advertises terminal sign-in and opens ordinary login and renewal through that route', async () => {
+    fake('claude', 'case "$1" in --version) echo "2.1.300 (Claude Code)";; auth) echo \'{"loggedIn":false}\';; esac');
+    fake('cmd.exe', 'printf "%s\\n" "$*" >> "$HOME/windows-terminal"');
+    const machine = new MachineSetup({ home, config: config(), env: { PATH: bin, HOME: home }, platform: 'win32', compiled: true });
+    for (const token of [false, true]) {
+      expect(await machine.interactiveClaudeLogin('local', 'status', undefined, token)).toMatchObject({ terminalOnly: true });
+      await expect(machine.interactiveClaudeLogin('local', 'start', undefined, token)).rejects.toMatchObject({ code: 'claudeTerminalOnly' });
+      const command = token ? 'setup-token' : 'auth login';
+      expect(await machine.login({ section: 'needed', id: 'claudeLogin', token })).toEqual({ opened: true, command: `${bin}/claude ${command}` });
+      await until(() => existsSync(join(home, 'windows-terminal')) && readFileSync(join(home, 'windows-terminal'), 'utf8').includes(command));
+    }
+  });
+
   test('interactive Claude login accepts only a response, with no shell access', async () => {
     fake('claude', 'case "$1" in --version) echo "2.1.300 (Claude Code)";; auth) if [ "$2" = status ]; then echo \'{"loggedIn":false}\'; else echo "Visit https://claude.ai/oauth/authorize?test=1"; read answer; echo "Received $answer"; fi;; esac');
     const machine = setup();

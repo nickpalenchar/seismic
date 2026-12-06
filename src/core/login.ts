@@ -11,6 +11,7 @@ export function claudeLoginFailed(message: string): boolean {
 }
 
 export interface ClaudeLoginView {
+  terminalOnly?: true;
   sessionId?: string;
   expiresInMs?: number;
   output: string;

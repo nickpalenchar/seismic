@@ -1,7 +1,7 @@
-import { type ReactNode, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import type { ClaudeLoginView } from '../../core/login';
 import { ApiError } from '../api';
-import { interactiveClaudeLogin } from '../clients/seismic';
+import { interactiveClaudeLogin, loginMachineItem } from '../clients/seismic';
 import { failText, t } from '../strings';
 import { Button } from './button';
 import { claudeLoginOutput } from './claudeLoginOutput';
@@ -24,7 +24,7 @@ async function requestLogin(...args: Parameters<typeof interactiveClaudeLogin>):
 }
 
 /** An interactive Claude process, with no shell and no command field exposed to the browser. */
-export function ClaudeLogin({ token = false, saving = false, children }: { token?: boolean; saving?: boolean; children?: (view: ClaudeLoginView, blocked: boolean) => ReactNode }) {
+export function ClaudeLogin({ token = false, saving = false, children }: { token?: boolean; saving?: boolean; children?: (view: ClaudeLoginView, blocked: boolean, clear: (sessionId: string) => void) => ReactNode }) {
   const [view, setView] = useState(idleLogin);
   const [checking, setChecking] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -34,6 +34,29 @@ export function ClaudeLogin({ token = false, saving = false, children }: { token
   const recheck = useRef(false);
   const [input, setInput] = useState('');
   const [error, setError] = useState('');
+  const [terminal, setTerminal] = useState<{ opened: boolean; command: string }>();
+  const channel = useRef<BroadcastChannel | null>(null);
+  const cleared = useRef(new Set<string>());
+  const forget = useCallback((id: string) => {
+    cleared.current.add(id);
+    setView((previous) => previous.sessionId === id ? idleLogin : previous);
+  }, []);
+  useEffect(() => {
+    const listener = new BroadcastChannel('seismic-claude-login');
+    channel.current = listener;
+    listener.onmessage = ({ data }) => { if (typeof data === 'string') forget(data); };
+    return () => {
+      channel.current = null;
+      listener.close();
+    };
+  }, [forget]);
+  const clear = (id: string) => {
+    forget(id);
+    channel.current?.postMessage(id);
+  };
+  const show = useCallback((status: LoginPanelView) => {
+    setView(() => status.sessionId && cleared.current.has(status.sessionId) ? idleLogin : status);
+  }, []);
   useEffect(() => {
     const disconnected = () => {
       generation.current++;
@@ -55,7 +78,7 @@ export function ClaudeLogin({ token = false, saving = false, children }: { token
     const observed = generation.current;
     setChecking(true);
     void requestLogin('status', { token }).then(
-      (status) => { if (live && generation.current === observed) setView(status); },
+      (status) => { if (live && generation.current === observed) show(status); },
       (e) => {
         if (!live || generation.current !== observed) return;
         setView(idleLogin);
@@ -64,7 +87,7 @@ export function ClaudeLogin({ token = false, saving = false, children }: { token
       },
     ).finally(() => { if (live) setChecking(false); });
     return () => { live = false; };
-  }, [token]);
+  }, [token, show]);
   const { sessionId, running, expiresAt } = view;
   useEffect(() => {
     if (!sessionId || expiresAt === undefined) return;
@@ -85,7 +108,7 @@ export function ClaudeLogin({ token = false, saving = false, children }: { token
       try {
         const status = await requestLogin('status', { sessionId });
         if (!live || generation.current !== observed) return;
-        setView(status);
+        show(status);
         setStatusUnavailable(false);
         if (!status.sessionId) setInput('');
         setError(status.sessionId ? '' : t.error.claudeLoginEnded);
@@ -107,15 +130,20 @@ export function ClaudeLogin({ token = false, saving = false, children }: { token
     timer = setTimeout(read, recheck.current ? 0 : 1000);
     recheck.current = false;
     return () => { live = false; clearTimeout(timer); };
-  }, [sessionId, running, busy, checking, offline]);
+  }, [sessionId, running, busy, checking, offline, show]);
   const act = async (action: 'start' | 'input' | 'stop') => {
     if (busy || checking || saving || offline || (action === 'input' && (view.inputSent || statusUnavailable))) return;
     const observed = ++generation.current;
     setBusy(true); setError('');
     try {
+      if (action === 'start' && view.terminalOnly) {
+        setTerminal(await loginMachineItem('needed', 'claudeLogin', token));
+        return;
+      }
       const status = await requestLogin(action, { input: action === 'input' ? input : undefined, token, sessionId });
+      if (action === 'stop' && sessionId) clear(sessionId);
       if (generation.current !== observed) return;
-      setView(status);
+      show(status);
       setStatusUnavailable(false);
       setInput('');
     } catch (e) {
@@ -131,10 +159,12 @@ export function ClaudeLogin({ token = false, saving = false, children }: { token
   const visible = offline ? idleLogin : view;
   const { output, links } = claudeLoginOutput(visible.output);
   const locked = checking || busy || saving || offline;
-  const tokenForm = children?.(visible, locked || statusUnavailable);
+  const tokenForm = children?.(visible, locked || statusUnavailable, clear);
   const discard = sessionId && token && !running && <Button size="small" variant="ghost" disabled={locked} onClick={() => void act('stop')}>{t.setup.dismissRenewal}</Button>;
   return <div className="basis-full min-w-0 space-y-2">
-    <Button size="small" onClick={() => void act('start')} disabled={locked || view.running || view.canSaveToken}>{token ? t.setup.newToken : t.setup.loginHere}</Button>
+    <Button size="small" onClick={() => void act('start')} disabled={locked || view.running || view.canSaveToken}>{view.terminalOnly ? (token ? t.setup.renewOnHost : t.setup.loginOnHost) : (token ? t.setup.newToken : t.setup.loginHere)}</Button>
+    {view.terminalOnly && <p className="hint">{t.setup.claudeHostTerminal}</p>}
+    {terminal && !terminal.opened && <p className="hint">{t.setup.noTerminal} <code>{terminal.command}</code></p>}
     {visible.canSaveToken ? <p className="hint" role="status">{t.setup.tokenReady}</p> : visible.sessionId && <div className="space-y-2">
       <p className="hint">{token ? t.setup.tokenLoginHint : t.setup.loginHereHint}</p>
       {links.map((url) => <a className="block break-all text-primary underline" key={url} href={url} target="_blank" rel="noopener noreferrer">{t.setup.openLoginPage}</a>)}

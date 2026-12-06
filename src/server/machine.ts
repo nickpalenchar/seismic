@@ -328,6 +328,10 @@ export class MachineSetup {
 
   /** A single Claude login process whose PTY belongs to the caller who started it. */
   async interactiveClaudeLogin(caller: string, action: unknown, input?: unknown, token = false, sessionId?: unknown): Promise<ClaudeLoginView> {
+    if (this.platform === 'win32') {
+      if (action === 'status') return { terminalOnly: true, output: '', running: false };
+      throw new BadRequest('claudeTerminalOnly', 'Open Claude sign-in in a terminal on the Windows host');
+    }
     const current = this.claudeLogin;
     const owned = current?.caller === caller ? current : undefined;
     const selected = owned?.id === sessionId ? owned : undefined;
@@ -355,6 +359,8 @@ export class MachineSetup {
   /**
    * Reserves the session before discovery. Bun owns the spawned PTY so the writer closes at
    * process exit and the reader can signal EOF after delivering the remaining bytes.
+   * Claude uses BROWSER to launch its callback URL. In-app sessions leave browser navigation
+   * to the initiating page and send Claude's launch to a no-op executable.
    */
   private async startClaudeLogin(caller: string, token: boolean): Promise<ClaudeLoginSession | undefined> {
     if (this.claudeLogin) this.discardClaudeLogin(this.claudeLogin);
@@ -373,7 +379,8 @@ export class MachineSetup {
       const argv = token ? [login[0]!, 'setup-token'] : login;
       const decoder = new TextDecoder();
       const drained = Promise.withResolvers<number>();
-      const process = Bun.spawn(argv, { env: this.env, windowsHide: true, terminal: {
+      const browser = existsSync('/usr/bin/true') ? '/usr/bin/true' : '/bin/true';
+      const process = Bun.spawn(argv, { env: { ...this.env, BROWSER: browser }, windowsHide: true, terminal: {
         cols: 100, rows: 30,
         data: (_, bytes) => {
           if (this.claudeLogin === session) session.output = (session.output + decoder.decode(bytes, { stream: true })).slice(-16_000);

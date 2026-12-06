@@ -1,5 +1,6 @@
 import { useId, useState } from 'react';
 import type { ClaudeLoginView } from '../core/login';
+import { ApiError } from './api';
 import { saveMachineToken } from './clients/seismic';
 import { failText, t } from './strings';
 import { Button } from './components/button';
@@ -15,21 +16,25 @@ export function Reauthenticate({ start = false, token = false }: { start?: boole
   const [pasted, setPasted] = useState('');
   const [saved, setSaved] = useState(false);
   const tokenField = useId();
-  const save = async (view: ClaudeLoginView) => {
+  const save = async (view: ClaudeLoginView, clear: (sessionId: string) => void) => {
     setBusy(true);
     try {
       await saveMachineToken({ sessionId: view.sessionId, token: view.canSaveToken ? undefined : pasted.trim() });
+      if (view.sessionId) clear(view.sessionId);
       setPasted('');
       setSaved(true);
       setStatus('');
-    } catch (e) { setStatus(failText(e)); }
+    } catch (e) {
+      if (view.sessionId && e instanceof ApiError && e.code === 'claudeLoginEnded') clear(view.sessionId);
+      setStatus(failText(e));
+    }
     finally { setBusy(false); }
   };
   if (saved) return <div className={reauthClass}><div className="hint" role="status">{t.setup.tokenSaved(start)}</div></div>;
   return <div className={reauthClass}>
     {token && <div className="hint">{t.setup.tokenWhy}</div>}
     <ClaudeLogin token={token} saving={busy}>
-      {(view, blocked) => token && <form className="flex flex-col gap-1.5 [&_input]:flex-1 [&_input]:min-w-0" onSubmit={(e) => { e.preventDefault(); if (!blocked && (view.canSaveToken || pasted.trim())) void save(view); }}>
+      {(view, blocked, clear) => token && <form className="flex flex-col gap-1.5 [&_input]:flex-1 [&_input]:min-w-0" onSubmit={(e) => { e.preventDefault(); if (!blocked && (view.canSaveToken || pasted.trim())) void save(view, clear); }}>
         {view.canSaveToken ? <div><Button size="small" type="submit" disabled={blocked}>{t.setup.saveGeneratedToken}</Button></div> : <>
           <label className="hint" htmlFor={tokenField}>{t.setup.pasteToken}</label>
           <div className="flex items-center gap-2 my-1">
