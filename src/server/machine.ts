@@ -311,6 +311,7 @@ interface ClaudeLoginSession {
   output: string;
   running: boolean;
   generatedToken?: string;
+  expiresAt: number;
   timer: ReturnType<typeof setTimeout>;
   pty?: { process: ReturnType<typeof Bun.spawn>; terminal: Bun.Terminal };
 }
@@ -333,6 +334,7 @@ export class MachineSetup {
     if (action === 'stop') {
       if (selected) this.discardClaudeLogin(selected);
     } else if (action === 'start') {
+      if (sessionId !== undefined && !selected) throw new BadRequest('claudeLoginEnded', 'That Claude sign-in session has ended');
       if (current?.running && !owned) throw new BadRequest('claudeLoginBusy', 'A Claude login is already running on another device');
       if (current?.token && !owned) throw new BadRequest('claudeTokenPending', 'Another device still has a Claude renewal transcript');
       session = owned?.token === token && (owned.running || owned.generatedToken) ? owned : await this.startClaudeLogin(caller, token);
@@ -343,7 +345,7 @@ export class MachineSetup {
       if (sessionId === undefined && owned?.token === token) session = owned;
     } else throw new BadRequest('invalid', 'Unknown login action');
     if (!session || this.claudeLogin !== session) return { output: '', running: false };
-    return { sessionId: session.id, output: session.output, running: session.running, ...(session.generatedToken && { canSaveToken: true }) };
+    return { sessionId: session.id, expiresInMs: Math.max(0, session.expiresAt - Date.now()), output: session.output, running: session.running, ...(session.generatedToken && { canSaveToken: true }) };
   }
 
   /**
@@ -352,9 +354,11 @@ export class MachineSetup {
    */
   private async startClaudeLogin(caller: string, token: boolean): Promise<ClaudeLoginSession | undefined> {
     if (this.claudeLogin) this.discardClaudeLogin(this.claudeLogin);
+    const duration = 10 * 60_000;
     const session: ClaudeLoginSession = {
       id: crypto.randomUUID(), caller, token, output: '', running: true,
-      timer: setTimeout(() => this.discardClaudeLogin(session), 10 * 60_000).unref(),
+      expiresAt: Date.now() + duration,
+      timer: setTimeout(() => this.discardClaudeLogin(session), duration).unref(),
     };
     this.claudeLogin = session;
     try {

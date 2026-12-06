@@ -2390,6 +2390,7 @@ const en = {
     loginResponse: 'Paste the code or response from Claude',
     sendLoginResponse: 'Send to Claude',
     cancelLogin: 'Cancel login',
+    dismissRenewal: 'Discard renewal',
     reauthenticate: 'Reauthenticate',
     startAfterReauthenticate: 'After signing in, start the agent again.',
     afterReauthenticate: 'After signing in, send your message again to continue the agent’s work.',

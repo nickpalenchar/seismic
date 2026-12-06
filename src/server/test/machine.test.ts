@@ -131,6 +131,7 @@ describe('what Seismic needs on this machine', () => {
       expect(obsolete).not.toBe(sessionId);
       expect(await (await request(`${loginPath}?sessionId=${obsolete}`, first)).json()).toEqual(idle);
       expect(await (await request(loginPath, first, { action: 'status', sessionId: obsolete })).json()).toEqual(idle);
+      expect(await (await request(loginPath, first, { action: 'start', sessionId: obsolete })).json()).toMatchObject({ code: 'claudeLoginEnded' });
       expect((await request(loginPath, first, { action: 'input', input: 'stale-code', sessionId: obsolete })).status).toBe(400);
       expect((await request(loginPath, first, { action: 'input', input: 'unscoped-code' })).status).toBe(400);
       expect(await (await request(loginPath, first, { action: 'stop', sessionId: obsolete })).json()).toEqual(idle);
@@ -149,7 +150,11 @@ describe('what Seismic needs on this machine', () => {
       await until(async () => !(await (await request(statusPath, first)).json()).login.running);
       const finished = await request(statusPath, first);
       expect(finished.headers.get('cache-control')).toBe('no-store');
-      expect((await finished.json()).login.output).toContain(token);
+      const completed = (await finished.json()).login;
+      expect(completed.output).toContain(token);
+      expect(completed.expiresInMs).toBeGreaterThan(0);
+      expect(completed.expiresInMs).toBeLessThanOrEqual(10 * 60_000);
+      expect(await (await request(loginPath, first, { action: 'start', sessionId: obsolete })).json()).toMatchObject({ code: 'claudeLoginEnded' });
       expect(await (await request(statusPath, second)).json()).toEqual(idle);
       expect(await (await request(loginPath, second, { action: 'status', sessionId })).json()).toEqual(idle);
       for (const renewal of [false, true]) {

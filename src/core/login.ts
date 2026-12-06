@@ -12,6 +12,7 @@ export function claudeLoginFailed(message: string): boolean {
 
 export interface ClaudeLoginView {
   sessionId?: string;
+  expiresInMs?: number;
   output: string;
   running: boolean;
   canSaveToken?: true;
