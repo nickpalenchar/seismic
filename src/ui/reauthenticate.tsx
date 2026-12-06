@@ -28,13 +28,13 @@ export function Reauthenticate({ start = false, token = false }: { start?: boole
   if (saved) return <div className={reauthClass}><div className="hint" role="status">{t.setup.tokenSaved(start)}</div></div>;
   return <div className={reauthClass}>
     {token && <div className="hint">{t.setup.tokenWhy}</div>}
-    <ClaudeLogin token={token}>
-      {(view) => token && <form className="flex flex-col gap-1.5 [&_input]:flex-1 [&_input]:min-w-0" onSubmit={(e) => { e.preventDefault(); void save(view); }}>
-        {view.canSaveToken ? <div><Button size="small" type="submit" disabled={busy}>{t.setup.saveGeneratedToken}</Button></div> : <>
+    <ClaudeLogin token={token} saving={busy}>
+      {(view, blocked) => token && <form className="flex flex-col gap-1.5 [&_input]:flex-1 [&_input]:min-w-0" onSubmit={(e) => { e.preventDefault(); if (!blocked && (view.canSaveToken || pasted.trim())) void save(view); }}>
+        {view.canSaveToken ? <div><Button size="small" type="submit" disabled={blocked}>{t.setup.saveGeneratedToken}</Button></div> : <>
           <label className="hint" htmlFor={tokenField}>{t.setup.pasteToken}</label>
           <div className="flex items-center gap-2 my-1">
             <Input id={tokenField} type="password" autoComplete="off" spellCheck={false} placeholder={t.setup.tokenPlaceholder} value={pasted} onChange={(e) => setPasted(e.target.value)} />
-            <Button size="small" type="submit" disabled={busy || !pasted.trim()}>{t.setup.saveToken}</Button>
+            <Button size="small" type="submit" disabled={blocked || !pasted.trim()}>{t.setup.saveToken}</Button>
           </div>
         </>}
         {status && <span className="text-destructive" role="alert">{status}</span>}

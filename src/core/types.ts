@@ -2391,6 +2391,8 @@ export type ErrorCode =
   | 'claudeLoginEnded'
   | 'claudeTokenPending'
   | 'claudeRenewalHere'
+  | 'claudeRenewalSave'
+  | 'claudeResponseSent'
   
   | 'nothingOutdated'
   

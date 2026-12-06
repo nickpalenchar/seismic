@@ -15,5 +15,6 @@ export interface ClaudeLoginView {
   expiresInMs?: number;
   output: string;
   running: boolean;
+  inputSent?: true;
   canSaveToken?: true;
 }

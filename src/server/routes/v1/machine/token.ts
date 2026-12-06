@@ -13,5 +13,5 @@ export class MachineToken extends HttpRoute {
   ) { super(); }
 
   override POST = async (request: RouteRequest, server: Bun.Server<unknown>): Promise<void> =>
-    this.machineService.saveToken(this.apiRequestService.callerIdentity(request, server), await request.json());
+    this.machineService.saveToken(this.apiRequestService.callerIdentity(request, server), await this.bodyOf(request));
 }

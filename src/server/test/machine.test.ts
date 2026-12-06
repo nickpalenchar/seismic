@@ -120,6 +120,14 @@ describe('what Seismic needs on this machine', () => {
       first = await pair();
       const second = await pair();
       expect((await request(loginPath)).status).toBe(401);
+      for (const path of [loginPath, '/api/v1/machine/token']) {
+        for (const body of [null, [], false, 'start']) {
+          const invalid = await request(path, first, body);
+          expect(invalid.status).toBe(400);
+          expect(await invalid.json()).toMatchObject({ code: 'invalid' });
+        }
+      }
+      expect(await (await request(loginPath, first)).json()).toEqual(idle);
       const original = await (await request(loginPath, first, { action: 'start' })).json();
       await until(async () => (await (await request(`${loginPath}?sessionId=${original.login.sessionId}`, first)).json()).login.output.includes('Ordinary sign-in'));
       const started = await (await request(loginPath, first, { action: 'start', token: true })).json();
@@ -138,6 +146,10 @@ describe('what Seismic needs on this machine', () => {
       expect((await request('/api/v1/machine/token', first, { token, sessionId: obsolete })).status).toBe(400);
       expect(await (await request(loginPath, first)).json()).toEqual(idle);
       expect(await (await request(loginPath, first, { action: 'start' })).json()).toMatchObject({ code: 'claudeRenewalHere' });
+      const saveWithoutSession = await request('/api/v1/machine/token', first, { token });
+      expect(saveWithoutSession.status).toBe(400);
+      expect(await saveWithoutSession.json()).toMatchObject({ code: 'claudeRenewalSave' });
+      expect(claudeToken(home, {})).toBeFalsy();
       expect(await (await request(loginPath, second, { action: 'start', token: true })).json()).toMatchObject({ code: 'claudeLoginBusy' });
       expect(await (await request(loginPath, second, { action: 'status' })).json()).toEqual(idle);
       expect((await request(loginPath, second, { action: 'input', input: 'other-code', sessionId })).status).toBe(400);
@@ -176,6 +188,25 @@ describe('what Seismic needs on this machine', () => {
     } finally {
       if (first && sessionId) await request(loginPath, first, { action: 'stop', sessionId });
       server.stop(true);
+    }
+  });
+
+  test('only the first valid response is written to a running login session', async () => {
+    fake('claude', 'case "$1 $2" in "--version ") echo "2.1.300 (Claude Code)";; "auth status") echo \'{"loggedIn":false}\';; "auth login") echo "Paste code"; read answer; echo "Received $answer"; read duplicate; echo "Received again $duplicate";; esac');
+    const machine = setup();
+    const { sessionId } = await machine.interactiveClaudeLogin('local', 'start');
+    const act = (action: string, input?: string) => machine.interactiveClaudeLogin('local', action, input, false, sessionId);
+    try {
+      await until(async () => (await act('status')).output.includes('Paste code'));
+      await expect(act('input', 'invalid\nresponse')).rejects.toMatchObject({ code: 'invalid' });
+      const [sent, repeated] = await Promise.allSettled([act('input', 'first-code'), act('input', 'second-code')]);
+      expect(sent).toMatchObject({ status: 'fulfilled', value: { inputSent: true } });
+      expect(repeated).toMatchObject({ status: 'rejected', reason: { code: 'claudeResponseSent' } });
+      await until(async () => (await act('status')).output.includes('Received first-code'));
+      expect(await act('status')).toMatchObject({ running: true, inputSent: true });
+      expect((await act('status')).output).not.toContain('second-code');
+    } finally {
+      await act('stop');
     }
   });
 

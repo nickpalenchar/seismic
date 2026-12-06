@@ -310,6 +310,7 @@ interface ClaudeLoginSession {
   token: boolean;
   output: string;
   running: boolean;
+  inputSent?: true;
   generatedToken?: string;
   expiresAt: number;
   timer: ReturnType<typeof setTimeout>;
@@ -341,12 +342,14 @@ export class MachineSetup {
       session = owned?.token === token && (owned.running || owned.generatedToken) ? owned : await this.startClaudeLogin(caller, token);
     } else if (action === 'input') {
       if (!selected?.pty || typeof input !== 'string' || !input.trim() || input.length > 2048 || /[\x00-\x1f\x7f]/.test(input)) throw new BadRequest('invalid', 'No active login or invalid input');
+      if (selected.inputSent) throw new BadRequest('claudeResponseSent', 'This Claude session already received a response');
+      selected.inputSent = true;
       selected.pty.terminal.write(`${input}\r`);
     } else if (action === 'status') {
       if (sessionId === undefined && owned?.token === token) session = owned;
     } else throw new BadRequest('invalid', 'Unknown login action');
     if (!session || this.claudeLogin !== session) return { output: '', running: false };
-    return { sessionId: session.id, expiresInMs: Math.max(0, session.expiresAt - Date.now()), output: session.output, running: session.running, ...(session.generatedToken && { canSaveToken: true }) };
+    return { sessionId: session.id, expiresInMs: Math.max(0, session.expiresAt - Date.now()), output: session.output, running: session.running, inputSent: session.inputSent, ...(session.generatedToken && { canSaveToken: true }) };
   }
 
   /**
@@ -707,6 +710,7 @@ export class MachineSetup {
     const current = this.claudeLogin;
     const renewal = current?.token && current.caller === caller && current.id === sessionId ? current : undefined;
     if (sessionId !== undefined && !renewal) throw new BadRequest('claudeLoginEnded', 'That renewal session has ended');
+    if (sessionId === undefined && current?.token && current.caller === caller) throw new BadRequest('claudeRenewalSave', 'The active renewal session must be identified to save a token');
     const value = token === undefined ? renewal?.generatedToken : typeof token === 'string' ? token.trim() : undefined;
     if (!value || /\s/.test(value)) throw new BadRequest('invalid', 'not a token');
     saveClaudeToken(this.o.home, value, this.env);
