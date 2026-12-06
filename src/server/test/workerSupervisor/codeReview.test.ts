@@ -1074,11 +1074,43 @@ describe('code reviews', () => {
 
     worker().emit({ type: 'text', text: 'Because the export runs once.' });
     worker().emit({ type: 'idle' });
-    await until(() => !board.item(id)!.review?.answering);
-    await workers.codeReviewsChanged();
-    expect(reviewers()[1]!.closed).toBe(true);
+    await until(() => reviewers()[1]!.closed);
+    expect(board.item(id)!.review?.answering).toBeUndefined();
+    await until(() => board.item(id)!.review?.codeReview?.state !== 'running');
     expect(board.item(id)!.review?.codeReview).toMatchObject({ mode: 'manual' });
-    expect(board.item(id)!.review?.codeReview?.state).not.toBe('running');
+    expect(JSON.parse(board.row(id).detail!)).not.toHaveProperty('reviewSettingChanged');
+  });
+
+  test('reviews turned off just before a restart stop the review at work after it, once the worker has taken in the owner\'s words', async () => {
+    reviewing('manual');
+    const id = await started();
+    await handOver(id, 'export.ts');
+    await until(() => !!board.item(id)!.review?.codeReview);
+    workers.startCodeReview(id);
+    await until(() => reviewers().length === 1);
+    await review(id, reviewers()[0]!);
+    workers.message(id, '', [], false, undefined, undefined, { 1: 'self' });
+    await handOver(id, 'fix.ts');
+    await until(() => reviewers().length === 2);
+    reviewers()[1]!.emit({ type: 'session', id: 'verify-1' });
+    workers.message(id, 'Why this way?');
+
+    setting = { on: false, mode: 'manual' };
+    void workers.codeReviewsChanged(true);
+    expect(JSON.parse(board.row(id).detail!)).toMatchObject({ reviewSettingChanged: true });
+    workers.shutdown();
+    reviewing('manual', false);
+    workers.resumeAll();
+    await until(() => reviewers().length === 3);
+    const resumed = reviewers()[2]!;
+    expect(resumed.spec.resume).toBe('verify-1');
+    await until(() => worker().inbox.length > 0);
+    expect(resumed.closed).toBe(false);
+
+    worker().emit({ type: 'text', text: 'Because the export runs once.' });
+    worker().emit({ type: 'idle' });
+    await until(() => resumed.closed);
+    await until(() => board.item(id)!.review?.codeReview?.state !== 'running');
     expect(JSON.parse(board.row(id).detail!)).not.toHaveProperty('reviewSettingChanged');
   });
 

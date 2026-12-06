@@ -18,8 +18,9 @@ made and raises any flaws it finds, each with a severity level.
 
 A review at work when Seismic restarts pauses for the restart and goes on after it. Turning "Code
 reviews" off in the project settings stops a review at work; if the card's worker is answering your
-words at that moment, the review stops once the worker has answered. The card keeps the review's
-items either way.
+words at that moment, the review stops once the worker has answered. The same holds for reviews
+turned off just before Seismic restarts, or while it is not running: the review stops after the
+start. The card keeps the review's items either way.
 
 ## Goal
 

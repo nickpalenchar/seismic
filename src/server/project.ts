@@ -377,6 +377,7 @@ export class ProjectRuntime {
         })
         .filter((p) => p.hosts.length),
     );
+    this.catchUpReviewSetting();
     for (const r of this.repos) r.workers.resumeAll();
     const koordinator = (this.koordinator = new Koordinator({
       board,
@@ -1039,6 +1040,22 @@ export class ProjectRuntime {
     if (r.adapter.land === 'pr' || this.board.items().some((i) => (i.state === 'inPr' || (i.review?.contribution && !finished(i.state))) && i.repo === r.ref.id)) this.watchPrs(r);
   }
 
+  /**
+   * The "Code reviews" setting differs from the one the cards last took in (stored with the
+   * project): the owner changed it, while Seismic ran or while it was down. The cards hear of it as
+   * a change, all in one step with storing the new one, so a restart before a pass reaches a card
+   * loses nothing: the cards keep their mark, or the stored setting is still the one before.
+   */
+  private catchUpReviewSetting(): void {
+    const now = JSON.stringify(this.settings().codeReviews);
+    const was = this.deps.store.settings.get(this.id, 'code_reviews');
+    if (was === now) return;
+    this.deps.store.transaction(() => {
+      if (was !== null) for (const r of this.repos) (r.workers.holdAutoReviews(), void r.workers.codeReviewsChanged(true));
+      this.deps.store.settings.set(this.id, 'code_reviews', now);
+    });
+  }
+
   /** Watches the repository's pull requests, unless it does already. */
   private watchPrs(r: Repo) {
     if (!this.deps.watch || r.prs) return;
@@ -1083,7 +1100,6 @@ export class ProjectRuntime {
       console.error(`Seismic: the new configuration of the project ${this.id} does not resolve; it runs on as it was: ${messageOf(e)}`);
       return;
     }
-    const reviewsBefore = JSON.stringify(this.settings().codeReviews);
     const archiveBefore = this.settings().archive;
     const feedbackBefore = this.settings().modelFeedback;
     this.config = resolved.config;
@@ -1129,7 +1145,7 @@ export class ProjectRuntime {
     if (this.settings().modelFeedback !== feedbackBefore) this.configChanged();
     else if (this.settings().archive !== archiveBefore) this.board.changed();
     
-    if (JSON.stringify(this.settings().codeReviews) !== reviewsBefore) for (const r of this.repos) (r.workers.holdAutoReviews(), void r.workers.codeReviewsChanged(true));
+    this.catchUpReviewSetting();
     return this.settingsChanged();
   }
 

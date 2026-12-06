@@ -8,6 +8,7 @@ import { AGENT_DEFAULTS, type CardAction, type RepoConfig, type RepoSettings } f
 import type { BadRequest, StoredContribution } from '../board';
 import { Projects, ProjectRuntime, startProjects, withCheckout } from '../project';
 import { Store } from '../store';
+import { WorkerSupervisor } from '../workerSupervisor/workerSupervisor';
 import { readShared } from '../../adapters';
 import { commandsOf } from '../trust';
 import { artifact, FakeRuntime, gitRepo, heard, identify, noForge, until } from './helpers/testing';
@@ -436,6 +437,35 @@ test('turning code reviews off reaches the workers as a change of the setting; a
   expect(calls).toEqual([[true]]);
   await project.apply({ name: 'Q', codeReviews: { on: false, mode: 'manual' }, suggestCards: false, repos: [{ path: web }] });
   expect(calls).toEqual([[true]]);
+});
+
+test('code reviews turned off while Seismic was down, or before the new setting reached the project, reach the workers as a change at the start', () => {
+  fresh();
+  const web = repo('web', 'Web');
+  project.shutdown();
+  const shared = new Store(':memory:');
+  const start = (on: boolean) => (project = new ProjectRuntime({ name: 'Q', codeReviews: { on, mode: 'manual' }, repos: [{ path: web }] }, { store: shared, home: dir, runtime: new FakeRuntime(), forge: noForge }));
+  const calls: unknown[][] = [];
+  const changed = WorkerSupervisor.prototype.codeReviewsChanged;
+  WorkerSupervisor.prototype.codeReviewsChanged = function (...a) {
+    calls.push(a);
+    return changed.apply(this, a);
+  };
+  try {
+    start(true);
+    expect(calls.filter((a) => a[0] === true)).toEqual([]);
+    project.shutdown();
+    start(true);
+    expect(calls.filter((a) => a[0] === true)).toEqual([]);
+    project.shutdown();
+    start(false);
+    expect(calls.filter((a) => a[0] === true)).toEqual([[true]]);
+    project.shutdown();
+    start(false);
+    expect(calls.filter((a) => a[0] === true)).toEqual([[true]]);
+  } finally {
+    WorkerSupervisor.prototype.codeReviewsChanged = changed;
+  }
 });
 
 test("a project without a name is named after its repository; a project that does not start leaves the others running", () => {

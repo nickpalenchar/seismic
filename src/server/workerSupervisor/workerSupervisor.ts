@@ -1590,11 +1590,14 @@ export class WorkerSupervisor {
    * cards still at work or planned follow the setting when they hand over. Only `settingChanged`
    * (the owner changed it just now) stops a review at work where the project reviews no more: at a
    * start, or once a worker took in the owner's words, the setting is what it was, and a review
-   * running then (one verifying fixes, which starts whatever the setting) goes on.
+   * running then (one verifying fixes, which starts whatever the setting) goes on. The change is
+   * marked on each card waiting for approval at once, before the pass waits on anything, so a
+   * restart midway or a worker still taking in the owner's words does not lose it: whichever pass
+   * catches the card up next applies it.
    */
   codeReviewsChanged(settingChanged = false): Promise<void> {
-    
-    return (this.catchingUp = this.catchingUp.then(() => this.catchUpCodeReviews(settingChanged)));
+    if (settingChanged) this.markSettingChange();
+    return (this.catchingUp = this.catchingUp.then(() => this.catchUpCodeReviews()));
   }
 
   private catchingUp: Promise<void> = Promise.resolve();
@@ -1610,25 +1613,22 @@ export class WorkerSupervisor {
   }
 
 
-  private async catchUpCodeReviews(settingChanged: boolean): Promise<void> {
+  private async catchUpCodeReviews(): Promise<void> {
     for (const i of this.o.board.items()) {
       if (i.kind !== 'task' || (this.o.repo && i.repo !== this.o.repo)) continue;
+      
+      if (this.shut) return;
       try {
-        if (!this.catchable(i.id)) {
-          if (settingChanged) this.keepSettingChange(i.id);
-          continue;
-        }
+        if (!this.catchable(i.id)) continue;
         const work = await this.o.workstations.hasWork(i.id);
-
-        if (!this.catchable(i.id)) {
-          if (settingChanged) this.keepSettingChange(i.id);
-          continue;
-        }
+        
+        if (this.shut) return;
+        if (!this.catchable(i.id)) continue;
+        const changed = this.takeSettingChange(i.id);
         const e = this.o.board.events(i.id).findLast((x) => x.kind === 'review' && x.author === 'worker');
         if (!e) continue;
         const mode = this.reviewModeOf(this.o.board.row(i.id), work);
-        const changed = this.takeSettingChange(i.id) || settingChanged;
-
+        
         if (!mode && this.o.codeReviews?.().on) continue;
         this.reviews.applyMode(i.id, e.id, mode, changed);
       } catch (err) {
@@ -1638,20 +1638,22 @@ export class WorkerSupervisor {
   }
 
   /**
-   * The owner changed the "Code reviews" setting while the card's worker takes in their words: the
-   * pass once it has (`answerTaken`) applies it as a change, so a review at work stops where the
-   * project reviews no more. Kept with the card, across a restart; a new handover follows the
-   * setting by itself, and its fresh detail drops the mark.
+   * The owner changed the "Code reviews" setting: each card whose handover waits for their approval
+   * keeps that with it (in its detail, across a restart) until a pass catches it up and applies it
+   * as a change (`takeSettingChange`). A new handover follows the setting by itself, and its fresh
+   * detail drops the mark.
    */
-  private keepSettingChange(cardId: string): void {
-    const i = this.o.board.item(cardId);
-    if (!i || !answering(i)) return;
-    const row = this.o.board.row(cardId);
-    const detail = row.detail ? (JSON.parse(row.detail) as Record<string, unknown>) : {};
-    if (!detail.reviewSettingChanged) this.o.board.work(cardId, { detail: JSON.stringify({ ...detail, reviewSettingChanged: true }) });
+  private markSettingChange(): void {
+    for (const i of this.o.board.items()) {
+      if (i.kind !== 'task' || (this.o.repo && i.repo !== this.o.repo) || !handedOver(i) || i.state !== 'waiting') continue;
+      const row = this.o.board.row(i.id);
+      if (row.approved_at) continue;
+      const detail = row.detail ? (JSON.parse(row.detail) as Record<string, unknown>) : {};
+      if (!detail.reviewSettingChanged) this.o.board.work(i.id, { detail: JSON.stringify({ ...detail, reviewSettingChanged: true }) });
+    }
   }
 
-  /** Whether the card kept a change of the setting (`keepSettingChange`), which this takes off it. */
+  /** Whether the card kept a change of the setting (`markSettingChange`), which this takes off it. */
   private takeSettingChange(cardId: string): boolean {
     const { detail } = this.o.board.row(cardId);
     if (!detail) return false;
