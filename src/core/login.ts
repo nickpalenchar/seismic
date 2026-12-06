@@ -9,3 +9,10 @@
 export function claudeLoginFailed(message: string): boolean {
   return /\brun [`"“]?\/login\b|\bclaude auth login\b|\bfailed to authenticate(?:: oauth\b|\. api error: 401\b)|\bclaude code process exited with code \d+\. stderr:[^]*\bnot logged in\b/i.test(message);
 }
+
+export interface ClaudeLoginView {
+  sessionId?: string;
+  output: string;
+  running: boolean;
+  canSaveToken?: true;
+}

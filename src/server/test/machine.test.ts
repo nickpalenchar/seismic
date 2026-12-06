@@ -70,20 +70,20 @@ describe('what Seismic needs on this machine', () => {
   test('interactive Claude login accepts only a response, with no shell access', async () => {
     fake('claude', 'case "$1" in --version) echo "2.1.300 (Claude Code)";; auth) if [ "$2" = status ]; then echo \'{"loggedIn":false}\'; else echo "Visit https://claude.ai/oauth/authorize?test=1"; read answer; echo "Received $answer"; fi;; esac');
     const machine = setup();
-    expect((await machine.interactiveClaudeLogin('local', 'start')).running).toBe(true);
-    await Bun.sleep(100);
-    expect((await machine.interactiveClaudeLogin('local', 'status')).output).toContain('https://claude.ai/oauth/authorize?test=1');
-    await expect(machine.interactiveClaudeLogin('local', 'input', 'x\nwhoami')).rejects.toThrow();
-    await machine.interactiveClaudeLogin('local', 'input', 'example-code');
-    await Bun.sleep(100);
-    expect(await machine.interactiveClaudeLogin('local', 'status')).toMatchObject({ running: false });
-    expect((await machine.interactiveClaudeLogin('local', 'status')).output).toContain('Received example-code');
-    expect(await machine.interactiveClaudeLogin('local', 'stop')).toEqual({ output: '', running: false });
+    const started = await machine.interactiveClaudeLogin('local', 'start');
+    expect(started.running).toBe(true);
+    const act = (action: string, input?: string) => machine.interactiveClaudeLogin('local', action, input, false, started.sessionId);
+    await until(async () => (await act('status')).output.includes('https://claude.ai/oauth/authorize?test=1'));
+    await expect(act('input', 'x\nwhoami')).rejects.toThrow();
+    await act('input', 'example-code');
+    await until(async () => !(await act('status')).running);
+    expect((await act('status')).output).toContain('Received example-code');
+    expect(await act('stop')).toEqual({ output: '', running: false });
   });
 
   test('only the paired device renewing a Claude token can read the session until it saves the token', async () => {
     const token = 'example-renewal-token';
-    fake('claude', `case "$1" in --version) echo "2.1.300 (Claude Code)";; auth) echo '{"loggedIn":true}';; setup-token) echo "Paste code"; read answer; echo "${token}";; esac`);
+    fake('claude', `case "$1 $2" in "--version ") echo "2.1.300 (Claude Code)";; "auth status") echo '{"loggedIn":true}';; "auth login") echo "Ordinary sign-in"; read answer;; "setup-token ") echo "Paste code"; read answer; echo "${token}";; esac`);
     const machine = setup();
     saveRemote(home, { remote: { via: 'hosts', hosts: ['localhost'] } });
     const access = new Access({ store, home });
@@ -115,36 +115,107 @@ describe('what Seismic needs on this machine', () => {
     };
     const idle = { login: { output: '', running: false } };
     let first: string | undefined;
+    let sessionId: string | undefined;
     try {
       first = await pair();
       const second = await pair();
       expect((await request(loginPath)).status).toBe(401);
-      expect(await (await request(loginPath, first, { action: 'start', token: true })).json()).toMatchObject({ login: { running: true } });
+      const original = await (await request(loginPath, first, { action: 'start' })).json();
+      await until(async () => (await (await request(`${loginPath}?sessionId=${original.login.sessionId}`, first)).json()).login.output.includes('Ordinary sign-in'));
+      const started = await (await request(loginPath, first, { action: 'start', token: true })).json();
+      sessionId = started.login.sessionId;
+      expect(typeof sessionId).toBe('string');
+      expect(started.login.running).toBe(true);
+      const statusPath = `${loginPath}?sessionId=${sessionId}`;
+      const obsolete = original.login.sessionId;
+      expect(obsolete).not.toBe(sessionId);
+      expect(await (await request(`${loginPath}?sessionId=${obsolete}`, first)).json()).toEqual(idle);
+      expect(await (await request(loginPath, first, { action: 'status', sessionId: obsolete })).json()).toEqual(idle);
+      expect((await request(loginPath, first, { action: 'input', input: 'stale-code', sessionId: obsolete })).status).toBe(400);
+      expect((await request(loginPath, first, { action: 'input', input: 'unscoped-code' })).status).toBe(400);
+      expect(await (await request(loginPath, first, { action: 'stop', sessionId: obsolete })).json()).toEqual(idle);
+      expect((await request('/api/v1/machine/token', first, { token, sessionId: obsolete })).status).toBe(400);
+      expect(await (await request(loginPath, first)).json()).toEqual(idle);
       expect(await (await request(loginPath, second, { action: 'start', token: true })).json()).toMatchObject({ code: 'claudeLoginBusy' });
       expect(await (await request(loginPath, second, { action: 'status' })).json()).toEqual(idle);
-      expect((await request(loginPath, second, { action: 'input', input: 'other-code' })).status).toBe(400);
-      expect(await (await request(loginPath, second, { action: 'stop' })).json()).toEqual(idle);
-      await until(async () => (await (await request(loginPath, first)).json()).login.output.includes('Paste code'));
-      expect((await request(loginPath, first, { action: 'input', input: 'example-code' })).ok).toBe(true);
-      await until(async () => !(await (await request(loginPath, first)).json()).login.running);
-      const finished = await request(loginPath, first);
+      expect((await request(loginPath, second, { action: 'input', input: 'other-code', sessionId })).status).toBe(400);
+      expect(await (await request(loginPath, second, { action: 'stop', sessionId })).json()).toEqual(idle);
+      await until(async () => {
+        const { login } = await (await request(statusPath, first)).json();
+        expect(login).toMatchObject({ sessionId, running: true });
+        return login.output.includes('Paste code');
+      });
+      expect((await request(loginPath, first, { action: 'input', input: 'example-code', sessionId })).ok).toBe(true);
+      await until(async () => !(await (await request(statusPath, first)).json()).login.running);
+      const finished = await request(statusPath, first);
       expect(finished.headers.get('cache-control')).toBe('no-store');
       expect((await finished.json()).login.output).toContain(token);
-      expect(await (await request(loginPath, second)).json()).toEqual(idle);
-      expect(await (await request(loginPath, second, { action: 'status' })).json()).toEqual(idle);
+      expect(await (await request(statusPath, second)).json()).toEqual(idle);
+      expect(await (await request(loginPath, second, { action: 'status', sessionId })).json()).toEqual(idle);
       for (const renewal of [false, true]) {
         expect(await (await request(loginPath, second, { action: 'start', token: renewal })).json()).toMatchObject({ code: 'claudeTokenPending' });
       }
       expect((await request('/api/v1/machine/token', second, { token: 'manually-created-token' })).status).toBe(204);
-      expect((await (await request(loginPath, first)).json()).login.output).toContain(token);
-      expect((await request('/api/v1/machine/token', first, { token })).status).toBe(204);
-      expect(await (await request(loginPath, first)).json()).toEqual(idle);
+      expect((await (await request(`${loginPath}?token=1`, first)).json()).login.output).toContain(token);
+      expect((await request('/api/v1/machine/token', first, { token, sessionId })).status).toBe(204);
+      expect(await (await request(statusPath, first)).json()).toEqual(idle);
       expect(await (await request(loginPath, second)).json()).toEqual(idle);
-      expect(await (await request(loginPath, second, { action: 'start', token: true })).json()).toMatchObject({ login: { running: true } });
-      await request(loginPath, second, { action: 'stop' });
+      const next = await (await request(loginPath, second, { action: 'start', token: true })).json();
+      expect(next).toMatchObject({ login: { running: true } });
+      await request(loginPath, second, { action: 'stop', sessionId: next.login.sessionId });
     } finally {
-      if (first) await request(loginPath, first, { action: 'stop' });
+      if (first && sessionId) await request(loginPath, first, { action: 'stop', sessionId });
       server.stop(true);
+    }
+  });
+
+  test('a renewal waits for terminal EOF and saves a wrapped token from the original session', async () => {
+    const token = `sk-ant-oat01-${'demo-aB02_'.repeat(23)}`;
+    fake('claude', `case "$1" in
+      --version) echo "2.1.300 (Claude Code)";;
+      auth) echo '{"loggedIn":true}';;
+      setup-token) printf 'Your OAuth token (valid for 1 year):\\n\\n\\033[33m%s\\n  %s\\n  %s\\033[0m\\n\\nStore this token securely.\\n' '${token.slice(0, 80)}' '${token.slice(80, 160)}' '${token.slice(160)}';;
+    esac`);
+    const machine = setup();
+    const spawn = Bun.spawn;
+    const queued: (() => void)[] = [];
+    let exited: Promise<number> | undefined;
+    let eof = false;
+    const holdTerminal = spyOn(Bun, 'spawn').mockImplementation(((argv: string[], options: Parameters<typeof Bun.spawn>[1]) => {
+      const terminal = options?.terminal;
+      if (!terminal || terminal instanceof Bun.Terminal) return spawn(argv, options);
+      const child = spawn(argv, { ...options, terminal: {
+        ...terminal,
+        data: (pty, bytes) => queued.push(() => terminal.data?.(pty, bytes.slice())),
+        exit: (pty, code, signal) => {
+          queued.push(() => terminal.exit?.(pty, code, signal));
+          eof = true;
+        },
+      } });
+      exited = child.exited;
+      return child;
+    }) as typeof Bun.spawn);
+    let sessionId: string | undefined;
+    try {
+      sessionId = (await machine.interactiveClaudeLogin('local', 'start', undefined, true)).sessionId;
+      expect(await exited).toBe(0);
+      await until(() => eof);
+      const status = () => machine.interactiveClaudeLogin('local', 'status', undefined, true, sessionId);
+      expect(await status()).toMatchObject({ output: '', running: true });
+      expect(() => machine.saveToken('local', { sessionId })).toThrow();
+      queued.forEach((callback) => callback());
+      await until(async () => !(await status()).running);
+      expect(await status()).toMatchObject({ canSaveToken: true });
+      const reopened = await machine.interactiveClaudeLogin('local', 'status', undefined, true);
+      expect(reopened).toMatchObject({ sessionId, canSaveToken: true });
+      expect(await machine.interactiveClaudeLogin('local', 'start', undefined, true)).toMatchObject({ sessionId, canSaveToken: true });
+      expect(() => machine.saveToken('device:other', { sessionId })).toThrow();
+      machine.saveToken('local', { sessionId });
+      expect(claudeToken(home, {})).toBe(token);
+      expect(await status()).toEqual({ output: '', running: false });
+    } finally {
+      holdTerminal.mockRestore();
+      await machine.interactiveClaudeLogin('local', 'stop', undefined, true, sessionId);
     }
   });
 
@@ -161,7 +232,7 @@ describe('what Seismic needs on this machine', () => {
       const first = machine.interactiveClaudeLogin('device:first', 'start', undefined, true);
       await expect(machine.interactiveClaudeLogin('device:second', 'start', undefined, true)).rejects.toMatchObject({ code: 'claudeLoginBusy' });
       await first;
-      const status = () => machine.interactiveClaudeLogin('device:first', 'status');
+      const status = () => machine.interactiveClaudeLogin('device:first', 'status', undefined, true);
       await until(async () => !(await status()).running);
       expect((await status()).output).toContain('example-renewal-token');
       expect(expire).toBeDefined();
@@ -170,8 +241,8 @@ describe('what Seismic needs on this machine', () => {
       expect((await machine.interactiveClaudeLogin('device:second', 'start', undefined, true)).running).toBe(true);
     } finally {
       timer.mockRestore();
-      await machine.interactiveClaudeLogin('device:first', 'stop');
-      await machine.interactiveClaudeLogin('device:second', 'stop');
+      const second = await machine.interactiveClaudeLogin('device:second', 'status', undefined, true);
+      await machine.interactiveClaudeLogin('device:second', 'stop', undefined, true, second.sessionId);
     }
   });
 
@@ -179,10 +250,13 @@ describe('what Seismic needs on this machine', () => {
     fake('claude', 'case "$1" in --version) echo "2.1.300 (Claude Code)";; auth) echo \'{"loggedIn":true}\';; setup-token) echo "$$" >> "$HOME/starts"; echo "Paste code"; read answer;; esac');
     const machine = setup();
     const starts = join(home, 'starts');
-    const login = (action: 'start' | 'status' | 'stop') => machine.interactiveClaudeLogin('local', action, undefined, true);
+    let sessionId: string | undefined;
+    const login = (action: 'start' | 'status' | 'stop') => machine.interactiveClaudeLogin('local', action, undefined, true, sessionId);
     try {
       const results = await Promise.all([login('start'), login('start')]);
       expect(results.every((view) => view.running)).toBe(true);
+      sessionId = results[0]!.sessionId;
+      expect(results[1]!.sessionId).toBe(sessionId);
       await until(async () => (await login('status')).output.includes('Paste code'));
       const pids = readFileSync(starts, 'utf8').trim().split('\n').map(Number);
       expect(pids).toHaveLength(1);
@@ -200,7 +274,8 @@ describe('what Seismic needs on this machine', () => {
     fake('claude', 'case "$1" in --version) echo "2.1.300 (Claude Code)";; auth) echo \'{"loggedIn":true}\';; setup-token) echo "Paste code"; read answer;; esac');
     const machine = setup();
     const pending = machine.interactiveClaudeLogin('local', 'start', undefined, true);
-    await machine.interactiveClaudeLogin('local', 'stop');
+    const { sessionId } = await machine.interactiveClaudeLogin('local', 'status', undefined, true);
+    await machine.interactiveClaudeLogin('local', 'stop', undefined, true, sessionId);
     expect(await pending).toEqual({ output: '', running: false });
   });
 

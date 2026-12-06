@@ -2388,6 +2388,7 @@ export type ErrorCode =
   
   | 'setupBusy'
   | 'claudeLoginBusy'
+  | 'claudeLoginEnded'
   | 'claudeTokenPending'
   
   | 'nothingOutdated'

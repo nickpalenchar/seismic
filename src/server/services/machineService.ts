@@ -1,3 +1,4 @@
+import type { ClaudeLoginView } from '../../core/login';
 import type { FirstProject, GitSetupPreview, Harness, HarnessAvailability, MachineSectionId, MachineView, SetupFolder, SetupRepoCheck } from '../../core/types';
 import type { MachineSetup } from '../machine';
 import { NotFound } from '../notFound';
@@ -45,8 +46,8 @@ export class MachineService {
     return this.requireMachine().login(input);
   }
 
-  async interactiveClaudeLogin(caller: string, action: unknown, input?: unknown, token?: boolean): Promise<{ output: string; running: boolean }> {
-    return this.requireMachine().interactiveClaudeLogin(caller, action, input, token);
+  async interactiveClaudeLogin(caller: string, action: unknown, input?: unknown, token?: boolean, sessionId?: unknown): Promise<ClaudeLoginView> {
+    return this.requireMachine().interactiveClaudeLogin(caller, action, input, token, sessionId);
   }
 
   /** Saves an access token (`{ token }`). */

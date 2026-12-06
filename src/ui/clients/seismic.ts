@@ -4,6 +4,7 @@
 
 
 import type { CardDiff } from '../../core/diff';
+import type { ClaudeLoginView } from '../../core/login';
 import type { AgentSetting, Canvas, CardAction, CardEvent, Feedback, FeedbackAnswer, PlanHistory, Skill, Group, ManualAnchor, CardPatch, ChatElsewhere, ModelInfo, ConfigSaved, ConfigView, ConfigChecked, DemoSitesView, DeveloperView, SourceUpdate, GithubRepoList, GithubRepoView, NewCard, CloudPreset, DemoSettings, DemoSettingsView, DemoVoiceCheck, FirstProject, GitSetupPreview, MachineItem, MachineSectionId, MachineView, SetupFolder, SetupRepoCheck, VoiceSetupView, ProjectDemoSiteState, ProjectReposView, RepoConfig, ProjectSettings, ProjectSettingsView, Harness, HarnessAvailability, RepoTrust, SettingsShared, AccessView, AwayView, Pairing, RemoteSetting, Item, OwnerSetting, OwnerSettingChanges, OwnerSettingViews, ProjectConfig } from '../../core/types';
 import type { SetupCheck } from '../../../plugin/skills/demo/lib/setup';
 import { type AddSiteInput, agentSettingsSaved, call, send, cardBack, cardRemoved, cardSaved, projectOf, shownProject, snapshotsOf } from '../api';
@@ -314,13 +315,18 @@ export const installMachineItem = async (section: MachineSectionId, id: MachineI
 export const loginMachineItem = async (section: MachineSectionId, id: MachineItem['id'], token?: boolean): Promise<{ opened: boolean; command: string }> =>
   (await call<{ login: { opened: boolean; command: string } }>('POST', '/api/v1/machine/login', { section, id, ...(token ? { token } : {}) }, false, TIMEOUT_MS)).login;
 
-export type ClaudeLoginView = { output: string; running: boolean };
-export const interactiveClaudeLogin = async (action: 'start' | 'status' | 'input' | 'stop', input?: string, token = false): Promise<ClaudeLoginView> =>
-  (await call<{ login: ClaudeLoginView }>(action === 'status' ? 'GET' : 'POST', '/api/v1/machine/claude-login', action === 'status' ? undefined : { action, input, token }, false, TIMEOUT_MS)).login;
+export async function interactiveClaudeLogin(action: 'start' | 'status' | 'input' | 'stop', { input, token, sessionId }: { input?: string; token?: boolean; sessionId?: string }): Promise<ClaudeLoginView> {
+  const path = '/api/v1/machine/claude-login';
+  if (action === 'status') {
+    const query = new URLSearchParams(sessionId ? { sessionId } : { token: token ? '1' : '0' });
+    return (await call<{ login: ClaudeLoginView }>('GET', `${path}?${query}`, undefined, false, TIMEOUT_MS)).login;
+  }
+  return (await call<{ login: ClaudeLoginView }>('POST', path, { action, input, token, sessionId }, false, TIMEOUT_MS)).login;
+}
 
 /** The token from `claude setup-token`, for the sessions that run on a token. */
-export const saveMachineToken = async (token: string): Promise<void> =>
-  void (await call<void>('POST', '/api/v1/machine/token', { token }, false, TIMEOUT_MS));
+export const saveMachineToken = async (input: { token?: string; sessionId?: string }): Promise<void> =>
+  void (await call<void>('POST', '/api/v1/machine/token', input, false, TIMEOUT_MS));
 
 export const saveGitIdentity = async (name: string, email: string): Promise<MachineView> =>
   (await call<{ machine: MachineView }>('POST', '/api/v1/machine/identity', { name, email }, false, TIMEOUT_MS)).machine;

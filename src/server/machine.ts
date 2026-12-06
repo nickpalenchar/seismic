@@ -16,6 +16,7 @@ import { dirname, join, resolve } from 'node:path';
 
 import sdk from '../../node_modules/@anthropic-ai/claude-agent-sdk/package.json';
 import { DOCUMENT } from '../core/files';
+import type { ClaudeLoginView } from '../core/login';
 import { blocksSaving, CLONES, firstProjectHarness, HARNESSES, HARNESS_SECTION, type Harness, type FirstProject, type MachineItem, type MachineJob, type MachineSection, type MachineSectionId, type MachineView, type SetupFolder, type SetupRepoCheck, type GitSetupPreview } from '../core/types';
 import { expandHome, readDemoSettings } from '../../plugin/skills/demo/lib/settings.ts';
 import { checkSetup, type LinuxFamily, linuxFamily, output } from '../../plugin/skills/demo/lib/setup.ts';
@@ -304,40 +305,55 @@ interface Found {
 }
 
 interface ClaudeLoginSession {
+  id: string;
   caller: string;
   token: boolean;
   output: string;
   running: boolean;
+  generatedToken?: string;
   timer: ReturnType<typeof setTimeout>;
   pty?: { process: ReturnType<typeof Bun.spawn>; terminal: Bun.Terminal };
+}
+
+/** Reads the complete token block printed by Claude, ignoring its terminal line wrapping. */
+function generatedClaudeToken(output: string): string | undefined {
+  const block = Bun.stripANSI(output).match(/Your OAuth token \(valid for [^\r\n]+\):\s*(sk-ant-oat01-[\s\w-]+?)\s*Store this token securely\./)?.[1];
+  return block?.replace(/\s/g, '');
 }
 
 export class MachineSetup {
   private claudeLogin?: ClaudeLoginSession;
 
   /** A single Claude login process whose PTY belongs to the caller who started it. */
-  async interactiveClaudeLogin(caller: string, action: unknown, input?: unknown, token = false): Promise<{ output: string; running: boolean }> {
+  async interactiveClaudeLogin(caller: string, action: unknown, input?: unknown, token = false, sessionId?: unknown): Promise<ClaudeLoginView> {
     const current = this.claudeLogin;
     const owned = current?.caller === caller ? current : undefined;
+    const selected = owned?.id === sessionId ? owned : undefined;
+    let session = selected;
     if (action === 'stop') {
-      if (owned) this.discardClaudeLogin(owned);
+      if (selected) this.discardClaudeLogin(selected);
     } else if (action === 'start') {
       if (current?.running && !owned) throw new BadRequest('claudeLoginBusy', 'A Claude login is already running on another device');
       if (current?.token && !owned) throw new BadRequest('claudeTokenPending', 'Another device still has a Claude renewal transcript');
-      if (!owned?.running || owned.token !== token) await this.startClaudeLogin(caller, token);
+      session = owned?.token === token && (owned.running || owned.generatedToken) ? owned : await this.startClaudeLogin(caller, token);
     } else if (action === 'input') {
-      if (!owned?.pty || typeof input !== 'string' || !input.trim() || input.length > 2048 || /[\x00-\x1f\x7f]/.test(input)) throw new BadRequest('invalid', 'No active login or invalid input');
-      owned.pty.terminal.write(`${input}\r`);
-    } else if (action !== 'status') throw new BadRequest('invalid', 'Unknown login action');
-    const session = this.claudeLogin?.caller === caller ? this.claudeLogin : undefined;
-    return { output: session?.output ?? '', running: session?.running ?? false };
+      if (!selected?.pty || typeof input !== 'string' || !input.trim() || input.length > 2048 || /[\x00-\x1f\x7f]/.test(input)) throw new BadRequest('invalid', 'No active login or invalid input');
+      selected.pty.terminal.write(`${input}\r`);
+    } else if (action === 'status') {
+      if (sessionId === undefined && owned?.token === token) session = owned;
+    } else throw new BadRequest('invalid', 'Unknown login action');
+    if (!session || this.claudeLogin !== session) return { output: '', running: false };
+    return { sessionId: session.id, output: session.output, running: session.running, ...(session.generatedToken && { canSaveToken: true }) };
   }
 
-  /** Reserves the session during executable discovery, before any competing request can start it. */
-  private async startClaudeLogin(caller: string, token: boolean): Promise<void> {
+  /**
+   * Reserves the session before discovery. Bun owns the spawned PTY so the writer closes at
+   * process exit and the reader can signal EOF after delivering the remaining bytes.
+   */
+  private async startClaudeLogin(caller: string, token: boolean): Promise<ClaudeLoginSession | undefined> {
     if (this.claudeLogin) this.discardClaudeLogin(this.claudeLogin);
     const session: ClaudeLoginSession = {
-      caller, token, output: '', running: true,
+      id: crypto.randomUUID(), caller, token, output: '', running: true,
       timer: setTimeout(() => this.discardClaudeLogin(session), 10 * 60_000).unref(),
     };
     this.claudeLogin = session;
@@ -347,23 +363,27 @@ export class MachineSetup {
       const login = found.logins.claudeLogin;
       if (!login) throw new BadRequest('invalid', 'Claude Code is not installed');
       const argv = token ? [login[0]!, 'setup-token'] : login;
-      const terminal = new Bun.Terminal({ cols: 100, rows: 30, data: (_, bytes) => {
-        if (this.claudeLogin === session) session.output = (session.output + new TextDecoder().decode(bytes)).slice(-16_000);
+      const decoder = new TextDecoder();
+      const drained = Promise.withResolvers<number>();
+      const process = Bun.spawn(argv, { env: this.env, windowsHide: true, terminal: {
+        cols: 100, rows: 30,
+        data: (_, bytes) => {
+          if (this.claudeLogin === session) session.output = (session.output + decoder.decode(bytes, { stream: true })).slice(-16_000);
+        },
+        exit: (_, status) => drained.resolve(status),
       } });
-      try {
-        const process = Bun.spawn(argv, { env: this.env, terminal, windowsHide: true });
-        session.pty = { process, terminal };
-        void process.exited.then((code) => {
-          if (this.claudeLogin !== session) return;
-          session.pty = undefined;
-          session.running = false;
-          session.output += `\nClaude login ${code === 0 ? 'finished' : `ended (${code})`}.`;
-          terminal.close();
-        });
-      } catch (error) {
+      const terminal = process.terminal!;
+      session.pty = { process, terminal };
+      void Promise.all([process.exited, drained.promise]).then(([code, status]) => {
+        if (this.claudeLogin !== session) return;
+        session.pty = undefined;
+        session.running = false;
+        session.output += decoder.decode();
+        if (session.token && code === 0 && status === 0) session.generatedToken = generatedClaudeToken(session.output);
+        session.output += `\nClaude login ${code !== 0 ? `ended (${code})` : status === 0 ? 'finished' : 'output was interrupted'}.`;
         terminal.close();
-        throw error;
-      }
+      });
+      return session;
     } catch (error) {
       if (this.claudeLogin === session) this.discardClaudeLogin(session);
       throw error;
@@ -374,6 +394,7 @@ export class MachineSetup {
     if (this.claudeLogin !== session) return;
     this.claudeLogin = undefined;
     session.output = '';
+    session.generatedToken = undefined;
     clearTimeout(session.timer);
     session.pty?.process.kill();
     session.pty?.terminal.close();
@@ -677,11 +698,14 @@ export class MachineSetup {
 
   /** The token the owner got from `claude setup-token`, for the sessions that run on a token. */
   saveToken(caller: string, input: unknown): { saved: true } {
-    const { token } = (input ?? {}) as { token?: unknown };
-    const value = typeof token === 'string' ? token.trim() : '';
+    const { token, sessionId } = (input ?? {}) as { token?: unknown; sessionId?: unknown };
+    const current = this.claudeLogin;
+    const renewal = current?.token && current.caller === caller && current.id === sessionId ? current : undefined;
+    if (sessionId !== undefined && !renewal) throw new BadRequest('claudeLoginEnded', 'That renewal session has ended');
+    const value = token === undefined ? renewal?.generatedToken : typeof token === 'string' ? token.trim() : undefined;
     if (!value || /\s/.test(value)) throw new BadRequest('invalid', 'not a token');
     saveClaudeToken(this.o.home, value, this.env);
-    if (this.claudeLogin?.token && this.claudeLogin.caller === caller) this.discardClaudeLogin(this.claudeLogin);
+    if (renewal) this.discardClaudeLogin(renewal);
     return { saved: true };
   }
 

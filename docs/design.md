@@ -126,7 +126,7 @@ cycling through terminals.
 - **The installed app runs the machine's Claude Code** (2026-10-07); rejected: bundling the SDK's
   binary (224 MB, proprietary, pins its version).
 - **Claude login runs as a one-purpose interactive process in Seismic** (2026-12-05): setup and reauthentication show its sign-in URL and accept a pasted response on any signed-in device. The browser can send one response to Claude Code, never a shell command or an arbitrary executable; the process expires after ten minutes. A host terminal is unnecessary for this flow.
-  The server gives the transcript and controls only to the authenticated caller that started the session, since the output can contain a reusable token. The transcript expires with the session even if Claude exits first. A renewal transcript holds its session against starts from other devices until it expires or the originating device clears it, including by saving the token.
+  The server gives the transcript and controls only to the authenticated caller that started the session, since the output can contain a reusable token. A panel discovers a session of its own mode when opened and binds subsequent reads and actions to that session. Claude's exit and PTY EOF are both required before offering the generated token for direct save. A renewal holds its session against starts from other devices until it expires or the originating device clears it.
 - **Open source under MIT, no business or cloud service for now** (2026-10-06); hosted agents ruled
   out.
 - **Agents may propose cards**; the owner decides on them.
