@@ -10,9 +10,16 @@ made and raises any flaws it finds, each with a severity level.
 
 ## Happens when
 
-- A [coding](/docs/workflows/coding/) workflow concludes, either from the initial work or after fixes
-  from a previous code review are finished, and the card is configured for automatic code reviews.
+- A [coding](/docs/workflows/coding/) workflow concludes with the initial work, and the card is
+  configured for automatic code reviews.
+- The worker hands over fixes for items of an earlier code review. A review then checks those fixes
+  by itself, whatever the project's "Code reviews" setting says, even with reviews off.
 - You click "Start Code Review" on a card whose work is complete.
+
+A review at work when Seismic restarts pauses for the restart and goes on after it. Turning "Code
+reviews" off in the project settings stops a review at work; if the card's worker is answering your
+words at that moment, the review stops once the worker has answered. The card keeps the review's
+items either way.
 
 ## Goal
 

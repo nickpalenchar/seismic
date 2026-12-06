@@ -1614,20 +1614,51 @@ export class WorkerSupervisor {
     for (const i of this.o.board.items()) {
       if (i.kind !== 'task' || (this.o.repo && i.repo !== this.o.repo)) continue;
       try {
-        if (!this.catchable(i.id)) continue;
+        if (!this.catchable(i.id)) {
+          if (settingChanged) this.keepSettingChange(i.id);
+          continue;
+        }
         const work = await this.o.workstations.hasWork(i.id);
-        
-        if (!this.catchable(i.id)) continue;
+
+        if (!this.catchable(i.id)) {
+          if (settingChanged) this.keepSettingChange(i.id);
+          continue;
+        }
         const e = this.o.board.events(i.id).findLast((x) => x.kind === 'review' && x.author === 'worker');
         if (!e) continue;
         const mode = this.reviewModeOf(this.o.board.row(i.id), work);
-        
+        const changed = this.takeSettingChange(i.id) || settingChanged;
+
         if (!mode && this.o.codeReviews?.().on) continue;
-        this.reviews.applyMode(i.id, e.id, mode, settingChanged);
+        this.reviews.applyMode(i.id, e.id, mode, changed);
       } catch (err) {
         console.error(`Seismic: the code review setting did not reach card ${i.id}: ${err instanceof Error ? err.message : err}`);
       }
     }
+  }
+
+  /**
+   * The owner changed the "Code reviews" setting while the card's worker takes in their words: the
+   * pass once it has (`answerTaken`) applies it as a change, so a review at work stops where the
+   * project reviews no more. Kept with the card, across a restart; a new handover follows the
+   * setting by itself, and its fresh detail drops the mark.
+   */
+  private keepSettingChange(cardId: string): void {
+    const i = this.o.board.item(cardId);
+    if (!i || !answering(i)) return;
+    const row = this.o.board.row(cardId);
+    const detail = row.detail ? (JSON.parse(row.detail) as Record<string, unknown>) : {};
+    if (!detail.reviewSettingChanged) this.o.board.work(cardId, { detail: JSON.stringify({ ...detail, reviewSettingChanged: true }) });
+  }
+
+  /** Whether the card kept a change of the setting (`keepSettingChange`), which this takes off it. */
+  private takeSettingChange(cardId: string): boolean {
+    const { detail } = this.o.board.row(cardId);
+    if (!detail) return false;
+    const { reviewSettingChanged, ...rest } = JSON.parse(detail) as Record<string, unknown>;
+    if (!reviewSettingChanged) return false;
+    this.o.board.work(cardId, { detail: JSON.stringify(rest) });
+    return true;
   }
 
   /** Whether the card waits for the owner's approval of a handover, and its worker is not taking in the owner's words (it hands over again). */

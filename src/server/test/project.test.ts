@@ -423,6 +423,21 @@ test('model feedback is asked for while the project has it on, and turning it on
   expect(project.board.asksFeedback()).toBe(false);
 });
 
+test('turning code reviews off reaches the workers as a change of the setting; a configuration that keeps it does not', async () => {
+  fresh();
+  const web = repo('web', 'Web');
+  project.shutdown();
+  project = new ProjectRuntime({ name: 'Q', codeReviews: { on: true, mode: 'manual' }, repos: [{ path: web }] }, { store: new Store(':memory:'), home: dir, runtime: new FakeRuntime(), forge: noForge });
+  const workers = project.repos[0]!.workers;
+  const calls: unknown[][] = [];
+  const changed = workers.codeReviewsChanged.bind(workers);
+  workers.codeReviewsChanged = (...a) => (calls.push(a), changed(...a));
+  await project.apply({ name: 'Q', codeReviews: { on: false, mode: 'manual' }, repos: [{ path: web }] });
+  expect(calls).toEqual([[true]]);
+  await project.apply({ name: 'Q', codeReviews: { on: false, mode: 'manual' }, suggestCards: false, repos: [{ path: web }] });
+  expect(calls).toEqual([[true]]);
+});
+
 test("a project without a name is named after its repository; a project that does not start leaves the others running", () => {
   project.shutdown();
   const store = new Store(':memory:');

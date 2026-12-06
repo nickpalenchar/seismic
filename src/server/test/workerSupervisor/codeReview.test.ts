@@ -1042,13 +1042,44 @@ describe('code reviews', () => {
     await review(id, resumed, [], [{ number: 1, fixed: true }]);
     expect(statuses(id)).toEqual(['fixed', 'raised', 'raised']);
 
+    setting = { on: true, mode: 'manual' };
+    await workers.codeReviewsChanged(true);
     workers.message(id, '', [], false, undefined, undefined, { 2: 'self' });
     await handOver(id, 'fix2.ts');
     await until(() => reviewers().length === 4);
+    setting = { on: false, mode: 'manual' };
     await workers.codeReviewsChanged(true);
     expect(reviewers()[3]!.closed).toBe(true);
     expect(board.item(id)!.review?.codeReview).toMatchObject({ mode: 'manual' });
     expect(board.item(id)!.review?.codeReview?.state).not.toBe('running');
+  });
+
+  test('reviews turned off while the worker takes in the owner\'s words stop the review at work once it has', async () => {
+    reviewing('manual');
+    const id = await started();
+    await handOver(id, 'export.ts');
+    await until(() => !!board.item(id)!.review?.codeReview);
+    workers.startCodeReview(id);
+    await until(() => reviewers().length === 1);
+    await review(id, reviewers()[0]!);
+    workers.message(id, '', [], false, undefined, undefined, { 1: 'self' });
+    await handOver(id, 'fix.ts');
+    await until(() => reviewers().length === 2);
+
+    workers.message(id, 'Why this way?');
+    expect(board.item(id)!.review?.answering).toBe(true);
+    setting = { on: false, mode: 'manual' };
+    await workers.codeReviewsChanged(true);
+    expect(reviewers()[1]!.closed).toBe(false);
+
+    worker().emit({ type: 'text', text: 'Because the export runs once.' });
+    worker().emit({ type: 'idle' });
+    await until(() => !board.item(id)!.review?.answering);
+    await workers.codeReviewsChanged();
+    expect(reviewers()[1]!.closed).toBe(true);
+    expect(board.item(id)!.review?.codeReview).toMatchObject({ mode: 'manual' });
+    expect(board.item(id)!.review?.codeReview?.state).not.toBe('running');
+    expect(JSON.parse(board.row(id).detail!)).not.toHaveProperty('reviewSettingChanged');
   });
 
   test('a manually started review is pending immediately and resumes after restart', async () => {

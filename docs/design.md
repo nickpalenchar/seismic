@@ -177,7 +177,9 @@ cycling through terminals.
   handover that resubmits them starts the review by itself (2026-11-18); only a review of new work
   waits for "Start code review". Only the owner turning the setting off stops a review at work;
   Seismic re-applying the setting (at its start, after a worker took in the owner's words) leaves
-  it running (2026-12-05), since a verifying review runs whatever the setting says.
+  it running (2026-12-05), since a verifying review runs whatever the setting says. A change made
+  while the card's worker takes in the owner's words is kept with the card and applied as a change
+  once it has.
   Card approval stays available with raised or reopened findings (2026-11-20), so the owner can
   proceed with the handover without deciding each finding. The approval dialog warns that the
   findings will stay unanswered and any unsent choices will be dropped. If approval also ends
