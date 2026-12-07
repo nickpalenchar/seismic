@@ -198,8 +198,8 @@ export class CodeReviews {
    * Whether the card's review at work (running, or about to start) began before the owner turned
    * code reviews off, while they are off: it stops wherever Seismic meets it next (a catch-up of the
    * setting, a handover, a restart, its start), however often, so nothing has to remember that it
-   * should. A record without the time its pending start was asked for (from before it was kept)
-   * goes on.
+   * should. A pending record without the time its start was asked for (from before it was kept)
+   * counts as asked for before any switch-off, and stops.
    */
   private outlived(c: StoredCodeReview | null): boolean {
     if (!c) return false;
@@ -548,6 +548,8 @@ export class CodeReviews {
     const ws = row.workstation;
     const diff = ws && !resume ? await this.o.workstations.diff(cardId, true).catch(() => null) : null;
     if (this.running.get(cardId)?.run !== run) return;
+    
+    if (this.outlived(codeReviewOf(b.row(cardId)))) return this.stopForOff(cardId);
     const items = this.items(cardId);
     
     const stored = codeReviewOf(b.row(cardId))?.review;

@@ -1163,6 +1163,48 @@ describe('code reviews', () => {
     expect(statuses(id)).toEqual(['underReview', 'fixed', 'raised']);
   });
 
+  test('reviews turned off while the reviewer\'s diff loads keep the reviewer from starting; a fix resubmitted meanwhile is verified at its handover', async () => {
+    reviewing('manual');
+    const id = await started();
+    await handOver(id, 'export.ts');
+    await until(() => !!board.item(id)!.review?.codeReview);
+    workers.startCodeReview(id);
+    await until(() => reviewers().length === 1);
+    await review(id, reviewers()[0]!);
+    workers.message(id, '', [], false, undefined, undefined, { 1: 'self' });
+    
+    const diff = spaces.diff.bind(spaces);
+    let release!: () => void;
+    const loaded = new Promise<void>((r) => (release = r));
+    let asked = false;
+    
+    spaces.diff = async (...a: Parameters<typeof diff>) => {
+      if (a[1] !== true || !new Error().stack?.includes('codeReview.ts')) return diff(...a);
+      asked = true;
+      await loaded;
+      spaces.diff = diff;
+      return diff(...a);
+    };
+    await handOver(id, 'fix.ts');
+    await until(() => asked);
+    expect(board.item(id)!.review?.codeReview?.state).toBe('running');
+    
+    workers.message(id, '', [], false, undefined, undefined, { 2: 'self' });
+    await turnOff();
+    await worker().call('resubmit_review_item', { items: [{ number: 2 }] });
+    release();
+    await until(() => board.item(id)!.review?.codeReview?.state !== 'running');
+    await new Promise((r) => setTimeout(r, 30));
+    expect(reviewers()).toHaveLength(1);
+    expect(board.row(id).review?.codeReview?.stopped).toEqual([1]);
+    
+    await worker().call('ready_for_review', { summary: 'Fixed the race too.', demo: artifact() });
+    worker().emit({ type: 'idle' });
+    await until(() => reviewers().length === 2);
+    await review(id, reviewers()[1]!, [], [{ number: 2, fixed: true }]);
+    expect(statuses(id)).toEqual(['underReview', 'fixed', 'raised']);
+  });
+
   test('reviews turned off while a handover of a fix waits for Git stop its verification, and its item waits for "Start code review"', async () => {
     reviewing('manual');
     const id = await started();
