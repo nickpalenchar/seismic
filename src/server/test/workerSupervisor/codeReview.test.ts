@@ -1114,6 +1114,16 @@ describe('code reviews', () => {
     expect(reviewers()).toHaveLength(2);
     expect(statuses(id)).toEqual(['underReview', 'raised', 'raised']);
     
+    workers.message(id, 'Note what you checked.');
+    expect(await worker().call('resubmit_review_item', { items: [{ number: 1, note: 'Checked the export twice.' }] })).not.toContain('refused');
+    await worker().call('ready_for_review', { summary: 'Noted.', demo: artifact() });
+    worker().emit({ type: 'idle' });
+    await until(() => !board.item(id)!.review?.answering);
+    await workers.codeReviewsChanged();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(reviewers()).toHaveLength(2);
+    expect(itemsOf(id)[0]!.log.at(-1)).toMatchObject({ from: 'underReview', to: 'underReview', note: 'Checked the export twice.' });
+    
     workers.startCodeReview(id);
     await until(() => reviewers().length === 3);
     await review(id, reviewers()[2]!, [], [{ number: 1, fixed: true }]);
@@ -1140,12 +1150,33 @@ describe('code reviews', () => {
     const off = offSince;
     reviewing('manual', false);
     offSince = off;
+    const resumedBefore = board.events(id).filter((e) => e.text === board.t.worker.codeReviewResumed).length;
     workers.resumeAll();
     await until(() => board.item(id)!.review?.codeReview?.state !== 'running');
     await workers.codeReviewsChanged();
     expect(reviewers()).toHaveLength(2);
+    expect(board.events(id).filter((e) => e.text === board.t.worker.codeReviewResumed)).toHaveLength(resumedBefore);
     expect(reviewers()[1]!.closed).toBe(true);
     expect(board.item(id)!.review?.codeReview).toMatchObject({ mode: 'manual' });
+  });
+
+  test('a fix the worker resubmits while at work, before reviews are turned off, is verified by itself at its handover', async () => {
+    reviewing('manual');
+    const id = await started();
+    await handOver(id, 'export.ts');
+    await until(() => !!board.item(id)!.review?.codeReview);
+    workers.startCodeReview(id);
+    await until(() => reviewers().length === 1);
+    await review(id, reviewers()[0]!);
+    workers.message(id, '', [], false, undefined, undefined, { 1: 'self' });
+    await worker().call('resubmit_review_item', { items: [{ number: 1, note: 'Quoted the file name.' }] });
+    expect(statuses(id)[0]).toBe('underReview');
+    await turnOff();
+    await workers.codeReviewsChanged();
+    await handOver(id, 'fix.ts');
+    await until(() => reviewers().length === 2);
+    await review(id, reviewers()[1]!, [], [{ number: 1, fixed: true }]);
+    expect(statuses(id)).toEqual(['fixed', 'raised', 'raised']);
   });
 
   test('reviews turned off while a handover waits for Git keep the review it asked for from starting', async () => {

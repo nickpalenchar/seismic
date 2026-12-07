@@ -211,6 +211,8 @@ export interface StoredCodeReview {
   
   pendingAt?: string;
   
+  stopped?: number[];
+  
   runs?: number;
 }
 

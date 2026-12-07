@@ -93,6 +93,10 @@ export class CodeReviews {
       const now = codeReviewOf(this.o.board.row(i.id));
       if (now?.review?.state !== 'running') continue;
       if (this.waits(i.id)) {
+        if (this.outlived(now)) {
+          this.stopForOff(i.id);
+          continue;
+        }
         this.o.board.log(i.id, 'state', 'seismic', this.o.board.t.worker.codeReviewResumed);
         this.resume(i.id);
       } else this.finish(i.id, null, undefined, this.o.board.t.worker.codeReviewInterrupted);
@@ -118,7 +122,7 @@ export class CodeReviews {
     if (this.shut) return;
     
     if (this.outlived(codeReviewOf(this.o.board.row(cardId)))) {
-      this.cancel(cardId);
+      this.stopForOff(cardId);
       if (resumePending) return;
     }
     const had = codeReviewOf(this.o.board.row(cardId));
@@ -131,11 +135,11 @@ export class CodeReviews {
     
     const resubmitted = resumePending ? [] : this.resubmit(cardId, this.items(cardId).filter((i) => i.status === 'fixing').map((i) => ({ number: i.number })), 'worker', handover).done;
     
-    const starts = mode === 'auto' || this.items(cardId).some((i) => i.status === 'underReview');
+    const starts = mode === 'auto' || this.unverified(cardId).length > 0;
     
     const pendingId = crypto.randomUUID();
     
-    const asked = resumePending ? had?.pendingAt : mode === 'auto' ? now() : this.verifyAsked(cardId) ?? now();
+    const asked = resumePending ? had?.pendingAt : now();
     if (starts && had) {
       const { pendingStart: _, pendingAt: __, ...rest } = had;
       this.save(cardId, { ...rest, mode: resumePending ? had.mode : mode, handover, pending: true, pendingId, ...(asked ? { pendingAt: asked } : {}) });
@@ -156,11 +160,11 @@ export class CodeReviews {
       review = undefined;
     }
     
-    const unverified = this.items(cardId).some((i) => i.status === 'underReview' && !(review?.state === 'running' && review.scope?.includes(i.number)));
+    const unverified = this.unverified(cardId).some((i) => !(review?.state === 'running' && review.scope?.includes(i.number)));
     const same = !!review && !!head && review.head === head && !resubmitted.length && !unverified;
     if (review && same) review = { ...review, handover };
     const runs = current?.runs ?? (current?.review ? 1 : undefined);
-    this.save(cardId, { mode: mode === 'auto' ? current?.mode ?? mode : mode, handover, ...(runs ? { runs } : {}), ...(review ? { review } : {}) });
+    this.save(cardId, { mode: mode === 'auto' ? current?.mode ?? mode : mode, handover, ...(runs ? { runs } : {}), ...(review ? { review } : {}), ...(current?.stopped ? { stopped: current.stopped } : {}) });
     if (starts && !same) this.begin(cardId, head, asked);
   }
 
@@ -177,7 +181,7 @@ export class CodeReviews {
     if (!mode) {
       if (!had) return;
       if (this.ran(cardId, had)) {
-        if (this.outlived(had)) this.cancel(cardId);
+        if (this.outlived(had)) this.stopForOff(cardId);
         const now = codeReviewOf(this.o.board.row(cardId));
         if (now && now.mode !== 'manual') this.save(cardId, { ...now, mode: 'manual' });
         return;
@@ -207,14 +211,20 @@ export class CodeReviews {
   }
 
   /**
-   * When verifying the items under review was asked for: when the last of them went under review.
-   * A review that only verifies them counts as asked for then, however often it is put off and
-   * taken up again (a restart, a review that ended before them), so turning reviews off after that
-   * stops it for good.
+   * The owner turned code reviews off after the card's review at work was asked for: it stops, and
+   * the items it was to verify wait for "Start code review" (`stopped`, in the same save), so no
+   * handover, restart or ended review asks for their check again by itself. A fix the worker hands
+   * over later is verified by itself, as ever.
    */
-  private verifyAsked(cardId: string): string | undefined {
-    const times = this.items(cardId).filter((i) => i.status === 'underReview').map((i) => i.log.findLast((l) => l.to === 'underReview')?.at).filter((t): t is string => !!t);
-    return times.sort().at(-1);
+  private stopForOff(cardId: string): void {
+    const stopped = this.items(cardId).filter((i) => i.status === 'underReview').map((i) => i.number);
+    this.cancel(cardId, stopped);
+  }
+
+  /** The items under review that a review is to verify by itself: those a switch-off of code reviews left waiting for "Start code review" are not. */
+  private unverified(cardId: string): ReviewItem[] {
+    const stopped = codeReviewOf(this.o.board.row(cardId))?.stopped ?? [];
+    return this.items(cardId).filter((i) => i.status === 'underReview' && !stopped.includes(i.number));
   }
 
   /** Whether a review has run on the card, or is at work: its record and items are the card's for good. */
@@ -243,7 +253,7 @@ export class CodeReviews {
     if (c.pending) throw new BadRequest('notReview', 'the review is starting already');
     if (c.review?.handover === c.handover && c.review.state !== 'failed' && !this.items(cardId).some((i) => i.status === 'underReview')) throw new BadRequest('notReview', 'the latest handover is reviewed already');
     this.o.board.log(cardId, 'state', 'owner', this.o.board.t.worker.codeReviewStarted);
-    const { setting: _, ...was } = c;
+    const { setting: _, stopped: __, ...was } = c;
     const pending = { ...was, ...(setting ? { setting } : {}), pending: true as const, pendingStart: true as const, pendingId: crypto.randomUUID(), pendingAt: now() };
     this.save(cardId, pending);
     this.startPending(cardId, pending);
@@ -272,8 +282,8 @@ export class CodeReviews {
     this.o.board.log(cardId, 'state', 'owner', this.o.board.t.worker.codeReviewSkipped);
   }
 
-  /** The owner approved, or the card goes: a review still running stops, and leaves nothing. */
-  cancel(cardId: string): void {
+  /** The owner approved, or the card goes: a review still running stops, and leaves nothing. `stopped`: the items a switch-off of code reviews leaves waiting for "Start code review" (`stopForOff`). */
+  cancel(cardId: string, stopped: number[] = []): void {
     const running = this.running.has(cardId);
     this.stopSession(cardId);
     const c = this.o.board.item(cardId) ? codeReviewOf(this.o.board.row(cardId)) : null;
@@ -281,6 +291,7 @@ export class CodeReviews {
       const { pending: _, pendingStart: __, pendingId: ___, pendingAt: _____, setting: ____, review, ...rest } = c;
       if (review?.state !== 'running' && !running) Object.assign(rest, { review });
       else if (review && !rest.runs) rest.runs = 1;
+      if (stopped.length) rest.stopped = [...new Set([...(rest.stopped ?? []), ...stopped])];
       this.save(cardId, rest);
     }
   }
@@ -321,7 +332,15 @@ export class CodeReviews {
       else next = moved(next, e.number, 'underReview', who, e.note, handover !== undefined ? { handover } : {});
     }
     if (next !== items) this.setItems(cardId, next);
-    return { done: next.filter((i) => items.find((x) => x.number === i.number)?.status !== i.status), noted: next.filter((i) => noted.includes(i.number)), refused };
+    const done = next.filter((i) => items.find((x) => x.number === i.number)?.status !== i.status);
+    
+    const c = codeReviewOf(this.o.board.row(cardId));
+    if (c?.stopped?.some((n) => done.some((i) => i.number === n))) {
+      const { stopped, ...rest } = c;
+      const left = stopped.filter((n) => !done.some((i) => i.number === n));
+      this.save(cardId, { ...rest, ...(left.length ? { stopped: left } : {}) });
+    }
+    return { done, noted: next.filter((i) => noted.includes(i.number)), refused };
   }
 
   /** The worker holds an item wrong: it goes back to the owner as disputed, with why. Refuses an item the worker is not fixing. */
@@ -432,7 +451,7 @@ export class CodeReviews {
     const stored = codeReviewOf(this.o.board.row(cardId));
     if (!stored) return;
     const asked = requested ?? stored.pendingAt;
-    if (this.beforeOff(asked) || this.outlived(stored)) return this.cancel(cardId);
+    if (this.beforeOff(asked) || this.outlived(stored)) return this.stopForOff(cardId);
     const { pending: _, pendingStart, pendingId: __, pendingAt: ___, setting: chosen, ...c } = stored;
     this.stopSession(cardId);
     const retry = pendingStart && !chosen && c.review?.limited ? c.review : undefined;
@@ -463,7 +482,7 @@ export class CodeReviews {
     const c = codeReviewOf(this.o.board.row(cardId));
     let review = c?.review;
     if (!c || review?.state !== 'running') return;
-    if (this.outlived(c)) return this.cancel(cardId);
+    if (this.outlived(c)) return this.stopForOff(cardId);
     if (this.restart) return void this.paused.add(cardId);
     if (!review.setting || !review.agent?.model) {
       const setting = this.settingFor(review);
@@ -622,9 +641,8 @@ export class CodeReviews {
   private verifyLeft(cardId: string, at: string): void {
     if (this.shut) return;
     const c = codeReviewOf(this.o.board.row(cardId));
-    if (!c || c.pending || c.review?.at !== at || !this.waits(cardId) || !this.items(cardId).some((i) => i.status === 'underReview')) return;
-    const asked = this.verifyAsked(cardId) ?? now();
-    if (this.beforeOff(asked)) return;
+    if (!c || c.pending || c.review?.at !== at || !this.waits(cardId) || !this.unverified(cardId).length) return;
+    const asked = now();
     const pendingId = crypto.randomUUID();
     this.save(cardId, { ...c, pending: true, pendingId, pendingAt: asked });
     const ws = this.o.board.row(cardId).workstation;
@@ -632,7 +650,7 @@ export class CodeReviews {
       if (this.shut || !this.o.board.item(cardId)) return;
       const now = codeReviewOf(this.o.board.row(cardId));
       if (!now?.pending || now.pendingId !== pendingId || now.handover !== c.handover || now.review?.at !== at) return;
-      if (!this.waits(cardId) || !this.items(cardId).some((i) => i.status === 'underReview')) {
+      if (!this.waits(cardId) || !this.unverified(cardId).length) {
         const { pending: _, pendingId: __, pendingAt: ___, ...rest } = now;
         this.save(cardId, rest);
         return;

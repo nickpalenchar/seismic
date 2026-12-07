@@ -21,7 +21,8 @@ reviews" off in the project settings stops a review at work; if the card's worke
 words at that moment, the review stops once the worker has answered. The same holds for reviews
 turned off just before Seismic restarts, or while it is not running: the review stops after the
 start. The card keeps the review's items either way; items the stopped review was checking stay
-"Under review" until you click "Start Code Review".
+"Under review" until you click "Start Code Review". A fix the worker hands over after that is
+still checked by itself.
 
 ## Goal
 
