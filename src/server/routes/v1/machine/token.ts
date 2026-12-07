@@ -1,4 +1,5 @@
 import { singleton } from '../../../lib/singleton';
+import { Forbidden } from '../../../forbidden';
 import { ApiRequestService } from '../../../services/apiRequestService';
 import { MachineService } from '../../../services/machineService';
 import { HttpRoute, type RouteRequest } from '../../httpRoute';
@@ -12,6 +13,8 @@ export class MachineToken extends HttpRoute {
     private readonly apiRequestService = singleton(ApiRequestService),
   ) { super(); }
 
-  override POST = async (request: RouteRequest, server: Bun.Server<unknown>): Promise<void> =>
-    this.machineService.saveToken(this.apiRequestService.callerIdentity(request, server), await this.bodyOf(request));
+  override POST = async (request: RouteRequest, server: Bun.Server<unknown>): Promise<void> => {
+    if (!this.apiRequestService.canRenewClaudeToken(request, server)) throw new Forbidden('claudeRenewalHttps', 'Claude token renewal requires HTTPS or local access');
+    await this.machineService.saveToken(this.apiRequestService.callerIdentity(request, server), await this.bodyOf(request));
+  };
 }

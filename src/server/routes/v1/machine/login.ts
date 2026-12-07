@@ -1,4 +1,6 @@
 import { singleton } from '../../../lib/singleton';
+import { Forbidden } from '../../../forbidden';
+import { ApiRequestService } from '../../../services/apiRequestService';
 import { MachineService } from '../../../services/machineService';
 import { HttpRoute, type RouteRequest } from '../../httpRoute';
 
@@ -6,9 +8,13 @@ import { HttpRoute, type RouteRequest } from '../../httpRoute';
 export class MachineLogin extends HttpRoute {
   readonly path = '/api/v1/machine/login';
 
-  constructor(private readonly machineService = singleton(MachineService)) {
+  constructor(private readonly machineService = singleton(MachineService), private readonly apiRequestService = singleton(ApiRequestService)) {
     super();
   }
 
-  override POST = async (request: RouteRequest): Promise<{ login: { opened: boolean; command: string } }> => ({ login: await this.machineService.login(await request.json()) });
+  override POST = async (request: RouteRequest, server: Bun.Server<unknown>): Promise<{ login: { opened: boolean; command: string } }> => {
+    const body = await this.bodyOf(request);
+    if (body.token && !this.apiRequestService.canRenewClaudeToken(request, server)) throw new Forbidden('claudeRenewalHttps', 'Claude token renewal requires HTTPS or local access');
+    return { login: await this.machineService.login(body) };
+  };
 }

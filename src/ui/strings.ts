@@ -845,6 +845,7 @@ const en = {
     claudeLoginEnded: 'That Claude sign-in session has ended.',
     claudeTokenPending: 'Another device started a token renewal. Finish it there or wait for it to expire.',
     claudeRenewalHere: 'A token renewal is open on this device. Return to it to finish or clear it before signing in.',
+    claudeRenewalHttps: 'Use an HTTPS connection or open Seismic on the host to renew or save a Claude token.',
     claudeRenewalSave: 'Reopen the current token renewal before saving the token.',
     claudeResponseSent: 'Claude already received a response for this session.',
     notReachable: 'Other devices do not reach Seismic yet: turn on “Reachable from other devices” first.',

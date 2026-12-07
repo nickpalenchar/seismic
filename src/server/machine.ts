@@ -22,6 +22,7 @@ import { expandHome, readDemoSettings } from '../../plugin/skills/demo/lib/setti
 import { checkSetup, type LinuxFamily, linuxFamily, output } from '../../plugin/skills/demo/lib/setup.ts';
 import { installVoice } from '../../plugin/skills/demo/lib/voices.ts';
 import { BadRequest } from './board';
+import { Forbidden } from './forbidden';
 import type { ProjectRuntime } from './project';
 import type { Config } from './config';
 import { previewGitSetup, setUpGit, withoutGit } from './gitSetup';
@@ -314,6 +315,7 @@ interface ClaudeLoginSession {
   generatedToken?: string;
   expiresAt: number;
   timer: ReturnType<typeof setTimeout>;
+  ended: Set<() => void>;
   pty?: { process: ReturnType<typeof Bun.spawn>; terminal: Bun.Terminal };
 }
 
@@ -327,14 +329,15 @@ export class MachineSetup {
   private claudeLogin?: ClaudeLoginSession;
 
   /** A single Claude login process whose PTY belongs to the caller who started it. */
-  async interactiveClaudeLogin(caller: string, action: unknown, input?: unknown, token = false, sessionId?: unknown): Promise<ClaudeLoginView> {
+  async interactiveClaudeLogin(caller: string, action: unknown, input?: unknown, token = false, sessionId?: unknown, secure = true): Promise<ClaudeLoginView> {
+    const current = this.claudeLogin;
+    const owned = current?.caller === caller ? current : undefined;
+    const selected = owned?.id === sessionId ? owned : undefined;
+    if (!secure && (token || selected?.token)) throw new Forbidden('claudeRenewalHttps', 'Claude token renewal requires HTTPS or local access');
     if (this.platform === 'win32') {
       if (action === 'status') return { terminalOnly: true, output: '', running: false };
       throw new BadRequest('claudeTerminalOnly', 'Open Claude sign-in in a terminal on the Windows host');
     }
-    const current = this.claudeLogin;
-    const owned = current?.caller === caller ? current : undefined;
-    const selected = owned?.id === sessionId ? owned : undefined;
     let session = selected;
     if (action === 'stop') {
       if (selected) this.discardClaudeLogin(selected);
@@ -356,6 +359,17 @@ export class MachineSetup {
     return { sessionId: session.id, expiresInMs: Math.max(0, session.expiresAt - Date.now()), output: session.output, running: session.running, ...(session.running && !session.pty && { starting: true }), inputSent: session.inputSent, ...(session.generatedToken && { canSaveToken: true }) };
   }
 
+  /** Notifies an owning panel when its renewal is gone, without sending transcript data. */
+  watchClaudeRenewal(caller: string, id: string, ended: () => void): () => void {
+    const session = this.claudeLogin;
+    if (!session?.token || session.caller !== caller || session.id !== id) {
+      ended();
+      return () => {};
+    }
+    session.ended.add(ended);
+    return () => { session.ended.delete(ended); };
+  }
+
   /**
    * Reserves the session before discovery. Bun owns the spawned PTY so the writer closes at
    * process exit and the reader can signal EOF after delivering the remaining bytes.
@@ -367,6 +381,7 @@ export class MachineSetup {
     const duration = 10 * 60_000;
     const session: ClaudeLoginSession = {
       id: crypto.randomUUID(), caller, token, output: '', running: true,
+      ended: new Set(),
       expiresAt: Date.now() + duration,
       timer: setTimeout(() => this.discardClaudeLogin(session), duration).unref(),
     };
@@ -416,6 +431,8 @@ export class MachineSetup {
     session.output = '';
     session.generatedToken = undefined;
     clearTimeout(session.timer);
+    for (const ended of session.ended) ended();
+    session.ended.clear();
     session.pty?.process.kill();
     session.pty?.terminal.close();
   }

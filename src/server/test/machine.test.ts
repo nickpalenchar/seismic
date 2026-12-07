@@ -18,6 +18,7 @@ import { guarded } from '../access';
 import { Access } from '../remote';
 import { bunRoutes } from '../routes/httpRoute';
 import { MachineClaudeLogin } from '../routes/v1/machine/claude-login';
+import { MachineLogin } from '../routes/v1/machine/login';
 import { MachineToken } from '../routes/v1/machine/token';
 import { ApiRequestService } from '../services/apiRequestService';
 import { MachineService } from '../services/machineService';
@@ -122,16 +123,18 @@ describe('what Seismic needs on this machine', () => {
     const server = Bun.serve({
       hostname: '127.0.0.1', port: 0,
       routes: guarded({
-        ...bunRoutes([new MachineClaudeLogin(service, caller), new MachineToken(service, caller)]),
+        ...bunRoutes([new MachineClaudeLogin(service, caller), new MachineToken(service, caller), new MachineLogin(service, caller)]),
         '/pair': (request, listener) => access.pairRoute(request, listener),
       }, access) as Bun.Serve.Routes<unknown, string>,
       fetch: () => new Response(null, { status: 404 }),
     });
-    const request = (path: string, cookie?: string, body?: unknown) => fetch(new URL(path, server.url), {
+    const request = (path: string, cookie?: string, body?: unknown, proto = 'https') => fetch(new URL(path, server.url), {
       method: body === undefined ? 'GET' : 'POST',
       redirect: 'manual',
       headers: {
         'x-forwarded-for': '100.64.0.7',
+        'x-forwarded-host': 'localhost',
+        'x-forwarded-proto': proto,
         ...(cookie ? { cookie } : {}),
         ...(body === undefined ? {} : { 'content-type': 'application/json' }),
       },
@@ -149,6 +152,16 @@ describe('what Seismic needs on this machine', () => {
     try {
       first = await pair();
       const second = await pair();
+      const plain = first.replace('-https.', '-http.');
+      const unsecured = async (path: string, body?: unknown) => {
+        const response = await request(path, plain, body, 'http');
+        expect(response.status).toBe(403);
+        expect(await response.json()).toMatchObject({ code: 'claudeRenewalHttps' });
+      };
+      await unsecured(`${loginPath}?token=1`);
+      await unsecured(loginPath, { action: 'start', token: true });
+      await unsecured('/api/v1/machine/login', { section: 'needed', id: 'claudeLogin', token: true });
+      await unsecured('/api/v1/machine/token', { token });
       expect((await request(loginPath)).status).toBe(401);
       for (const path of [loginPath, '/api/v1/machine/token']) {
         for (const body of [null, [], false, 'start']) {
@@ -165,6 +178,10 @@ describe('what Seismic needs on this machine', () => {
       expect(typeof sessionId).toBe('string');
       expect(started.login.running).toBe(true);
       const statusPath = `${loginPath}?sessionId=${sessionId}`;
+      await unsecured(statusPath);
+      await unsecured(loginPath, { action: 'status', sessionId });
+      await unsecured(loginPath, { action: 'input', sessionId, input: 'plain-code' });
+      await unsecured(loginPath, { action: 'stop', sessionId });
       const obsolete = original.login.sessionId;
       expect(obsolete).not.toBe(sessionId);
       expect(await (await request(`${loginPath}?sessionId=${obsolete}`, first)).json()).toEqual(idle);
@@ -209,7 +226,15 @@ describe('what Seismic needs on this machine', () => {
       }
       expect((await request('/api/v1/machine/token', second, { token: 'manually-created-token' })).status).toBe(204);
       expect((await (await request(`${loginPath}?token=1`, first)).json()).login.output).toContain(token);
+      const watchPath = `${loginPath}?watch=${sessionId}`;
+      await unsecured(watchPath);
+      const otherWatch = await request(watchPath, second);
+      expect(await otherWatch.text()).toBe(': connected\n\ndata: ended\n\n');
+      const watches = await Promise.all([request(watchPath, first), request(watchPath, first)]);
+      const readers = watches.map((watch) => watch.body!.getReader());
+      for (const reader of readers) expect(new TextDecoder().decode((await reader.read()).value)).toBe(': connected\n\n');
       expect((await request('/api/v1/machine/token', first, { token, sessionId })).status).toBe(204);
+      for (const reader of readers) expect(new TextDecoder().decode((await reader.read()).value)).toBe('data: ended\n\n');
       expect(await (await request(statusPath, first)).json()).toEqual(idle);
       expect(await (await request(loginPath, second)).json()).toEqual(idle);
       const ordinary = (await (await request(loginPath, first, { action: 'start' })).json()).login;
@@ -222,6 +247,13 @@ describe('what Seismic needs on this machine', () => {
       if (first && sessionId) await request(loginPath, first, { action: 'stop', sessionId });
       server.stop(true);
     }
+  });
+
+  test('direct LAN requests cannot claim proxy HTTPS with forwarded headers', () => {
+    const access = new Access({ store, home });
+    const request = new Request('http://localhost/', { headers: { host: 'localhost', 'x-forwarded-host': 'localhost', 'x-forwarded-proto': 'https' } });
+    const server = { requestIP: () => ({ address: '192.0.2.50' }) } as unknown as Bun.Server<unknown>;
+    expect(access.isSecure(request, server)).toBe(false);
   });
 
   test('only the first valid response is written to a running login session', async () => {

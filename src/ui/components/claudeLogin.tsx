@@ -30,30 +30,18 @@ export function ClaudeLogin({ token = false, saving = false, children }: { token
   const [busy, setBusy] = useState(false);
   const [offline, setOffline] = useState(() => !navigator.onLine);
   const [statusUnavailable, setStatusUnavailable] = useState(false);
+  const [httpsRequired, setHttpsRequired] = useState(false);
+  const discovered = useRef<boolean | undefined>(undefined);
   const generation = useRef(0);
   const recheck = useRef(false);
   const [input, setInput] = useState('');
   const [error, setError] = useState('');
   const [terminal, setTerminal] = useState<{ opened: boolean; command: string }>();
-  const channel = useRef<BroadcastChannel | null>(null);
   const cleared = useRef(new Set<string>());
-  const forget = useCallback((id: string) => {
+  const clear = useCallback((id: string) => {
     cleared.current.add(id);
     setView((previous) => previous.sessionId === id ? idleLogin : previous);
   }, []);
-  useEffect(() => {
-    const listener = new BroadcastChannel('seismic-claude-login');
-    channel.current = listener;
-    listener.onmessage = ({ data }) => { if (typeof data === 'string') forget(data); };
-    return () => {
-      channel.current = null;
-      listener.close();
-    };
-  }, [forget]);
-  const clear = (id: string) => {
-    forget(id);
-    channel.current?.postMessage(id);
-  };
   const show = useCallback((status: LoginPanelView) => {
     setView(() => status.sessionId && cleared.current.has(status.sessionId) ? idleLogin : status);
   }, []);
@@ -74,21 +62,44 @@ export function ClaudeLogin({ token = false, saving = false, children }: { token
     };
   }, []);
   useEffect(() => {
+    if (offline || discovered.current === token) return;
     let live = true;
     const observed = generation.current;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     setChecking(true);
-    void requestLogin('status', { token }).then(
-      (status) => { if (live && generation.current === observed) show(status); },
-      (e) => {
+    const read = async () => {
+      try {
+        const status = await requestLogin('status', { token });
         if (!live || generation.current !== observed) return;
+        discovered.current = token;
+        show(status);
+        setStatusUnavailable(false);
+        setError('');
+        setChecking(false);
+      } catch (e) {
+        if (!live || generation.current !== observed) return;
+        const insecure = e instanceof ApiError && e.code === 'claudeRenewalHttps';
         setView(idleLogin);
         setStatusUnavailable(true);
+        setHttpsRequired(insecure);
         setError(failText(e));
-      },
-    ).finally(() => { if (live) setChecking(false); });
-    return () => { live = false; };
-  }, [token, show]);
+        if (accessLost(e) || insecure) setChecking(false);
+        else timer = setTimeout(read, 1000);
+      }
+    };
+    void read();
+    return () => { live = false; clearTimeout(timer); };
+  }, [token, show, offline]);
   const { sessionId, running, expiresAt } = view;
+  useEffect(() => {
+    if (!token || !sessionId || running || offline) return;
+    const stream = new EventSource(`/api/v1/machine/claude-login?watch=${encodeURIComponent(sessionId)}`);
+    stream.onmessage = () => {
+      stream.close();
+      clear(sessionId);
+    };
+    return () => stream.close();
+  }, [token, sessionId, running, offline, clear]);
   useEffect(() => {
     if (!sessionId || expiresAt === undefined) return;
     const timer = setTimeout(() => {
@@ -123,7 +134,6 @@ export function ClaudeLogin({ token = false, saving = false, children }: { token
           return;
         }
         setView((previous) => ({ ...previous, output: '', canSaveToken: undefined }));
-        if (!running) return;
       }
       timer = setTimeout(read, 1000);
     };
@@ -158,8 +168,8 @@ export function ClaudeLogin({ token = false, saving = false, children }: { token
   };
   const visible = offline ? idleLogin : view;
   const { output, links } = claudeLoginOutput(visible.output);
-  const locked = checking || busy || saving || offline;
-  const tokenForm = children?.(visible, locked || statusUnavailable, clear);
+  const locked = checking || busy || saving || offline || httpsRequired;
+  const tokenForm = !httpsRequired && children?.(visible, locked || statusUnavailable, clear);
   const discard = sessionId && token && !running && <Button size="small" variant="ghost" disabled={locked} onClick={() => void act('stop')}>{t.setup.dismissRenewal}</Button>;
   return <div className="basis-full min-w-0 space-y-2">
     <Button size="small" onClick={() => void act('start')} disabled={locked || running || (token && !!sessionId)}>{view.terminalOnly ? (token ? t.setup.renewOnHost : t.setup.loginOnHost) : (token ? t.setup.newToken : t.setup.loginHere)}</Button>
@@ -170,7 +180,8 @@ export function ClaudeLogin({ token = false, saving = false, children }: { token
         <p className="hint">{token ? t.setup.tokenLoginHint : t.setup.loginHereHint}</p>
         {links.map((url) => <a className="block break-all text-primary underline" key={url} href={url} target="_blank" rel="noopener noreferrer">{t.setup.openLoginPage}</a>)}
       </>}
-      {(output || (running && !statusUnavailable)) && <pre role="status" className="max-h-64 overflow-auto whitespace-pre-wrap break-all rounded-md border border-border bg-card p-3 text-xs select-text">{output || t.setup.loginStarting}</pre>}
+      {output ? <pre className="max-h-64 overflow-auto whitespace-pre-wrap break-all rounded-md border border-border bg-card p-3 text-xs select-text">{output}</pre> :
+        running && !statusUnavailable && <p role="status">{t.setup.loginStarting}</p>}
       {view.running && <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => { e.preventDefault(); void act('input'); }}>
         {!view.starting && (view.inputSent ? <span className="hint" role="status">{t.setup.loginResponseSent}</span> : <>
           <Input className="min-w-48 flex-1" aria-label={t.setup.loginResponse} placeholder={t.setup.loginResponse} value={input} onChange={(e) => setInput(e.target.value)} autoComplete="off" spellCheck={false} disabled={locked || statusUnavailable} />

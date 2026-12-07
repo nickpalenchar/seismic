@@ -25,6 +25,8 @@ When Claude Code is installed but signed out, **Log in to Claude Code** in Seism
 
 On a Windows host, use **Open sign-in on Windows host** or **Open token renewal on Windows host**. Complete the flow in the terminal that opens on that computer. For token renewal, paste the generated token into Seismic afterward.
 
+For token renewal or token save from another device, connect to Seismic over HTTPS. You can also renew or save a token in Seismic on the host computer.
+
 Finish sign-in from the device where you started it. Each sign-in session accepts one response from Claude. You can cancel while Claude is starting. You can reopen a renewal for up to ten minutes. When the new token is ready, select **Save generated token** or choose **Discard renewal** to clear the session without saving. If Seismic shows the token in the transcript or you created it in a terminal, paste it into the token field and select **Save token**. You can start a new sign-in once the renewal is cleared or expires.
 
 Once Seismic runs, set up each repository it works on with its

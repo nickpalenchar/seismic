@@ -389,6 +389,13 @@ export class Access implements Gate {
     return !!ip && LOOPBACK.has(ip) && !FORWARDED.some((h) => req.headers.has(h)) && LOCAL_HOSTS.includes(hostname(req.headers.get('host') ?? ''));
   }
 
+  /** Trust proxy TLS headers only on the loopback listener, never on a direct LAN connection. */
+  isSecure(req: Request, server: Bun.Server<unknown>): boolean {
+    const ip = server.requestIP(req)?.address;
+    return this.isLocal(req, server) ||
+      (!!ip && LOOPBACK.has(ip) && req.headers.has('x-forwarded-host') && req.headers.get('x-forwarded-proto') === 'https');
+  }
+
   /**
    * What a request gets instead of its route's answer, or `null`: a local one passes with the
    * owner's key (and to sign in), a remote one from a paired device too, but for managing access;
