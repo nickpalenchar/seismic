@@ -9,19 +9,35 @@ import { ClaudeLogin } from './components/claudeLogin';
 
 const reauthClass = 'reauthenticate flex flex-wrap items-center gap-x-3 gap-y-2 mt-2.5 [--button-bg:var(--card)] [&>div]:basis-full [&_code]:[overflow-wrap:anywhere] [&_code]:whitespace-normal';
 
+/** Keeps the pasted value with one renewal, or with a standalone manual save. */
+function RenewalForm({ generated, blocked, status, save }: { generated?: true; blocked: boolean; status: string; save: (token?: string) => void }) {
+  const [pasted, setPasted] = useState('');
+  const tokenField = useId();
+  return <form className="flex flex-col gap-1.5 [&_input]:flex-1 [&_input]:min-w-0" onSubmit={(e) => {
+    e.preventDefault();
+    if (!blocked && (generated || pasted.trim())) save(generated ? undefined : pasted.trim());
+  }}>
+    {generated ? <div><Button size="small" type="submit" disabled={blocked}>{t.setup.saveGeneratedToken}</Button></div> : <>
+      <label className="hint" htmlFor={tokenField}>{t.setup.pasteToken}</label>
+      <div className="flex items-center gap-2 my-1">
+        <Input id={tokenField} type="password" autoComplete="off" spellCheck={false} placeholder={t.setup.tokenPlaceholder} value={pasted} onChange={(e) => setPasted(e.target.value)} disabled={blocked} />
+        <Button size="small" type="submit" disabled={blocked || !pasted.trim()}>{t.setup.saveToken}</Button>
+      </div>
+    </>}
+    {status && <span className="text-destructive" role="alert">{status}</span>}
+  </form>;
+}
+
 /** A one-purpose Claude login session that also works when Seismic is viewed remotely. */
 export function Reauthenticate({ start = false, token = false }: { start?: boolean; token?: boolean }) {
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState('');
-  const [pasted, setPasted] = useState('');
   const [saved, setSaved] = useState(false);
-  const tokenField = useId();
-  const save = async (view: ClaudeLoginView, clear: (sessionId: string) => void) => {
+  const save = async (view: ClaudeLoginView, clear: (sessionId: string) => void, pasted?: string) => {
     setBusy(true);
     try {
-      await saveMachineToken({ sessionId: view.sessionId, token: view.canSaveToken ? undefined : pasted.trim() });
+      await saveMachineToken({ sessionId: view.sessionId, token: pasted });
       if (view.sessionId) clear(view.sessionId);
-      setPasted('');
       setSaved(true);
       setStatus('');
     } catch (e) {
@@ -34,16 +50,7 @@ export function Reauthenticate({ start = false, token = false }: { start?: boole
   return <div className={reauthClass}>
     {token && <div className="hint">{t.setup.tokenWhy}</div>}
     <ClaudeLogin token={token} saving={busy}>
-      {(view, blocked, clear) => token && <form className="flex flex-col gap-1.5 [&_input]:flex-1 [&_input]:min-w-0" onSubmit={(e) => { e.preventDefault(); if (!blocked && (view.canSaveToken || pasted.trim())) void save(view, clear); }}>
-        {view.canSaveToken ? <div><Button size="small" type="submit" disabled={blocked}>{t.setup.saveGeneratedToken}</Button></div> : <>
-          <label className="hint" htmlFor={tokenField}>{t.setup.pasteToken}</label>
-          <div className="flex items-center gap-2 my-1">
-            <Input id={tokenField} type="password" autoComplete="off" spellCheck={false} placeholder={t.setup.tokenPlaceholder} value={pasted} onChange={(e) => setPasted(e.target.value)} />
-            <Button size="small" type="submit" disabled={blocked || !pasted.trim()}>{t.setup.saveToken}</Button>
-          </div>
-        </>}
-        {status && <span className="text-destructive" role="alert">{status}</span>}
-      </form>}
+      {(view, blocked, clear) => token && <RenewalForm key={view.sessionId ?? 'manual'} generated={view.canSaveToken} blocked={blocked} status={status} save={(pasted) => void save(view, clear, pasted)} />}
     </ClaudeLogin>
     {!token && <div className="hint">{start ? t.setup.startAfterReauthenticate : t.setup.afterReauthenticate}</div>}
   </div>;

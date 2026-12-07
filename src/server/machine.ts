@@ -350,8 +350,10 @@ export class MachineSetup {
     } else if (action === 'input') {
       if (!selected?.pty || typeof input !== 'string' || !input.trim() || input.length > 2048 || /[\x00-\x1f\x7f]/.test(input)) throw new BadRequest('invalid', 'No active login or invalid input');
       if (selected.inputSent) throw new BadRequest('claudeResponseSent', 'This Claude session already received a response');
+      const response = input.trim();
+      if (!/^[^\s#]+#[^\s#]+$/.test(response)) throw new BadRequest('claudeResponseIncomplete', 'Paste the complete Claude response including its state');
       selected.inputSent = true;
-      selected.pty.terminal.write(`${input}\r`);
+      selected.pty.terminal.write(`${response}\r`);
     } else if (action === 'status') {
       if (sessionId === undefined && owned?.token === token) session = owned;
     } else throw new BadRequest('invalid', 'Unknown login action');

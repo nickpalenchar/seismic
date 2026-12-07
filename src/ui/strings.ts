@@ -848,6 +848,7 @@ const en = {
     claudeRenewalHttps: 'Use an HTTPS connection or open Seismic on the host to renew or save a Claude token.',
     claudeRenewalSave: 'Reopen the current token renewal before saving the token.',
     claudeResponseSent: 'Claude already received a response for this session.',
+    claudeResponseIncomplete: 'Paste the complete response from Claude, including the part after #.',
     notReachable: 'Other devices do not reach Seismic yet: turn on “Reachable from other devices” first.',
     notPaired: 'This device is no longer connected to Seismic.',
     notOwner: 'This browser is no longer signed in to Seismic.',

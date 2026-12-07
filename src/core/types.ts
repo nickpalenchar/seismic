@@ -2395,6 +2395,7 @@ export type ErrorCode =
   | 'claudeRenewalHttps'
   | 'claudeRenewalSave'
   | 'claudeResponseSent'
+  | 'claudeResponseIncomplete'
   
   | 'nothingOutdated'
   

@@ -106,9 +106,9 @@ describe('what Seismic needs on this machine', () => {
     const act = (action: string, input?: string) => machine.interactiveClaudeLogin('local', action, input, false, started.sessionId);
     await until(async () => (await act('status')).output.includes('https://claude.ai/oauth/authorize?test=1'));
     await expect(act('input', 'x\nwhoami')).rejects.toThrow();
-    await act('input', 'example-code');
+    await act('input', 'example-code#example-state');
     await until(async () => !(await act('status')).running);
-    expect((await act('status')).output).toContain('Received example-code');
+    expect((await act('status')).output).toContain('Received example-code#example-state');
     expect(await act('stop')).toEqual({ output: '', running: false });
   });
 
@@ -206,7 +206,7 @@ describe('what Seismic needs on this machine', () => {
         expect(login).toMatchObject({ sessionId, running: true });
         return login.output.includes('Paste code');
       });
-      expect((await request(loginPath, first, { action: 'input', input: 'example-code', sessionId })).ok).toBe(true);
+      expect((await request(loginPath, first, { action: 'input', input: 'example-code#example-state', sessionId })).ok).toBe(true);
       await until(async () => !(await (await request(statusPath, first)).json()).login.running);
       const finished = await request(statusPath, first);
       expect(finished.headers.get('cache-control')).toBe('no-store');
@@ -264,10 +264,13 @@ describe('what Seismic needs on this machine', () => {
     try {
       await until(async () => (await act('status')).output.includes('Paste code'));
       await expect(act('input', 'invalid\nresponse')).rejects.toMatchObject({ code: 'invalid' });
-      const [sent, repeated] = await Promise.allSettled([act('input', 'first-code'), act('input', 'second-code')]);
+      for (const missing of ['code-only', 'code#', '#state', 'code#state#extra']) {
+        await expect(act('input', missing)).rejects.toMatchObject({ code: 'claudeResponseIncomplete' });
+      }
+      const [sent, repeated] = await Promise.allSettled([act('input', 'first-code#first-state'), act('input', 'second-code#second-state')]);
       expect(sent).toMatchObject({ status: 'fulfilled', value: { inputSent: true } });
       expect(repeated).toMatchObject({ status: 'rejected', reason: { code: 'claudeResponseSent' } });
-      await until(async () => (await act('status')).output.includes('Received first-code'));
+      await until(async () => (await act('status')).output.includes('Received first-code#first-state'));
       expect(await act('status')).toMatchObject({ running: true, inputSent: true });
       expect((await act('status')).output).not.toContain('second-code');
     } finally {

@@ -31,7 +31,11 @@ export function ClaudeLogin({ token = false, saving = false, children }: { token
   const [offline, setOffline] = useState(() => !navigator.onLine);
   const [statusUnavailable, setStatusUnavailable] = useState(false);
   const [httpsRequired, setHttpsRequired] = useState(false);
+  const [discoveryAttempt, setDiscoveryAttempt] = useState(0);
+  const [unwatched, setUnwatched] = useState<string>();
+  const failedWatch = useRef<string | undefined>(undefined);
   const discovered = useRef<boolean | undefined>(undefined);
+  const starting = useRef(false);
   const generation = useRef(0);
   const recheck = useRef(false);
   const [input, setInput] = useState('');
@@ -48,6 +52,12 @@ export function ClaudeLogin({ token = false, saving = false, children }: { token
   useEffect(() => {
     const disconnected = () => {
       generation.current++;
+      if (starting.current) {
+        discovered.current = undefined;
+        setChecking(true);
+      }
+      starting.current = false;
+      setBusy(false);
       recheck.current = true;
       setOffline(true);
       setStatusUnavailable(true);
@@ -89,21 +99,70 @@ export function ClaudeLogin({ token = false, saving = false, children }: { token
     };
     void read();
     return () => { live = false; clearTimeout(timer); };
-  }, [token, show, offline]);
+  }, [token, show, offline, discoveryAttempt]);
   const { sessionId, running, expiresAt } = view;
   useEffect(() => {
     if (!token || !sessionId || running || offline) return;
-    const stream = new EventSource(`/api/v1/machine/claude-login?watch=${encodeURIComponent(sessionId)}`);
-    stream.onmessage = () => {
-      stream.close();
-      clear(sessionId);
+    let live = true;
+    let recovering = failedWatch.current === sessionId;
+    let stream: EventSource;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const revalidate = async (connection: EventSource) => {
+      const observed = generation.current;
+      const connected = () => live && stream === connection && connection.readyState === EventSource.OPEN;
+      const retry = () => { timer = setTimeout(() => void revalidate(connection), 1000); };
+      try {
+        const status = await requestLogin('status', { sessionId });
+        if (!connected()) return;
+        if (generation.current !== observed) return retry();
+        if (!status.sessionId) clear(sessionId);
+        else show(status);
+        recovering = false;
+        failedWatch.current = undefined;
+        setUnwatched(undefined);
+        setStatusUnavailable(false);
+      } catch (e) {
+        if (!connected()) return;
+        if (accessLost(e)) {
+          clear(sessionId);
+          setError(failText(e));
+        } else retry();
+      }
     };
-    return () => stream.close();
-  }, [token, sessionId, running, offline, clear]);
+    const connect = () => {
+      const connection = stream = new EventSource(`/api/v1/machine/claude-login?watch=${encodeURIComponent(sessionId)}`);
+      connection.onopen = () => { if (recovering) void revalidate(connection); };
+      connection.onmessage = () => {
+        connection.close();
+        if (!live) return;
+        clear(sessionId);
+        failedWatch.current = undefined;
+        setUnwatched(undefined);
+        setStatusUnavailable(false);
+      };
+      connection.onerror = () => {
+        connection.close();
+        if (!live) return;
+        clearTimeout(timer);
+        recovering = true;
+        failedWatch.current = sessionId;
+        setUnwatched(sessionId);
+        timer = setTimeout(connect, 1000);
+      };
+    };
+    connect();
+    return () => {
+      live = false;
+      stream.close();
+      clearTimeout(timer);
+    };
+  }, [token, sessionId, running, offline, clear, show]);
   useEffect(() => {
     if (!sessionId || expiresAt === undefined) return;
     const timer = setTimeout(() => {
       generation.current++;
+      starting.current = false;
+      setBusy(false);
       setView(idleLogin);
       setInput('');
       setError(t.error.claudeLoginEnded);
@@ -144,6 +203,7 @@ export function ClaudeLogin({ token = false, saving = false, children }: { token
   const act = async (action: 'start' | 'input' | 'stop') => {
     if (busy || checking || saving || offline || (action === 'input' && (view.inputSent || statusUnavailable))) return;
     const observed = ++generation.current;
+    starting.current = action === 'start' && !view.terminalOnly;
     setBusy(true); setError('');
     try {
       if (action === 'start' && view.terminalOnly) {
@@ -158,18 +218,29 @@ export function ClaudeLogin({ token = false, saving = false, children }: { token
       setInput('');
     } catch (e) {
       if (generation.current !== observed) return;
+      if (starting.current && (!(e instanceof ApiError) || !e.code)) {
+        discovered.current = undefined;
+        setChecking(true);
+        setDiscoveryAttempt((attempt) => attempt + 1);
+      }
       if (accessLost(e) || (e instanceof ApiError && e.code === 'claudeLoginEnded')) {
         setView(idleLogin);
         setInput('');
       }
       setError(failText(e));
     }
-    finally { setBusy(false); }
+    finally {
+      if (generation.current === observed) {
+        starting.current = false;
+        setBusy(false);
+      }
+    }
   };
-  const visible = offline ? idleLogin : view;
+  const watchingFailed = !!sessionId && unwatched === sessionId;
+  const visible = offline || watchingFailed ? { ...view, output: '', canSaveToken: undefined } : view;
   const { output, links } = claudeLoginOutput(visible.output);
   const locked = checking || busy || saving || offline || httpsRequired;
-  const tokenForm = !httpsRequired && children?.(visible, locked || statusUnavailable, clear);
+  const tokenForm = !httpsRequired && children?.(visible, locked || statusUnavailable || watchingFailed, clear);
   const discard = sessionId && token && !running && <Button size="small" variant="ghost" disabled={locked} onClick={() => void act('stop')}>{t.setup.dismissRenewal}</Button>;
   return <div className="basis-full min-w-0 space-y-2">
     <Button size="small" onClick={() => void act('start')} disabled={locked || running || (token && !!sessionId)}>{view.terminalOnly ? (token ? t.setup.renewOnHost : t.setup.loginOnHost) : (token ? t.setup.newToken : t.setup.loginHere)}</Button>
@@ -190,7 +261,7 @@ export function ClaudeLogin({ token = false, saving = false, children }: { token
         <Button size="small" type="button" variant="ghost" disabled={locked} onClick={() => void act('stop')}>{t.setup.cancelLogin}</Button>
       </form>}
     </div>}
-    {(offline || error) && <p className="text-destructive" role="alert">{offline ? t.offlineError : error}</p>}
+    {(offline || watchingFailed || error) && <p className="text-destructive" role="alert">{offline || watchingFailed ? t.offlineError : error}</p>}
     {visible.canSaveToken ? <div className="flex flex-wrap items-center gap-2">{tokenForm}{discard}</div> : <>{discard}{tokenForm}</>}
   </div>;
 }
