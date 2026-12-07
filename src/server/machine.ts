@@ -343,7 +343,7 @@ export class MachineSetup {
       if (current?.running && !owned) throw new BadRequest('claudeLoginBusy', 'A Claude login is already running on another device');
       if (current?.token && !owned) throw new BadRequest('claudeTokenPending', 'Another device still has a Claude renewal transcript');
       if (owned?.token && !token) throw new BadRequest('claudeRenewalHere', 'Finish or clear the existing Claude token renewal first');
-      session = owned?.token === token && (owned.running || owned.generatedToken) ? owned : await this.startClaudeLogin(caller, token);
+      session = owned?.token === token && (owned.running || token) ? owned : this.startClaudeLogin(caller, token);
     } else if (action === 'input') {
       if (!selected?.pty || typeof input !== 'string' || !input.trim() || input.length > 2048 || /[\x00-\x1f\x7f]/.test(input)) throw new BadRequest('invalid', 'No active login or invalid input');
       if (selected.inputSent) throw new BadRequest('claudeResponseSent', 'This Claude session already received a response');
@@ -353,7 +353,7 @@ export class MachineSetup {
       if (sessionId === undefined && owned?.token === token) session = owned;
     } else throw new BadRequest('invalid', 'Unknown login action');
     if (!session || this.claudeLogin !== session) return { output: '', running: false };
-    return { sessionId: session.id, expiresInMs: Math.max(0, session.expiresAt - Date.now()), output: session.output, running: session.running, inputSent: session.inputSent, ...(session.generatedToken && { canSaveToken: true }) };
+    return { sessionId: session.id, expiresInMs: Math.max(0, session.expiresAt - Date.now()), output: session.output, running: session.running, ...(session.running && !session.pty && { starting: true }), inputSent: session.inputSent, ...(session.generatedToken && { canSaveToken: true }) };
   }
 
   /**
@@ -362,7 +362,7 @@ export class MachineSetup {
    * Claude uses BROWSER to launch its callback URL. In-app sessions leave browser navigation
    * to the initiating page and send Claude's launch to a no-op executable.
    */
-  private async startClaudeLogin(caller: string, token: boolean): Promise<ClaudeLoginSession | undefined> {
+  private startClaudeLogin(caller: string, token: boolean): ClaudeLoginSession {
     if (this.claudeLogin) this.discardClaudeLogin(this.claudeLogin);
     const duration = 10 * 60_000;
     const session: ClaudeLoginSession = {
@@ -371,12 +371,17 @@ export class MachineSetup {
       timer: setTimeout(() => this.discardClaudeLogin(session), duration).unref(),
     };
     this.claudeLogin = session;
+    void this.launchClaudeLogin(session);
+    return session;
+  }
+
+  /** Launches only the reserved session, resolving Claude without running machine setup probes. */
+  private async launchClaudeLogin(session: ClaudeLoginSession): Promise<void> {
     try {
-      const { found } = await this.item('needed', 'claudeLogin');
+      const { executable } = await this.claudeInstallation();
       if (this.claudeLogin !== session) return;
-      const login = found.logins.claudeLogin;
-      if (!login) throw new BadRequest('invalid', 'Claude Code is not installed');
-      const argv = token ? [login[0]!, 'setup-token'] : login;
+      if (!executable) throw new BadRequest('invalid', 'Claude Code is not installed.');
+      const argv = session.token ? [executable, 'setup-token'] : [executable, 'auth', 'login'];
       const decoder = new TextDecoder();
       const drained = Promise.withResolvers<number>();
       const browser = existsSync('/usr/bin/true') ? '/usr/bin/true' : '/bin/true';
@@ -398,10 +403,10 @@ export class MachineSetup {
         session.output += `\nClaude login ${code !== 0 ? `ended (${code})` : status === 0 ? 'finished' : 'output was interrupted'}.`;
         terminal.close();
       });
-      return session;
     } catch (error) {
-      if (this.claudeLogin === session) this.discardClaudeLogin(session);
-      throw error;
+      if (this.claudeLogin !== session) return;
+      session.running = false;
+      session.output = error instanceof BadRequest ? error.message : 'Claude Code could not be started.';
     }
   }
 
@@ -468,6 +473,16 @@ export class MachineSetup {
     };
   }
 
+  /** Finds the Claude executable and its displayed version without checking sign-in. */
+  private async claudeInstallation() {
+    const { env, platform } = this;
+    const agents = claudeExecutable(env, this.o.compiled ?? COMPILED, platform);
+    const own = which('claude', env);
+    if (!agents) return { own, executable: own ?? sdkClaude(platform, this.o.arch ?? process.arch), version: `${CHECKED_CLAUDE} (Agent SDK)` };
+    const version = (await output(agents, ['--version'], env))?.match(/^(\d+\.\d+\.\d+)/)?.[1];
+    return { own, executable: version ? agents : null, version };
+  }
+
   private async check(only?: readonly MachineSectionId[]): Promise<Found> {
     const wants = (id: MachineSectionId) => !only || only.includes(id);
     
@@ -476,7 +491,6 @@ export class MachineSetup {
     const platform = this.platform;
     
     await freshPath(env, platform);
-    const arch = this.o.arch ?? process.arch;
     const family = platform === 'linux' ? linuxFamily() : null;
     const brew = platform === 'darwin' && !!which('brew', env);
     const hint = (id: 'claude' | 'agy' | 'uv' | 'git' | 'gh') => machineHint(id, platform, family, brew);
@@ -488,26 +502,14 @@ export class MachineSetup {
     const logins: Found['logins'] = {};
 
     const agentsPart = async (): Promise<MachineItem[]> => {
-      
-      const agents = claudeExecutable(env, this.o.compiled ?? COMPILED, platform);
-      const own = which('claude', env);
-      const items: MachineItem[] = [];
-      let claude: string | null;
-      if (!agents) {
-        claude = own ?? sdkClaude(platform, arch);
-        items.push({ id: 'claude', state: 'ok', found: `${CHECKED_CLAUDE} (Agent SDK)` });
-      } else {
-        const version = (await output(agents, ['--version'], env))?.match(/^(\d+\.\d+\.\d+)/)?.[1];
-        claude = version ? agents : null;
-        items.push(version ? { id: 'claude', state: 'ok', found: version } : missing({ id: 'claude', install: hint('claude') }));
-      }
+      const { executable: claude, own, version } = await this.claudeInstallation();
+      const items: MachineItem[] = [version ? { id: 'claude', state: 'ok', found: version } : missing({ id: 'claude', install: hint('claude') })];
       const status = claude ? await output(claude, ['auth', 'status'], env) : null;
       let account: { loggedIn?: boolean; email?: string; authMethod?: string } = {};
       try {
         account = JSON.parse(status ?? '{}');
       } catch {}
       
-      if (claude) logins.claudeLogin = [claude, 'auth', 'login'];
       if (account.loggedIn) items.push({ id: 'claudeLogin', state: 'ok', found: account.email ?? account.authMethod ?? '' });
       else if (claude) {
         items.push(missing({ id: 'claudeLogin', install: { commands: [shown([claude === own ? 'claude' : claude, 'auth', 'login'])] }, act: 'login' }));
@@ -703,12 +705,18 @@ export class MachineSetup {
    */
   async login(input: unknown): Promise<{ opened: boolean; command: string }> {
     const { section, id, token } = (input ?? {}) as { section?: MachineSectionId; id?: MachineItem['id']; token?: boolean };
+    if (section === 'needed' && id === 'claudeLogin') {
+      await freshPath(this.env, this.platform);
+      const { executable } = await this.claudeInstallation();
+      if (!executable) throw new BadRequest('invalid', 'Claude Code is not installed.');
+      const argv = token ? [executable, 'setup-token'] : [executable, 'auth', 'login'];
+      return { opened: await openTerminal(argv, this.platform, this.env), command: shown(argv) };
+    }
     const { item, found } = await this.item(section!, id!);
     const login = found.logins[item.id];
-    if (!login || (item.act !== 'login' && item.act !== 'terminal' && item.id !== 'claudeLogin')) throw new BadRequest('invalid', `${id} needs no login`);
-    if (token && item.id !== 'claudeLogin') throw new BadRequest('invalid', `${id} takes no token`);
-    const argv = token ? [login[0]!, 'setup-token'] : login;
-    return { opened: await openTerminal(argv, this.platform, this.env, item.act === 'terminal'), command: shown(argv) };
+    if (!login || (item.act !== 'login' && item.act !== 'terminal')) throw new BadRequest('invalid', `${id} needs no login`);
+    if (token) throw new BadRequest('invalid', `${id} takes no token`);
+    return { opened: await openTerminal(login, this.platform, this.env, item.act === 'terminal'), command: shown(login) };
   }
 
   /** The token the owner got from `claude setup-token`, for the sessions that run on a token. */

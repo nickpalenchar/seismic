@@ -197,6 +197,9 @@ describe('what Seismic needs on this machine', () => {
       expect(completed.output).toContain(token);
       expect(completed.expiresInMs).toBeGreaterThan(0);
       expect(completed.expiresInMs).toBeLessThanOrEqual(10 * 60_000);
+      const recovered = (await (await request(loginPath, first, { action: 'start', token: true })).json()).login;
+      expect(recovered).toMatchObject({ sessionId, running: false, output: completed.output });
+      expect(recovered.canSaveToken).toBeUndefined();
       expect(await (await request(loginPath, first, { action: 'start', sessionId: obsolete })).json()).toMatchObject({ code: 'claudeLoginEnded' });
       expect(await (await request(loginPath, first, { action: 'start', sessionId })).json()).toMatchObject({ code: 'claudeRenewalHere' });
       expect(await (await request(statusPath, second)).json()).toEqual(idle);
@@ -269,6 +272,7 @@ describe('what Seismic needs on this machine', () => {
     let sessionId: string | undefined;
     try {
       sessionId = (await machine.interactiveClaudeLogin('local', 'start', undefined, true)).sessionId;
+      await until(() => !!exited);
       expect(await exited).toBe(0);
       await until(() => eof);
       const status = () => machine.interactiveClaudeLogin('local', 'status', undefined, true, sessionId);
@@ -344,12 +348,30 @@ describe('what Seismic needs on this machine', () => {
   });
 
   test('a stop during executable discovery prevents the pending start from launching Claude', async () => {
-    fake('claude', 'case "$1" in --version) echo "2.1.300 (Claude Code)";; auth) echo \'{"loggedIn":true}\';; setup-token) echo "Paste code"; read answer;; esac');
+    fake('claude', 'case "$1" in --version) while [ ! -f "$HOME/ready" ]; do /bin/sleep 0.01; done; echo "2.1.300 (Claude Code)";; setup-token) echo started >> "$HOME/starts"; echo "Paste code"; read answer;; esac');
     const machine = setup();
-    const pending = machine.interactiveClaudeLogin('local', 'start', undefined, true);
-    const { sessionId } = await machine.interactiveClaudeLogin('local', 'status', undefined, true);
-    await machine.interactiveClaudeLogin('local', 'stop', undefined, true, sessionId);
-    expect(await pending).toEqual({ output: '', running: false });
+    const pending = await machine.interactiveClaudeLogin('local', 'start', undefined, true);
+    expect(pending).toMatchObject({ running: true, starting: true });
+    expect(typeof pending.sessionId).toBe('string');
+    expect(await machine.interactiveClaudeLogin('local', 'stop', undefined, true, pending.sessionId)).toEqual({ output: '', running: false });
+    writeFileSync(join(home, 'ready'), '');
+    const next = await machine.interactiveClaudeLogin('local', 'start', undefined, true);
+    try {
+      await until(async () => (await machine.interactiveClaudeLogin('local', 'status', undefined, true, next.sessionId)).output.includes('Paste code'));
+      expect(readFileSync(join(home, 'starts'), 'utf8')).toBe('started\n');
+    } finally {
+      await machine.interactiveClaudeLogin('local', 'stop', undefined, true, next.sessionId);
+    }
+  });
+
+  test('Claude starts without probing account status, Codex or demo tools', async () => {
+    fake('claude', 'case "$1 $2" in "--version ") echo "2.1.300 (Claude Code)";; "auth status") echo checked >> "$HOME/probes";; "auth login") echo "Sign-in ready";; esac');
+    for (const program of ['codex', 'git', 'ffmpeg']) fake(program, 'echo checked >> "$HOME/probes"');
+    const machine = setup();
+    const { sessionId } = await machine.interactiveClaudeLogin('local', 'start');
+    await until(async () => !(await machine.interactiveClaudeLogin('local', 'status', undefined, false, sessionId)).running);
+    expect((await machine.interactiveClaudeLogin('local', 'status', undefined, false, sessionId)).output).toContain('Sign-in ready');
+    expect(existsSync(join(home, 'probes'))).toBe(false);
   });
 
   test('reauthenticates even when auth status still reports a login', async () => {

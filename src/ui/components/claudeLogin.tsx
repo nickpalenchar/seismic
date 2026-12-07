@@ -162,18 +162,20 @@ export function ClaudeLogin({ token = false, saving = false, children }: { token
   const tokenForm = children?.(visible, locked || statusUnavailable, clear);
   const discard = sessionId && token && !running && <Button size="small" variant="ghost" disabled={locked} onClick={() => void act('stop')}>{t.setup.dismissRenewal}</Button>;
   return <div className="basis-full min-w-0 space-y-2">
-    <Button size="small" onClick={() => void act('start')} disabled={locked || view.running || view.canSaveToken}>{view.terminalOnly ? (token ? t.setup.renewOnHost : t.setup.loginOnHost) : (token ? t.setup.newToken : t.setup.loginHere)}</Button>
+    <Button size="small" onClick={() => void act('start')} disabled={locked || running || (token && !!sessionId)}>{view.terminalOnly ? (token ? t.setup.renewOnHost : t.setup.loginOnHost) : (token ? t.setup.newToken : t.setup.loginHere)}</Button>
     {view.terminalOnly && <p className="hint">{t.setup.claudeHostTerminal}</p>}
     {terminal && !terminal.opened && <p className="hint">{t.setup.noTerminal} <code>{terminal.command}</code></p>}
     {visible.canSaveToken ? <p className="hint" role="status">{t.setup.tokenReady}</p> : visible.sessionId && <div className="space-y-2">
-      <p className="hint">{token ? t.setup.tokenLoginHint : t.setup.loginHereHint}</p>
-      {links.map((url) => <a className="block break-all text-primary underline" key={url} href={url} target="_blank" rel="noopener noreferrer">{t.setup.openLoginPage}</a>)}
+      {running && !view.starting && <>
+        <p className="hint">{token ? t.setup.tokenLoginHint : t.setup.loginHereHint}</p>
+        {links.map((url) => <a className="block break-all text-primary underline" key={url} href={url} target="_blank" rel="noopener noreferrer">{t.setup.openLoginPage}</a>)}
+      </>}
       {(output || (running && !statusUnavailable)) && <pre role="status" className="max-h-64 overflow-auto whitespace-pre-wrap break-all rounded-md border border-border bg-card p-3 text-xs select-text">{output || t.setup.loginStarting}</pre>}
       {view.running && <form className="flex flex-wrap items-center gap-2" onSubmit={(e) => { e.preventDefault(); void act('input'); }}>
-        {view.inputSent ? <span className="hint" role="status">{t.setup.loginResponseSent}</span> : <>
+        {!view.starting && (view.inputSent ? <span className="hint" role="status">{t.setup.loginResponseSent}</span> : <>
           <Input className="min-w-48 flex-1" aria-label={t.setup.loginResponse} placeholder={t.setup.loginResponse} value={input} onChange={(e) => setInput(e.target.value)} autoComplete="off" spellCheck={false} disabled={locked || statusUnavailable} />
           <Button size="small" type="submit" disabled={locked || statusUnavailable || !input.trim()}>{t.setup.sendLoginResponse}</Button>
-        </>}
+        </>)}
         <Button size="small" type="button" variant="ghost" disabled={locked} onClick={() => void act('stop')}>{t.setup.cancelLogin}</Button>
       </form>}
     </div>}
