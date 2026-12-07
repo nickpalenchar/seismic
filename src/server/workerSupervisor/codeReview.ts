@@ -33,6 +33,7 @@ export interface CodeReviewOptions {
   workstations: Pick<CardWorkstations, 'diff'>;
   
   repo?: string;
+  reviewsOffSince?: () => string | null;
 }
 
 /** The code reviews of the cards of one repository: their agents while they run, and what the owner decides on their findings. */
@@ -84,7 +85,7 @@ export class CodeReviews {
           else void this.handedOver(i.id, c.handover, 'auto', true);
           continue;
         }
-        const { pending: _, pendingStart: __, pendingId: ___, ...rest } = c;
+        const { pending: _, pendingStart: __, pendingId: ___, pendingAt: ____, ...rest } = c;
         if (rest.review?.state === 'running') this.save(i.id, rest);
         else this.save(i.id, { ...rest, review: { handover: rest.handover, state: 'failed', error: this.o.board.t.worker.codeReviewInterrupted, at: new Date().toISOString() } });
       }
@@ -115,6 +116,11 @@ export class CodeReviews {
    */
   async handedOver(cardId: string, handover: number, given: CodeReviewMode | null, resumePending = false): Promise<void> {
     if (this.shut) return;
+    
+    if (this.outlived(codeReviewOf(this.o.board.row(cardId)))) {
+      this.cancel(cardId);
+      if (resumePending) return;
+    }
     const had = codeReviewOf(this.o.board.row(cardId));
     const mode = given ?? (had && this.ran(cardId, had) ? 'manual' : null);
     if (!mode) {
@@ -130,9 +136,9 @@ export class CodeReviews {
     const pendingId = crypto.randomUUID();
     if (starts && had) {
       const { pendingStart: _, ...rest } = had;
-      this.save(cardId, { ...rest, mode: resumePending ? had.mode : mode, handover, pending: true, pendingId });
+      this.save(cardId, { ...rest, mode: resumePending ? had.mode : mode, handover, pending: true, pendingId, ...(resumePending ? {} : { pendingAt: new Date().toISOString() }) });
     }
-    else if (starts) this.save(cardId, { mode, handover, pending: true, pendingId });
+    else if (starts) this.save(cardId, { mode, handover, pending: true, pendingId, pendingAt: new Date().toISOString() });
     this.paused.delete(cardId);
     const ws = this.o.board.row(cardId).workstation;
     
@@ -160,15 +166,16 @@ export class CodeReviews {
    * The project's setting changed under work waiting for approval: `mode` where the work is reviewed
    * (null: not). Only the mode changes, and a card without a review gets the manual start; findings
    * stay as they are and nothing starts. Where there is no review now, one that has run stays in
-   * manual mode, with its items; one at work stops only where the owner turned reviews off just now
-   * (`settingChanged`). One that never ran is dropped.
+   * manual mode, with its items; one at work stops where it began before the owner turned reviews
+   * off (`outlived`), and goes on where it began after (one verifying fixes, which starts whatever
+   * the setting). One that never ran is dropped.
    */
-  applyMode(cardId: string, handover: number, mode: CodeReviewMode | null, settingChanged = true): void {
+  applyMode(cardId: string, handover: number, mode: CodeReviewMode | null): void {
     const had = codeReviewOf(this.o.board.row(cardId));
     if (!mode) {
       if (!had) return;
       if (this.ran(cardId, had)) {
-        if (settingChanged) this.cancel(cardId);
+        if (this.outlived(had)) this.cancel(cardId);
         const now = codeReviewOf(this.o.board.row(cardId));
         if (now && now.mode !== 'manual') this.save(cardId, { ...now, mode: 'manual' });
         return;
@@ -177,6 +184,20 @@ export class CodeReviews {
       this.o.board.work(cardId, { review: { codeReview: null, items: [] } });
     } else if (mode === 'manual' && !had) this.save(cardId, { mode, handover });
     else if (had && mode === 'manual' && had.mode !== mode) this.save(cardId, { ...had, mode });
+  }
+
+  /**
+   * Whether the card's review at work (running, or about to start) began before the owner turned
+   * code reviews off, while they are off: it stops wherever Seismic meets it next (a catch-up of the
+   * setting, a handover, a restart, its start), however often, so nothing has to remember that it
+   * should. A record without the time its pending start was asked for (from before it was kept)
+   * goes on.
+   */
+  private outlived(c: StoredCodeReview | null): boolean {
+    const off = this.o.reviewsOffSince?.();
+    if (!off || !c) return false;
+    const since = c.pending ? c.pendingAt : c.review?.state === 'running' ? c.review.at : undefined;
+    return !!since && since < off;
   }
 
   /** Whether a review has run on the card, or is at work: its record and items are the card's for good. */
@@ -206,7 +227,7 @@ export class CodeReviews {
     if (c.review?.handover === c.handover && c.review.state !== 'failed' && !this.items(cardId).some((i) => i.status === 'underReview')) throw new BadRequest('notReview', 'the latest handover is reviewed already');
     this.o.board.log(cardId, 'state', 'owner', this.o.board.t.worker.codeReviewStarted);
     const { setting: _, ...was } = c;
-    const pending = { ...was, ...(setting ? { setting } : {}), pending: true as const, pendingStart: true as const, pendingId: crypto.randomUUID() };
+    const pending = { ...was, ...(setting ? { setting } : {}), pending: true as const, pendingStart: true as const, pendingId: crypto.randomUUID(), pendingAt: new Date().toISOString() };
     this.save(cardId, pending);
     this.startPending(cardId, pending);
   }
@@ -240,7 +261,7 @@ export class CodeReviews {
     this.stopSession(cardId);
     const c = this.o.board.item(cardId) ? codeReviewOf(this.o.board.row(cardId)) : null;
     if (c?.pending || c?.review?.state === 'running' || (running && c?.review)) {
-      const { pending: _, pendingStart: __, pendingId: ___, setting: ____, review, ...rest } = c;
+      const { pending: _, pendingStart: __, pendingId: ___, pendingAt: _____, setting: ____, review, ...rest } = c;
       if (review?.state !== 'running' && !running) Object.assign(rest, { review });
       else if (review && !rest.runs) rest.runs = 1;
       this.save(cardId, rest);
@@ -393,7 +414,8 @@ export class CodeReviews {
     if (this.shut || !this.waits(cardId)) return;
     const stored = codeReviewOf(this.o.board.row(cardId));
     if (!stored) return;
-    const { pending: _, pendingStart, pendingId: __, setting: chosen, ...c } = stored;
+    if (this.outlived(stored)) return this.cancel(cardId);
+    const { pending: _, pendingStart, pendingId: __, pendingAt: ___, setting: chosen, ...c } = stored;
     this.stopSession(cardId);
     const retry = pendingStart && !chosen && c.review?.limited ? c.review : undefined;
     const setting = chosen ?? this.settingFor(retry);
@@ -423,6 +445,7 @@ export class CodeReviews {
     const c = codeReviewOf(this.o.board.row(cardId));
     let review = c?.review;
     if (!c || review?.state !== 'running') return;
+    if (this.outlived(c)) return this.cancel(cardId);
     if (this.restart) return void this.paused.add(cardId);
     if (!review.setting || !review.agent?.model) {
       const setting = this.settingFor(review);
@@ -583,14 +606,14 @@ export class CodeReviews {
     const c = codeReviewOf(this.o.board.row(cardId));
     if (!c || c.pending || c.review?.at !== at || !this.waits(cardId) || !this.items(cardId).some((i) => i.status === 'underReview')) return;
     const pendingId = crypto.randomUUID();
-    this.save(cardId, { ...c, pending: true, pendingId });
+    this.save(cardId, { ...c, pending: true, pendingId, pendingAt: new Date().toISOString() });
     const ws = this.o.board.row(cardId).workstation;
     void (ws ? gitAsync(ws, 'rev-parse', 'HEAD').catch(() => undefined) : Promise.resolve(undefined)).then((head) => {
       if (this.shut || !this.o.board.item(cardId)) return;
       const now = codeReviewOf(this.o.board.row(cardId));
       if (!now?.pending || now.pendingId !== pendingId || now.handover !== c.handover || now.review?.at !== at) return;
       if (!this.waits(cardId) || !this.items(cardId).some((i) => i.status === 'underReview')) {
-        const { pending: _, pendingId: __, ...rest } = now;
+        const { pending: _, pendingId: __, pendingAt: ___, ...rest } = now;
         this.save(cardId, rest);
         return;
       }

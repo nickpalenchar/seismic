@@ -141,6 +141,7 @@ export interface WorkerOptions {
   asOwner?: <T>(cwd: string, change: (repo: { path: string; folder: boolean }) => Promise<T>) => Promise<T>;
   
   codeReviews?: () => CodeReviewSetting;
+  reviewsOffSince?: () => string | null;
   
   reviewRuntime?: AgentRuntime;
   reviewAgentSetting?: () => AgentSetting;
@@ -644,7 +645,7 @@ export class WorkerSupervisor {
   readonly reviews: CodeReviews;
 
   constructor(readonly o: WorkerOptions) {
-    this.reviews = new CodeReviews({ board: o.board, runtime: o.reviewRuntime ?? o.runtime, workstations: o.workstations, ...(o.reviewAgentSetting ? { agentSetting: o.reviewAgentSetting } : {}), ...(o.repo ? { repo: o.repo } : {}) });
+    this.reviews = new CodeReviews({ board: o.board, runtime: o.reviewRuntime ?? o.runtime, workstations: o.workstations, ...(o.reviewAgentSetting ? { agentSetting: o.reviewAgentSetting } : {}), ...(o.repo ? { repo: o.repo } : {}), ...(o.reviewsOffSince ? { reviewsOffSince: o.reviewsOffSince } : {}) });
     
     o.board.showTurns(() => this.turnsShown());
     this.unwatchLandings = o.workstations.watchLandings?.((notice) => this.landingNotice(notice));
@@ -1587,16 +1588,12 @@ export class WorkerSupervisor {
    * The project's "Code reviews" setting changed (or Seismic started): work waiting for the owner's
    * approval gets the "Start code review" button where the project reviews manually, and loses its
    * review where the project reviews no more. Automatic reviews start at handovers only, never here;
-   * cards still at work or planned follow the setting when they hand over. Only `settingChanged`
-   * (the owner changed it just now) stops a review at work where the project reviews no more: at a
-   * start, or once a worker took in the owner's words, the setting is what it was, and a review
-   * running then (one verifying fixes, which starts whatever the setting) goes on. The change is
-   * marked on each card waiting for approval at once, before the pass waits on anything, so a
-   * restart midway or a worker still taking in the owner's words does not lose it: whichever pass
-   * catches the card up next applies it.
+   * cards still at work or planned follow the setting when they hand over. A review at work stops
+   * where it began before the owner turned reviews off (`CodeReviews.outlived`); one that began
+   * after (one verifying fixes, which starts whatever the setting) goes on.
    */
-  codeReviewsChanged(settingChanged = false): Promise<void> {
-    if (settingChanged) this.markSettingChange();
+  codeReviewsChanged(): Promise<void> {
+    
     return (this.catchingUp = this.catchingUp.then(() => this.catchUpCodeReviews()));
   }
 
@@ -1624,43 +1621,16 @@ export class WorkerSupervisor {
         
         if (this.shut) return;
         if (!this.catchable(i.id)) continue;
-        const changed = this.takeSettingChange(i.id);
         const e = this.o.board.events(i.id).findLast((x) => x.kind === 'review' && x.author === 'worker');
         if (!e) continue;
         const mode = this.reviewModeOf(this.o.board.row(i.id), work);
         
         if (!mode && this.o.codeReviews?.().on) continue;
-        this.reviews.applyMode(i.id, e.id, mode, changed);
+        this.reviews.applyMode(i.id, e.id, mode);
       } catch (err) {
         console.error(`Seismic: the code review setting did not reach card ${i.id}: ${err instanceof Error ? err.message : err}`);
       }
     }
-  }
-
-  /**
-   * The owner changed the "Code reviews" setting: each card whose handover waits for their approval
-   * keeps that with it (in its detail, across a restart) until a pass catches it up and applies it
-   * as a change (`takeSettingChange`). A new handover follows the setting by itself, and its fresh
-   * detail drops the mark.
-   */
-  private markSettingChange(): void {
-    for (const i of this.o.board.items()) {
-      if (i.kind !== 'task' || (this.o.repo && i.repo !== this.o.repo) || !handedOver(i) || i.state !== 'waiting') continue;
-      const row = this.o.board.row(i.id);
-      if (row.approved_at) continue;
-      const detail = row.detail ? (JSON.parse(row.detail) as Record<string, unknown>) : {};
-      if (!detail.reviewSettingChanged) this.o.board.work(i.id, { detail: JSON.stringify({ ...detail, reviewSettingChanged: true }) });
-    }
-  }
-
-  /** Whether the card kept a change of the setting (`markSettingChange`), which this takes off it. */
-  private takeSettingChange(cardId: string): boolean {
-    const { detail } = this.o.board.row(cardId);
-    if (!detail) return false;
-    const { reviewSettingChanged, ...rest } = JSON.parse(detail) as Record<string, unknown>;
-    if (!reviewSettingChanged) return false;
-    this.o.board.work(cardId, { detail: JSON.stringify(rest) });
-    return true;
   }
 
   /** Whether the card waits for the owner's approval of a handover, and its worker is not taking in the owner's words (it hands over again). */

@@ -21,11 +21,20 @@ import { board, dir, eachTest, main, manual, runtime, setWorkers, spaces, state,
 eachTest();
 
 let setting: CodeReviewSetting;
+let offSince: string | null;
 let followed: [string, string][];
+
+/** The owner turns code reviews off, a moment after what ran before. */
+async function turnOff(mode: CodeReviewSetting['mode'] = 'manual') {
+  await Bun.sleep(2);
+  setting = { on: false, mode };
+  offSince = new Date().toISOString();
+}
 
 /** Workers on a project that reviews work as `on` and `mode` say, in a repository where work lands as `land` says. */
 function reviewing(mode: CodeReviewSetting['mode'] = 'auto', on = true, land: RepoAdapter['land'] = 'main', reviewAgentSetting?: () => AgentSetting) {
   setting = { on, mode };
+  offSince = null;
   followed = [];
   setWorkers(
     new WorkerSupervisor({
@@ -34,6 +43,7 @@ function reviewing(mode: CodeReviewSetting['mode'] = 'auto', on = true, land: Re
       workstations: spaces,
       adapter: { ...generic, land, direct: land === 'pr', workstations: 'clones' },
       codeReviews: () => setting,
+      reviewsOffSince: () => (setting.on ? null : offSince),
       ...(reviewAgentSetting ? { reviewAgentSetting, reviewRuntime: withLimitWait(withAgentSetting(runtime, reviewAgentSetting)) } : {}),
       onFollowUpTask: (task, of) => followed.push([task, of]),
     }),
@@ -1043,12 +1053,12 @@ describe('code reviews', () => {
     expect(statuses(id)).toEqual(['fixed', 'raised', 'raised']);
 
     setting = { on: true, mode: 'manual' };
-    await workers.codeReviewsChanged(true);
+    await workers.codeReviewsChanged();
     workers.message(id, '', [], false, undefined, undefined, { 2: 'self' });
     await handOver(id, 'fix2.ts');
     await until(() => reviewers().length === 4);
-    setting = { on: false, mode: 'manual' };
-    await workers.codeReviewsChanged(true);
+    await turnOff();
+    await workers.codeReviewsChanged();
     expect(reviewers()[3]!.closed).toBe(true);
     expect(board.item(id)!.review?.codeReview).toMatchObject({ mode: 'manual' });
     expect(board.item(id)!.review?.codeReview?.state).not.toBe('running');
@@ -1068,8 +1078,8 @@ describe('code reviews', () => {
 
     workers.message(id, 'Why this way?');
     expect(board.item(id)!.review?.answering).toBe(true);
-    setting = { on: false, mode: 'manual' };
-    await workers.codeReviewsChanged(true);
+    await turnOff();
+    await workers.codeReviewsChanged();
     expect(reviewers()[1]!.closed).toBe(false);
 
     worker().emit({ type: 'text', text: 'Because the export runs once.' });
@@ -1078,10 +1088,35 @@ describe('code reviews', () => {
     expect(board.item(id)!.review?.answering).toBeUndefined();
     await until(() => board.item(id)!.review?.codeReview?.state !== 'running');
     expect(board.item(id)!.review?.codeReview).toMatchObject({ mode: 'manual' });
-    expect(JSON.parse(board.row(id).detail!)).not.toHaveProperty('reviewSettingChanged');
   });
 
-  test('reviews turned off just before a restart stop the review at work after it, once the worker has taken in the owner\'s words', async () => {
+  test('a handover at the same commit after reviews were turned off stops the review at work, and verifies the fixes anew', async () => {
+    reviewing('manual');
+    const id = await started();
+    await handOver(id, 'export.ts');
+    await until(() => !!board.item(id)!.review?.codeReview);
+    workers.startCodeReview(id);
+    await until(() => reviewers().length === 1);
+    await review(id, reviewers()[0]!);
+    workers.message(id, '', [], false, undefined, undefined, { 1: 'self' });
+    await handOver(id, 'fix.ts');
+    await until(() => reviewers().length === 2);
+    
+    workers.message(id, 'Show it once more.');
+    await turnOff();
+    await workers.codeReviewsChanged();
+    expect(reviewers()[1]!.closed).toBe(false);
+    await worker().call('ready_for_review', { summary: 'The same work, shown again.', demo: artifact() });
+    worker().emit({ type: 'idle' });
+    await until(() => reviewers()[1]!.closed);
+    await until(() => reviewers().length === 3);
+    expect(reviewers()[2]!.spec.resume).toBeUndefined();
+    expect(board.item(id)!.review?.codeReview).toMatchObject({ mode: 'manual', state: 'running' });
+    await review(id, reviewers()[2]!, [], [{ number: 1, fixed: true }]);
+    expect(statuses(id)).toEqual(['fixed', 'raised', 'raised']);
+  });
+
+  test('reviews turned off just before a restart stop the review at work at the start, before it resumes', async () => {
     reviewing('manual');
     const id = await started();
     await handOver(id, 'export.ts');
@@ -1095,23 +1130,18 @@ describe('code reviews', () => {
     reviewers()[1]!.emit({ type: 'session', id: 'verify-1' });
     workers.message(id, 'Why this way?');
 
-    setting = { on: false, mode: 'manual' };
-    void workers.codeReviewsChanged(true);
-    expect(JSON.parse(board.row(id).detail!)).toMatchObject({ reviewSettingChanged: true });
+    await turnOff();
+    void workers.codeReviewsChanged();
     workers.shutdown();
+    const off = offSince;
     reviewing('manual', false);
+    offSince = off;
     workers.resumeAll();
-    await until(() => reviewers().length === 3);
-    const resumed = reviewers()[2]!;
-    expect(resumed.spec.resume).toBe('verify-1');
-    await until(() => worker().inbox.length > 0);
-    expect(resumed.closed).toBe(false);
-
-    worker().emit({ type: 'text', text: 'Because the export runs once.' });
-    worker().emit({ type: 'idle' });
-    await until(() => resumed.closed);
     await until(() => board.item(id)!.review?.codeReview?.state !== 'running');
-    expect(JSON.parse(board.row(id).detail!)).not.toHaveProperty('reviewSettingChanged');
+    await workers.codeReviewsChanged();
+    expect(reviewers()).toHaveLength(2);
+    expect(reviewers()[1]!.closed).toBe(true);
+    expect(board.item(id)!.review?.codeReview).toMatchObject({ mode: 'manual' });
   });
 
   test('a manually started review is pending immediately and resumes after restart', async () => {

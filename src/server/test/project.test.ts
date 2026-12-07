@@ -8,7 +8,6 @@ import { AGENT_DEFAULTS, type CardAction, type RepoConfig, type RepoSettings } f
 import type { BadRequest, StoredContribution } from '../board';
 import { Projects, ProjectRuntime, startProjects, withCheckout } from '../project';
 import { Store } from '../store';
-import { WorkerSupervisor } from '../workerSupervisor/workerSupervisor';
 import { readShared } from '../../adapters';
 import { commandsOf } from '../trust';
 import { artifact, FakeRuntime, gitRepo, heard, identify, noForge, until } from './helpers/testing';
@@ -424,48 +423,46 @@ test('model feedback is asked for while the project has it on, and turning it on
   expect(project.board.asksFeedback()).toBe(false);
 });
 
-test('turning code reviews off reaches the workers as a change of the setting; a configuration that keeps it does not', async () => {
+test('turning code reviews off records when, for every repository of the project; a configuration that keeps it off does not move it, turning them on clears it', async () => {
   fresh();
   const web = repo('web', 'Web');
+  const api = repo('api', 'API');
   project.shutdown();
-  project = new ProjectRuntime({ name: 'Q', codeReviews: { on: true, mode: 'manual' }, repos: [{ path: web }] }, { store: new Store(':memory:'), home: dir, runtime: new FakeRuntime(), forge: noForge });
-  const workers = project.repos[0]!.workers;
-  const calls: unknown[][] = [];
-  const changed = workers.codeReviewsChanged.bind(workers);
-  workers.codeReviewsChanged = (...a) => (calls.push(a), changed(...a));
-  await project.apply({ name: 'Q', codeReviews: { on: false, mode: 'manual' }, repos: [{ path: web }] });
-  expect(calls).toEqual([[true]]);
-  await project.apply({ name: 'Q', codeReviews: { on: false, mode: 'manual' }, suggestCards: false, repos: [{ path: web }] });
-  expect(calls).toEqual([[true]]);
+  const config = (on: boolean, more = {}) => ({ name: 'Q', codeReviews: { on, mode: 'manual' as const }, ...more, repos: [{ path: web }, { path: api }] });
+  project = new ProjectRuntime(config(true), { store: new Store(':memory:'), home: dir, runtime: new FakeRuntime(), forge: noForge });
+  const since = () => project.repos.map((r) => r.workers.o.reviewsOffSince?.() ?? null);
+  expect(since()).toEqual([null, null]);
+  await project.apply(config(false));
+  const first = since()[0]!;
+  expect(first).toBeString();
+  expect(since()).toEqual([first, first]);
+  await Bun.sleep(2);
+  await project.apply(config(false, { suggestCards: false }));
+  expect(since()).toEqual([first, first]);
+  await project.apply(config(true));
+  expect(since()).toEqual([null, null]);
+  await Bun.sleep(2);
+  await project.apply(config(false));
+  expect(since()[0]! > first).toBe(true);
 });
 
-test('code reviews turned off while Seismic was down, or before the new setting reached the project, reach the workers as a change at the start', () => {
+test('code reviews turned off while Seismic was down, or before the new setting reached the project, count as turned off at the start', async () => {
   fresh();
   const web = repo('web', 'Web');
   project.shutdown();
   const shared = new Store(':memory:');
   const start = (on: boolean) => (project = new ProjectRuntime({ name: 'Q', codeReviews: { on, mode: 'manual' }, repos: [{ path: web }] }, { store: shared, home: dir, runtime: new FakeRuntime(), forge: noForge }));
-  const calls: unknown[][] = [];
-  const changed = WorkerSupervisor.prototype.codeReviewsChanged;
-  WorkerSupervisor.prototype.codeReviewsChanged = function (...a) {
-    calls.push(a);
-    return changed.apply(this, a);
-  };
-  try {
-    start(true);
-    expect(calls.filter((a) => a[0] === true)).toEqual([]);
-    project.shutdown();
-    start(true);
-    expect(calls.filter((a) => a[0] === true)).toEqual([]);
-    project.shutdown();
-    start(false);
-    expect(calls.filter((a) => a[0] === true)).toEqual([[true]]);
-    project.shutdown();
-    start(false);
-    expect(calls.filter((a) => a[0] === true)).toEqual([[true]]);
-  } finally {
-    WorkerSupervisor.prototype.codeReviewsChanged = changed;
-  }
+  const since = () => project.repos[0]!.workers.o.reviewsOffSince?.() ?? null;
+  start(true);
+  expect(since()).toBeNull();
+  project.shutdown();
+  start(false);
+  const off = since();
+  expect(off).toBeString();
+  project.shutdown();
+  await Bun.sleep(2);
+  start(false);
+  expect(since()).toBe(off);
 });
 
 test("a project without a name is named after its repository; a project that does not start leaves the others running", () => {

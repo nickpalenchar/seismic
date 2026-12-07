@@ -19,7 +19,7 @@ import { AGENT_DEFAULTS, agentListens, type AgentRole, type Harness, awaited, ty
 import { appliedProjectSettings, projectAgentSetting, startAgentSetting } from './settings';
 import { asksAhead, holdsNotes } from '../core/queue';
 import { BadRequest, Board, withQuestions, pathOfRef, repoOfRef, replyNote, type StoredContribution } from './board';
-import type { FindingPick, PoolHost } from '../core/types';
+import type { CodeReviewSetting, FindingPick, PoolHost } from '../core/types';
 import { type Command, Commander } from './commands';
 import type { Config } from './config';
 import type { Store } from './store';
@@ -939,6 +939,7 @@ export class ProjectRuntime {
       agentSetting: () => this.agentFor('worker'),
       ...(deps.codexAutoReview ? { codexAutoReview: deps.codexAutoReview } : {}),
       codeReviews: () => this.settings().codeReviews,
+      reviewsOffSince: () => (this.settings().codeReviews.on ? null : this.deps.store.settings.get(this.id, 'code_reviews_off_at') || null),
       reviewRuntime: this.reviewRuntime,
       reviewAgentSetting: () => this.agentFor('review'),
       workstations,
@@ -1041,19 +1042,22 @@ export class ProjectRuntime {
   }
 
   /**
-   * The "Code reviews" setting differs from the one the cards last took in (stored with the
-   * project): the owner changed it, while Seismic ran or while it was down. The cards hear of it as
-   * a change, all in one step with storing the new one, so a restart before a pass reaches a card
-   * loses nothing: the cards keep their mark, or the stored setting is still the one before.
+   * The "Code reviews" setting differs from the one the project last applied (stored with it): the
+   * owner changed it, while Seismic ran or while it was down. Turned off, the time it was is stored
+   * with the project in the same step, before anything waits: reviews at work that began before it
+   * stop wherever Seismic meets them next, in any of the project's repositories, also one that
+   * starts later or after a restart.
    */
   private catchUpReviewSetting(): void {
-    const now = JSON.stringify(this.settings().codeReviews);
+    const now = this.settings().codeReviews;
     const was = this.deps.store.settings.get(this.id, 'code_reviews');
-    if (was === now) return;
+    if (was === JSON.stringify(now)) return;
+    const turnedOff = was !== null && (JSON.parse(was) as CodeReviewSetting).on && !now.on;
     this.deps.store.transaction(() => {
-      if (was !== null) for (const r of this.repos) (r.workers.holdAutoReviews(), void r.workers.codeReviewsChanged(true));
-      this.deps.store.settings.set(this.id, 'code_reviews', now);
+      if (turnedOff) this.deps.store.settings.set(this.id, 'code_reviews_off_at', new Date().toISOString());
+      this.deps.store.settings.set(this.id, 'code_reviews', JSON.stringify(now));
     });
+    if (was !== null) for (const r of this.repos) (r.workers.holdAutoReviews(), void r.workers.codeReviewsChanged());
   }
 
   /** Watches the repository's pull requests, unless it does already. */

@@ -175,13 +175,14 @@ cycling through terminals.
   setting off keep them, in manual mode. Rejected: dropping them, which started every later review
   from an empty list. Verifying resubmitted fixes is part of the review: in manual mode too, the
   handover that resubmits them starts the review by itself (2026-11-18); only a review of new work
-  waits for "Start code review". Only the owner turning the setting off stops a review at work;
-  Seismic re-applying the setting (at its start, after a worker took in the owner's words) leaves
-  it running (2026-12-05), since a verifying review runs whatever the setting says. A change is
-  marked on each card waiting for approval in the same step that stores the setting the project
-  applied, and a start that finds the setting differing from the stored one counts as a change: a
-  change made while the card's worker takes in the owner's words, or just before a restart or while
-  Seismic was down, still reaches the card.
+  waits for "Start code review". Turning the setting off stops a review at work that began before
+  it, and only those (2026-12-06): one that began after (a verifying review, which runs whatever the
+  setting says) goes on, also across a restart. The project stores the time it was turned off, in
+  the same step as the setting it applied (a start that finds the setting changed since counts as
+  turning it off then), and a review's start time (or that of its pending start) is compared with it
+  wherever Seismic meets the review: a catch-up of the setting, a handover, a resume, its start.
+  Rejected: marking the change on each card, which a fresh handover, a repository that did not start
+  or a crash between two writes lost.
   Card approval stays available with raised or reopened findings (2026-11-20), so the owner can
   proceed with the handover without deciding each finding. The approval dialog warns that the
   findings will stay unanswered and any unsent choices will be dropped. If approval also ends

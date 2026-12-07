@@ -209,6 +209,8 @@ export interface StoredCodeReview {
   
   pendingStart?: true;
   
+  pendingAt?: string;
+  
   runs?: number;
 }
 
