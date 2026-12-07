@@ -199,7 +199,7 @@ export interface StoredCodeReview {
 
 
 
-  review?: { handover: number; head?: string; state: 'running' | 'done' | 'failed'; error?: string; limited?: true; at: string; agent?: AgentIdentity; setting?: AgentSetting; session?: string; scope?: number[] };
+  review?: { handover: number; head?: string; state: 'running' | 'done' | 'failed'; error?: string; limited?: true; at: string; asked?: string; agent?: AgentIdentity; setting?: AgentSetting; session?: string; scope?: number[] };
   
   setting?: AgentSetting;
   

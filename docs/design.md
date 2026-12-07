@@ -179,8 +179,12 @@ cycling through terminals.
   it, and only those (2026-12-06): one that began after (a verifying review, which runs whatever the
   setting says) goes on, also across a restart. The project stores the time it was turned off, in
   the same step as the setting it applied (a start that finds the setting changed since counts as
-  turning it off then), and a review's start time (or that of its pending start) is compared with it
-  wherever Seismic meets the review: a catch-up of the setting, a handover, a resume, its start.
+  turning it off then), and the time a review was asked for is compared with it wherever Seismic
+  meets the review: a catch-up of the setting, a handover, a resume, its start. That time travels
+  with the review from the request to its run; a review that only verifies items counts as asked for
+  when the last of them went under review, so putting it off and taking it up again (a restart, a
+  review that ended before them) does not make it new. Items left under review by a switch-off wait
+  for "Start code review".
   Rejected: marking the change on each card, which a fresh handover, a repository that did not start
   or a crash between two writes lost.
   Card approval stays available with raised or reopened findings (2026-11-20), so the owner can

@@ -1090,7 +1090,7 @@ describe('code reviews', () => {
     expect(board.item(id)!.review?.codeReview).toMatchObject({ mode: 'manual' });
   });
 
-  test('a handover at the same commit after reviews were turned off stops the review at work, and verifies the fixes anew', async () => {
+  test('a handover at the same commit after reviews were turned off stops the review at work; its items wait for "Start code review"', async () => {
     reviewing('manual');
     const id = await started();
     await handOver(id, 'export.ts');
@@ -1109,9 +1109,13 @@ describe('code reviews', () => {
     await worker().call('ready_for_review', { summary: 'The same work, shown again.', demo: artifact() });
     worker().emit({ type: 'idle' });
     await until(() => reviewers()[1]!.closed);
+    await until(() => board.item(id)!.review?.codeReview?.state !== 'running');
+    await workers.codeReviewsChanged();
+    expect(reviewers()).toHaveLength(2);
+    expect(statuses(id)).toEqual(['underReview', 'raised', 'raised']);
+    
+    workers.startCodeReview(id);
     await until(() => reviewers().length === 3);
-    expect(reviewers()[2]!.spec.resume).toBeUndefined();
-    expect(board.item(id)!.review?.codeReview).toMatchObject({ mode: 'manual', state: 'running' });
     await review(id, reviewers()[2]!, [], [{ number: 1, fixed: true }]);
     expect(statuses(id)).toEqual(['fixed', 'raised', 'raised']);
   });
@@ -1142,6 +1146,51 @@ describe('code reviews', () => {
     expect(reviewers()).toHaveLength(2);
     expect(reviewers()[1]!.closed).toBe(true);
     expect(board.item(id)!.review?.codeReview).toMatchObject({ mode: 'manual' });
+  });
+
+  test('reviews turned off while a handover waits for Git keep the review it asked for from starting', async () => {
+    reviewing('manual');
+    const id = await started();
+    await handOver(id, 'export.ts');
+    await until(() => !!board.item(id)!.review?.codeReview);
+    const last = board.events(id).findLast((e) => e.kind === 'review' && e.author === 'worker')!.id;
+    const handing = workers.reviews.handedOver(id, last, 'auto');
+    expect(board.row(id).review?.codeReview).toMatchObject({ pending: true });
+    setting = { on: false, mode: 'manual' };
+    offSince = new Date().toISOString();
+    await handing;
+    await new Promise((r) => setTimeout(r, 30));
+    expect(reviewers()).toHaveLength(0);
+    expect(board.row(id).review?.codeReview?.pending).toBeUndefined();
+    expect(board.item(id)!.review?.codeReview?.state).toBeUndefined();
+  });
+
+  test('a verification pending at a restart that reviews were turned off after is not asked for again by the review before it', async () => {
+    reviewing('manual');
+    const id = await started();
+    await handOver(id, 'export.ts');
+    await until(() => !!board.item(id)!.review?.codeReview);
+    workers.startCodeReview(id);
+    await until(() => reviewers().length === 1);
+    await review(id, reviewers()[0]!);
+    workers.message(id, '', [], false, undefined, undefined, { 1: 'self' });
+    await handOver(id, 'fix.ts');
+    await until(() => reviewers().length === 2);
+    workers.shutdown();
+    
+    const stored = board.row(id).review!.codeReview!;
+    const done = { ...stored.review!, state: 'done' as const, handover: stored.handover - 1 };
+    board.work(id, { review: { codeReview: { ...stored, review: done, pending: true, pendingId: 'before', pendingAt: new Date().toISOString() } } });
+    await turnOff();
+    const off = offSince;
+    reviewing('manual', false);
+    offSince = off;
+    workers.resumeAll();
+    await workers.codeReviewsChanged();
+    await new Promise((r) => setTimeout(r, 30));
+    expect(reviewers()).toHaveLength(2);
+    expect(board.row(id).review?.codeReview?.pending).toBeUndefined();
+    expect(statuses(id)).toEqual(['underReview', 'raised', 'raised']);
   });
 
   test('a manually started review is pending immediately and resumes after restart', async () => {
