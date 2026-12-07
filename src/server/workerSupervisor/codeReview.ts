@@ -152,6 +152,8 @@ export class CodeReviews {
     if (this.shut || !this.o.board.item(cardId)) return;
     
     if (starts && codeReviewOf(this.o.board.row(cardId))?.pendingId !== pendingId) return;
+    
+    if (starts && this.outlived(codeReviewOf(this.o.board.row(cardId)))) return this.stopForOff(cardId);
     const current = codeReviewOf(this.o.board.row(cardId)) ?? had;
     let review = current?.review;
     
@@ -201,13 +203,14 @@ export class CodeReviews {
    */
   private outlived(c: StoredCodeReview | null): boolean {
     if (!c) return false;
-    return this.beforeOff(c.pending ? c.pendingAt : c.review?.state === 'running' ? c.review.asked ?? c.review.at : undefined);
+    
+    return this.beforeOff(c.pending ? c.pendingAt ?? '' : c.review?.state === 'running' ? c.review.asked ?? c.review.at : undefined);
   }
 
   /** Whether `asked` (when a review was asked for) is no later than the owner turning code reviews off, while they are off. */
   private beforeOff(asked: string | undefined): boolean {
     const off = this.o.reviewsOffSince?.();
-    return !!off && !!asked && asked <= off;
+    return !!off && asked !== undefined && asked <= off;
   }
 
   /**
@@ -217,8 +220,24 @@ export class CodeReviews {
    * over later is verified by itself, as ever.
    */
   private stopForOff(cardId: string): void {
-    const stopped = this.items(cardId).filter((i) => i.status === 'underReview').map((i) => i.number);
-    this.cancel(cardId, stopped);
+    const c = codeReviewOf(this.o.board.row(cardId));
+    this.cancel(cardId, c ? this.askedToVerify(cardId, c) : []);
+  }
+
+  /**
+   * The items under review the card's review at work was to verify: a running one's scope once its
+   * brief is written, else (pending, or before its brief) those resubmitted no later than it was
+   * asked for. A fix resubmitted after that (the worker resubmitted it, and hands it over now) is
+   * not the stopped review's, and is verified by itself. A note on an item under review does not
+   * move it. A record from before the time was kept counts as asked for after them all.
+   */
+  private askedToVerify(cardId: string, c: StoredCodeReview): number[] {
+    const r = c.review;
+    const open = this.unverified(cardId);
+    if (!c.pending && r?.state === 'running' && r.scope) return open.filter((i) => r.scope!.includes(i.number)).map((i) => i.number);
+    const asked = c.pending ? c.pendingAt : r?.state === 'running' ? r.asked ?? r.at : undefined;
+    const resubmitted = (i: ReviewItem) => i.log.findLast((l) => l.to === 'underReview' && l.from !== 'underReview')?.at;
+    return open.filter((i) => !asked || (resubmitted(i) ?? '') <= asked).map((i) => i.number);
   }
 
   /** The items under review that a review is to verify by itself: those a switch-off of code reviews left waiting for "Start code review" are not. */
@@ -287,7 +306,7 @@ export class CodeReviews {
     const running = this.running.has(cardId);
     this.stopSession(cardId);
     const c = this.o.board.item(cardId) ? codeReviewOf(this.o.board.row(cardId)) : null;
-    if (c?.pending || c?.review?.state === 'running' || (running && c?.review)) {
+    if (c && (c.pending || c.review?.state === 'running' || (running && c.review) || stopped.length)) {
       const { pending: _, pendingStart: __, pendingId: ___, pendingAt: _____, setting: ____, review, ...rest } = c;
       if (review?.state !== 'running' && !running) Object.assign(rest, { review });
       else if (review && !rest.runs) rest.runs = 1;
@@ -451,7 +470,7 @@ export class CodeReviews {
     const stored = codeReviewOf(this.o.board.row(cardId));
     if (!stored) return;
     const asked = requested ?? stored.pendingAt;
-    if (this.beforeOff(asked) || this.outlived(stored)) return this.stopForOff(cardId);
+    if (this.beforeOff(asked ?? '') || this.outlived(stored)) return this.stopForOff(cardId);
     const { pending: _, pendingStart, pendingId: __, pendingAt: ___, setting: chosen, ...c } = stored;
     this.stopSession(cardId);
     const retry = pendingStart && !chosen && c.review?.limited ? c.review : undefined;
@@ -532,7 +551,7 @@ export class CodeReviews {
     const items = this.items(cardId);
     
     const stored = codeReviewOf(b.row(cardId))?.review;
-    const scope = resume && stored?.scope ? stored.scope : items.filter((i) => i.status === 'underReview').map((i) => i.number);
+    const scope = resume && stored?.scope ? stored.scope : this.unverified(cardId).map((i) => i.number);
     
     if (!ws || (!resume && (!diff || (!diff.patch && !scope.length)))) return this.finish(cardId, run, undefined, b.t.worker.codeReviewNoDiff);
     const card = b.item(cardId);
@@ -574,7 +593,7 @@ export class CodeReviews {
         files: diff?.files ?? [],
         truncated: !!diff?.truncated,
         patch,
-        itemsText: listed(items),
+        itemsText: listed(items, (codeReviewOf(b.row(cardId))?.stopped ?? []).filter((n) => !scope.includes(n))),
         maxNewItems: MAX_NEW_ITEMS,
         nextNumber: nextNumber(items),
         record: (given) => {
@@ -812,15 +831,16 @@ const lastNote = (f: ReviewItem, viewer: ReviewItemWho = 'worker') => {
 };
 
 /** The review's list as the review agent reads it in its brief: every item with its status, by what the review has to do with it. */
-export function listed(items: ReviewItem[]): string {
+export function listed(items: ReviewItem[], waiting: number[] = []): string {
   if (!items.length) return 'The running list of this work\'s review items is empty: nothing was raised before.';
-  const of = (...s: ReviewItemStatus[]) => items.filter((i) => s.includes(i.status));
+  const of = (...s: ReviewItemStatus[]) => items.filter((i) => s.includes(i.status) && !waiting.includes(i.number));
   const full = (i: ReviewItem) => `${described(i, 'reviewer')}${reopenings(i) ? `\n    Reopened ${reopenings(i)} time${reopenings(i) === 1 ? '' : 's'} before.` : ''}${i.context ? `\n    The owner wrote: ${i.context}` : ''}`.replace(/^ {2}/, '- ');
   const short = (i: ReviewItem) => `- #${i.number} “${i.title}” (${[i.severity, where(i)].filter(Boolean).join(', ')}): ${i.text}`;
   const part = (title: string, rows: ReviewItem[], one: (i: ReviewItem) => string) => (rows.length ? `${title}\n${rows.map(one).join('\n')}` : '');
   return [
     'The running list of review items of this work, numbered across all earlier reviews, with their statuses:',
     part('Under review (the worker resubmitted them as fixed; give each a verdict, from the code as it is now):', of('underReview'), full),
+    part('Under review, waiting for the owner to start their check (leave them out):', items.filter((i) => waiting.includes(i.number)), short),
     part('Fixed (an earlier review verified them; report one as a regression only where the diff shows its problem again):', of('fixed'), full),
     part('Raised or reopened (waiting for the owner; do not raise them again):', of('raised', 'reopened'), short),
     part('Disputed (the worker holds them wrong and the owner decides on them; leave them out and do not raise them again):', of('disputed'), short),

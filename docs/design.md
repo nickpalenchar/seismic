@@ -183,8 +183,11 @@ cycling through terminals.
   meets the review: a catch-up of the setting, a handover, a resume, its start. That time travels
   with the review from the request to its run. The items a review stopped this way was to verify
   are kept with the card in the same save, and wait for "Start code review": no handover, restart or
-  ended review asks for their check again by itself, while a fix handed over later is verified by
-  itself as ever. Rejected: dating a verification by its items' history, which notes on an item
+  ended review asks for their check again by itself, and a review of another fix leaves them out,
+  while a fix handed over later is verified by itself as ever. Those items are the stopped review's
+  own: its scope once its brief is written, else those resubmitted no later than it was asked for.
+  A pending review saved without that time (before it was kept) counts as asked for before any
+  switch-off. Rejected: dating a verification by its items' history, which notes on an item
   and fixes resubmitted before the handover also write to.
   Rejected: marking the change on each card, which a fresh handover, a repository that did not start
   or a crash between two writes lost.

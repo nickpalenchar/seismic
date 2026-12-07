@@ -22,7 +22,7 @@ words at that moment, the review stops once the worker has answered. The same ho
 turned off just before Seismic restarts, or while it is not running: the review stops after the
 start. The card keeps the review's items either way; items the stopped review was checking stay
 "Under review" until you click "Start Code Review". A fix the worker hands over after that is
-still checked by itself.
+still checked by itself, and that check leaves the waiting items alone.
 
 ## Goal
 
