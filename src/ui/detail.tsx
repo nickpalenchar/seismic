@@ -421,7 +421,7 @@ export function Detail(p: Props) {
   const cr = item.review?.codeReview;
   
   const fixing = !!cr?.items.some((r) => r.status === 'fixing');
-  const verifying = !!cr?.items.some((r) => r.status === 'underReview');
+  const verifying = !!cr?.items.some((r) => r.status === 'underReview' && !cr.waiting?.includes(r.number));
   
   const awaitsVerdict = verifying && cr?.state !== 'failed';
   
@@ -439,7 +439,8 @@ export function Detail(p: Props) {
   const unreviewed = !cr && item.kind === 'task' && handedOver(item) && !inFolder && !item.idea?.prototypeOf && !item.review?.contribution && !item.review?.noChange && !item.review?.landing;
   
   
-  const asksReview = unreviewed || (!!cr && !cr.limited && (!item.review?.noChange || verifying) && (!cr.state || (cr.mode === 'manual' && (!!cr.stale || cr.state === 'failed' || (cr.state === 'done' && verifying)))));
+  const parked = !!cr?.waiting?.length;
+  const asksReview = unreviewed || (!!cr && !cr.limited && (!item.review?.noChange || verifying || parked) && (!cr.state || (cr.mode === 'manual' && (!!cr.stale || cr.state === 'failed' || (cr.state === 'done' && (verifying || parked))))));
   
   const approveNow = (direct: boolean) =>
     void act(

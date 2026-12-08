@@ -221,9 +221,11 @@ export const codeReviewOf = (r: Pick<CardRow, 'review'>): StoredCodeReview | nul
 /** A card's code review as the card shows it. */
 function shownCodeReview(c: StoredCodeReview, items: ReviewItem[]): CodeReview {
   const r = c.review;
+  const waiting = (c.stopped ?? []).filter((n) => items.some((i) => i.number === n && i.status === 'underReview'));
   return {
     mode: c.mode,
     items,
+    ...(waiting.length ? { waiting } : {}),
     ...(c.pending && r?.state !== 'running' && (c.runs || r) ? { runs: (c.runs ?? 1) + 1 } : c.runs ? { runs: c.runs } : {}),
     ...(c.pending && r?.state !== 'running' ? { state: 'running' as const } : r ? { state: r.state, ...(r.agent ? { agent: r.agent } : {}), ...(r.error ? { error: r.error } : {}), ...(r.limited && r.state === 'failed' ? { limited: true as const } : {}), ...(r.handover !== c.handover ? { stale: true as const } : {}) } : {}),
   };

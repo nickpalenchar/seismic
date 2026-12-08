@@ -8,7 +8,6 @@ import { AGENT_DEFAULTS, type CardAction, type RepoConfig, type RepoSettings } f
 import type { BadRequest, StoredContribution } from '../board';
 import { Projects, ProjectRuntime, startProjects, withCheckout } from '../project';
 import { Store } from '../store';
-import { WorkerSupervisor } from '../workerSupervisor/workerSupervisor';
 import { readShared } from '../../adapters';
 import { commandsOf } from '../trust';
 import { artifact, FakeRuntime, gitRepo, heard, identify, noForge, until } from './helpers/testing';
@@ -466,31 +465,44 @@ test('code reviews turned off while Seismic was down, or before the new setting 
   expect(since()).toBe(off);
 });
 
-test('automatic reviews turned on while Seismic was down hold back no card at its start; turned on while it runs, the cards at work hand over unreviewed', async () => {
+test('automatic reviews turned on while Seismic was down review the next handover of a card at work across the restart; turned on while it runs, the cards at work hand over unreviewed', async () => {
   fresh();
   const web = repo('web', 'Web');
   project.shutdown();
   const shared = new Store(':memory:');
-  const config = (on: boolean) => ({ name: 'Q', codeReviews: { on, mode: 'auto' as const }, repos: [{ path: web }] });
-  const start = (on: boolean) => (project = new ProjectRuntime(config(on), { store: shared, home: dir, runtime: new FakeRuntime(), forge: noForge }));
-  const held: unknown[] = [];
-  const hold = WorkerSupervisor.prototype.holdAutoReviews;
-  WorkerSupervisor.prototype.holdAutoReviews = function () {
-    held.push(this);
-    return hold.call(this);
+  const agents = new FakeRuntime();
+  const config = (on: boolean) => ({ name: 'Q', codeReviews: { on, mode: 'auto' as const }, repos: [{ path: web, clones: 2 }] });
+  const start = (on: boolean) => (project = new ProjectRuntime(config(on), { store: shared, home: dir, runtime: agents, forge: noForge }));
+  const workerOf = () => agents.sessions.filter((x) => x.spec.role !== 'review' && !x.closed).at(-1)!;
+  const reviewers = () => agents.sessions.filter((x) => x.spec.role === 'review');
+  const handOver = async (id: string, file: string) => {
+    const ws = project.board.row(id).workstation!;
+    writeFileSync(join(ws, file), `${file}\n`);
+    git(ws, 'add', '.');
+    git(ws, 'commit', '--quiet', '-m', file);
+    await workerOf().call('ready_for_review', { summary: 'Done.', demo: artifact() });
+    workerOf().emit({ type: 'idle' });
   };
-  try {
-    start(false);
-    project.shutdown();
-    start(true);
-    expect(held).toHaveLength(0);
-    await project.apply(config(false));
-    await project.apply(config(true));
-    expect(held).toHaveLength(2);
-  } finally {
-    WorkerSupervisor.prototype.holdAutoReviews = hold;
-  }
-});
+  
+  start(false);
+  const card = project.board.create({ title: 'Export', x: 0, y: 0 });
+  await project.repoOf(card.id).workers.start(card.id);
+  workerOf().emit({ type: 'session', id: 'worker-1' });
+  project.shutdown();
+  start(true);
+  await until(() => workerOf()?.spec.resume === 'worker-1');
+  expect(JSON.parse(project.board.row(card.id).detail ?? '{}')).not.toHaveProperty('noAutoReview');
+  await handOver(card.id, 'export.ts');
+  await until(() => reviewers().length === 1);
+  
+  await project.apply(config(false));
+  const other = project.board.create({ title: 'Import', x: 0, y: 0 });
+  await project.repoOf(other.id).workers.start(other.id);
+  await project.apply(config(true));
+  await handOver(other.id, 'import.ts');
+  await new Promise((r) => setTimeout(r, 50));
+  expect(reviewers()).toHaveLength(1);
+}, 30_000);
 
 test("a project without a name is named after its repository; a project that does not start leaves the others running", () => {
   project.shutdown();

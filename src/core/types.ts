@@ -1247,6 +1247,8 @@ export interface CodeReview {
   stale?: true;
   items: ReviewItem[];
   
+  waiting?: number[];
+  
   error?: string;
   
   limited?: true;
