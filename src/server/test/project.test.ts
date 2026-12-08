@@ -8,6 +8,7 @@ import { AGENT_DEFAULTS, type CardAction, type RepoConfig, type RepoSettings } f
 import type { BadRequest, StoredContribution } from '../board';
 import { Projects, ProjectRuntime, startProjects, withCheckout } from '../project';
 import { Store } from '../store';
+import { WorkerSupervisor } from '../workerSupervisor/workerSupervisor';
 import { readShared } from '../../adapters';
 import { commandsOf } from '../trust';
 import { artifact, FakeRuntime, gitRepo, heard, identify, noForge, until } from './helpers/testing';
@@ -463,6 +464,32 @@ test('code reviews turned off while Seismic was down, or before the new setting 
   await Bun.sleep(2);
   start(false);
   expect(since()).toBe(off);
+});
+
+test('automatic reviews turned on while Seismic was down hold back no card at its start; turned on while it runs, the cards at work hand over unreviewed', async () => {
+  fresh();
+  const web = repo('web', 'Web');
+  project.shutdown();
+  const shared = new Store(':memory:');
+  const config = (on: boolean) => ({ name: 'Q', codeReviews: { on, mode: 'auto' as const }, repos: [{ path: web }] });
+  const start = (on: boolean) => (project = new ProjectRuntime(config(on), { store: shared, home: dir, runtime: new FakeRuntime(), forge: noForge }));
+  const held: unknown[] = [];
+  const hold = WorkerSupervisor.prototype.holdAutoReviews;
+  WorkerSupervisor.prototype.holdAutoReviews = function () {
+    held.push(this);
+    return hold.call(this);
+  };
+  try {
+    start(false);
+    project.shutdown();
+    start(true);
+    expect(held).toHaveLength(0);
+    await project.apply(config(false));
+    await project.apply(config(true));
+    expect(held).toHaveLength(2);
+  } finally {
+    WorkerSupervisor.prototype.holdAutoReviews = hold;
+  }
 });
 
 test("a project without a name is named after its repository; a project that does not start leaves the others running", () => {

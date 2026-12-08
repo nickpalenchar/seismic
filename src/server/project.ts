@@ -377,7 +377,7 @@ export class ProjectRuntime {
         })
         .filter((p) => p.hosts.length),
     );
-    this.catchUpReviewSetting();
+    this.catchUpReviewSetting(false);
     for (const r of this.repos) r.workers.resumeAll();
     const koordinator = (this.koordinator = new Koordinator({
       board,
@@ -1046,9 +1046,11 @@ export class ProjectRuntime {
    * owner changed it, while Seismic ran or while it was down. Turned off, the time it was is stored
    * with the project in the same step, before anything waits: reviews at work that began before it
    * stop wherever Seismic meets them next, in any of the project's repositories, also one that
-   * starts later or after a restart.
+   * starts later or after a restart. Only a change while Seismic runs (`running`) holds back the
+   * automatic review of cards at work: at a start, they follow the setting as it is when they hand
+   * over, and the start's own catch-up of the cards (`resumeAll`) applies it to those waiting.
    */
-  private catchUpReviewSetting(): void {
+  private catchUpReviewSetting(running: boolean): void {
     const now = this.settings().codeReviews;
     const was = this.deps.store.settings.get(this.id, 'code_reviews');
     if (was === JSON.stringify(now)) return;
@@ -1057,7 +1059,7 @@ export class ProjectRuntime {
       if (turnedOff) this.deps.store.settings.set(this.id, 'code_reviews_off_at', new Date().toISOString());
       this.deps.store.settings.set(this.id, 'code_reviews', JSON.stringify(now));
     });
-    if (was !== null) for (const r of this.repos) (r.workers.holdAutoReviews(), void r.workers.codeReviewsChanged());
+    if (was !== null && running) for (const r of this.repos) (r.workers.holdAutoReviews(), void r.workers.codeReviewsChanged());
   }
 
   /** Watches the repository's pull requests, unless it does already. */
@@ -1149,7 +1151,7 @@ export class ProjectRuntime {
     if (this.settings().modelFeedback !== feedbackBefore) this.configChanged();
     else if (this.settings().archive !== archiveBefore) this.board.changed();
     
-    this.catchUpReviewSetting();
+    this.catchUpReviewSetting(true);
     return this.settingsChanged();
   }
 
