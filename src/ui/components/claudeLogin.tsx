@@ -37,7 +37,7 @@ export function ClaudeLogin({ token = false, saving = false, children }: { token
   const discovered = useRef<boolean | undefined>(undefined);
   const starting = useRef(false);
   const generation = useRef(0);
-  const recheck = useRef(false);
+  const recheckPending = useRef(false);
   const [input, setInput] = useState('');
   const [error, setError] = useState('');
   const [terminal, setTerminal] = useState<{ opened: boolean; command: string }>();
@@ -58,7 +58,7 @@ export function ClaudeLogin({ token = false, saving = false, children }: { token
       }
       starting.current = false;
       setBusy(false);
-      recheck.current = true;
+      recheckPending.current = true;
       setOffline(true);
       setStatusUnavailable(true);
       setView((previous) => ({ ...previous, output: '', canSaveToken: undefined }));
@@ -81,6 +81,7 @@ export function ClaudeLogin({ token = false, saving = false, children }: { token
       try {
         const status = await requestLogin('status', { token });
         if (!live || generation.current !== observed) return;
+        recheckPending.current = false;
         discovered.current = token;
         show(status);
         setStatusUnavailable(false);
@@ -115,6 +116,7 @@ export function ClaudeLogin({ token = false, saving = false, children }: { token
         const status = await requestLogin('status', { sessionId });
         if (!connected()) return;
         if (generation.current !== observed) return retry();
+        recheckPending.current = false;
         if (!status.sessionId) clear(sessionId);
         else show(status);
         recovering = false;
@@ -161,6 +163,7 @@ export function ClaudeLogin({ token = false, saving = false, children }: { token
     if (!sessionId || expiresAt === undefined) return;
     const timer = setTimeout(() => {
       generation.current++;
+      recheckPending.current = false;
       starting.current = false;
       setBusy(false);
       setView(idleLogin);
@@ -170,7 +173,7 @@ export function ClaudeLogin({ token = false, saving = false, children }: { token
     return () => clearTimeout(timer);
   }, [sessionId, expiresAt]);
   useEffect(() => {
-    if (!sessionId || (!running && !recheck.current) || busy || checking || offline) return;
+    if (!sessionId || (!running && !recheckPending.current) || busy || checking || offline) return;
     let live = true;
     const observed = generation.current;
     let timer: ReturnType<typeof setTimeout>;
@@ -178,6 +181,7 @@ export function ClaudeLogin({ token = false, saving = false, children }: { token
       try {
         const status = await requestLogin('status', { sessionId });
         if (!live || generation.current !== observed) return;
+        recheckPending.current = false;
         show(status);
         setStatusUnavailable(false);
         if (!status.sessionId) setInput('');
@@ -188,6 +192,7 @@ export function ClaudeLogin({ token = false, saving = false, children }: { token
         setStatusUnavailable(true);
         setError(failText(e));
         if (accessLost(e)) {
+          recheckPending.current = false;
           setView(idleLogin);
           setInput('');
           return;
@@ -196,8 +201,7 @@ export function ClaudeLogin({ token = false, saving = false, children }: { token
       }
       timer = setTimeout(read, 1000);
     };
-    timer = setTimeout(read, recheck.current ? 0 : 1000);
-    recheck.current = false;
+    timer = setTimeout(read, recheckPending.current ? 0 : 1000);
     return () => { live = false; clearTimeout(timer); };
   }, [sessionId, running, busy, checking, offline, show]);
   const act = async (action: 'start' | 'input' | 'stop') => {
@@ -213,6 +217,7 @@ export function ClaudeLogin({ token = false, saving = false, children }: { token
       const status = await requestLogin(action, { input: action === 'input' ? input : undefined, token, sessionId });
       if (action === 'stop' && sessionId) clear(sessionId);
       if (generation.current !== observed) return;
+      recheckPending.current = false;
       show(status);
       setStatusUnavailable(false);
       setInput('');
