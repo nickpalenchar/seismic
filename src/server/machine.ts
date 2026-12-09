@@ -392,7 +392,12 @@ export class MachineSetup {
     return session;
   }
 
-  /** Launches only the reserved session, resolving Claude without running machine setup probes. */
+  /**
+   * Launches only the reserved session, resolving Claude without running machine setup probes.
+   * The PTY's close status is ignored: Linux reports the close after the child exits as a read
+   * error (EIO) where macOS reports EOF. The token parser needs Claude's closing line, so output
+   * cut short yields no token.
+   */
   private async launchClaudeLogin(session: ClaudeLoginSession): Promise<void> {
     try {
       const { executable } = await this.claudeInstallation();
@@ -400,24 +405,24 @@ export class MachineSetup {
       if (!executable) throw new BadRequest('invalid', 'Claude Code is not installed.');
       const argv = session.token ? [executable, 'setup-token'] : [executable, 'auth', 'login'];
       const decoder = new TextDecoder();
-      const drained = Promise.withResolvers<number>();
+      const drained = Promise.withResolvers<void>();
       const browser = existsSync('/usr/bin/true') ? '/usr/bin/true' : '/bin/true';
       const process = Bun.spawn(argv, { env: { ...this.env, BROWSER: browser }, windowsHide: true, terminal: {
         cols: 100, rows: 30,
         data: (_, bytes) => {
           if (this.claudeLogin === session) session.output = (session.output + decoder.decode(bytes, { stream: true })).slice(-16_000);
         },
-        exit: (_, status) => drained.resolve(status),
+        exit: () => drained.resolve(),
       } });
       const terminal = process.terminal!;
       session.pty = { process, terminal };
-      void Promise.all([process.exited, drained.promise]).then(([code, status]) => {
+      void Promise.all([process.exited, drained.promise]).then(([code]) => {
         if (this.claudeLogin !== session) return;
         session.pty = undefined;
         session.running = false;
         session.output += decoder.decode();
-        if (session.token && code === 0 && status === 0) session.generatedToken = generatedClaudeToken(session.output);
-        session.output += `\nClaude login ${code !== 0 ? `ended (${code})` : status === 0 ? 'finished' : 'output was interrupted'}.`;
+        if (session.token && code === 0) session.generatedToken = generatedClaudeToken(session.output);
+        session.output += `\nClaude login ${code !== 0 ? `ended (${code})` : 'finished'}.`;
         terminal.close();
       });
     } catch (error) {
