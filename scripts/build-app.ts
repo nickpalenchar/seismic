@@ -120,12 +120,35 @@ const isolatedConfig = isolatedBase ? ['--config', JSON.stringify({ bundle: {
   externalBin: [`target/demo/${isolated}/binaries/seismic-server`],
   resources: { 'staged/resources/': null, [`target/demo/${isolated}/staged/resources/`]: 'resources/' },
 } })] : [];
-const tauri = (bundles: string, ...more: string[]) =>
-  run(
-    [process.execPath, 'x', 'tauri', 'build', '--bundles', bundles, ...(cross ? ['--target', triple] : []), ...(args.includes('--debug') ? ['--debug'] : []), ...(args.includes('--verbose') ? ['--verbose'] : []), ...(opt('config') ? ['--config', opt('config')!] : []), ...isolatedConfig, ...signing, ...more],
-    APP,
-    { CI: 'true', ...(isolatedBase ? { CARGO_TARGET_DIR: cargoTarget } : {}) },
-  );
+const tauriBuild = (bundles: string, verbose: boolean, more: string[]) =>
+  [process.execPath, 'x', 'tauri', 'build', '--bundles', bundles, ...(cross ? ['--target', triple] : []), ...(args.includes('--debug') ? ['--debug'] : []), ...(verbose ? ['--verbose'] : []), ...(opt('config') ? ['--config', opt('config')!] : []), ...isolatedConfig, ...signing, ...more];
+const tauriEnv = { CI: 'true', ...(isolatedBase ? { CARGO_TARGET_DIR: cargoTarget } : {}) };
+const tauri = (bundles: string, ...more: string[]) => {
+  if (os === 'darwin' && bundles.split(',').includes('dmg')) return tauriDmg(bundles, more);
+  run(tauriBuild(bundles, args.includes('--verbose'), more), APP, tauriEnv);
+};
+
+/** Tauri's build with a DMG, tried again when it fails: its bundle_dmg.sh now and then fails on
+ * GitHub's Mac runners without saying why (the Intel Mac runner for v0.2.0-rc.7, 2026-12-09).
+ * Cargo's build is cached by then, so a try costs about half a minute. A retry first detaches a
+ * volume the failed try left mounted and removes its half-written DMG, and runs verbose, so a
+ * failure that persists shows what hdiutil said. */
+function tauriDmg(bundles: string, more: string[], pauses = [30, 60]) {
+  const verbose = args.includes('--verbose');
+  for (const [attempt, pause] of pauses.entries()) {
+    const cmd = tauriBuild(bundles, verbose || attempt > 0, more);
+    console.log(`$ ${cmd.join(' ')}`);
+    const r = Bun.spawnSync(cmd, { cwd: APP, stdout: 'inherit', stderr: 'inherit', env: { ...process.env, ...tauriEnv } });
+    if (r.exitCode === 0) return;
+    console.warn(`build-app: tauri build failed (exit ${r.exitCode}), again in ${pause} s, verbose`);
+    Bun.sleepSync(pause * 1000);
+    for (const volume of readdirSync('/Volumes').filter((v) => v.startsWith('Seismic'))) {
+      Bun.spawnSync(['hdiutil', 'detach', '-force', join('/Volumes', volume)], { stdout: 'inherit', stderr: 'inherit' });
+    }
+    rmSync(join(out, 'dmg'), { recursive: true, force: true });
+  }
+  run(tauriBuild(bundles, true, more), APP, tauriEnv);
+}
 const wanted = bundles.split(',');
 
 if (os === 'darwin' && process.env.TAURI_SIGNING_PRIVATE_KEY && !wanted.includes('app')) wanted.unshift('app');
