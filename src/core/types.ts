@@ -3288,6 +3288,11 @@ export interface DeveloperModeView {
   attachRunningServers: boolean;
 }
 
+export interface UpdateChannelView {
+  file: string;
+  beta: boolean;
+}
+
 
 export interface NotificationsView {
   
@@ -3301,7 +3306,7 @@ export interface NotificationsView {
 
 
 
-export const OWNER_SETTINGS = ['language', 'theme', 'motion', 'notifications', 'usageMeter', 'projectDefaults', 'agents', 'codexAutoReview', 'demo', 'developerMode'] as const;
+export const OWNER_SETTINGS = ['language', 'theme', 'motion', 'notifications', 'usageMeter', 'projectDefaults', 'agents', 'codexAutoReview', 'demo', 'developerMode', 'updateChannel'] as const;
 export type OwnerSetting = (typeof OWNER_SETTINGS)[number];
 
 
@@ -3316,6 +3321,7 @@ export interface OwnerSettingViews {
   codexAutoReview: AgentsView;
   demo: DemoSettingsView;
   developerMode: DeveloperModeView;
+  updateChannel: UpdateChannelView;
 }
 
 
@@ -3333,6 +3339,7 @@ export interface OwnerSettingChanges {
   
   demo: DemoSettings;
   developerMode: { on?: boolean; attachRunningServers?: boolean };
+  updateChannel: { beta: boolean };
 }
 
 

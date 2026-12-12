@@ -24,7 +24,9 @@ import {
   saveProjectDefaults,
   saveTheme,
   saveUsageMeter,
+  saveUpdateChannel,
   themeView,
+  updateChannelView,
   usageMeterView,
 } from './settings';
 
@@ -50,6 +52,7 @@ const entries = ({ home, demo }: OwnerSettingsOptions): { [N in OwnerSetting]: E
   codexAutoReview: { view: () => agentsView(home), save: (input) => saveCodexAutoReview(home, input) },
   demo,
   developerMode: { view: () => developerModeView(home), save: (input) => saveDeveloperMode(home, input) },
+  updateChannel: { view: () => updateChannelView(home), save: (input) => saveUpdateChannel(home, input) },
 });
 
 export class OwnerSettings {

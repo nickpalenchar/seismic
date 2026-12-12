@@ -6,7 +6,7 @@ import { languageOf } from '../../core/locale';
 import { AGENT_DEFAULTS, type AgentSetting } from '../../core/types';
 import { withAgentSetting } from '../runtime';
 import { OWNER_SETTINGS_FILE as SETTINGS_FILE, systemLanguage } from '../../../plugin/skills/demo/lib/language.ts';
-import { agentSetting, agentsView, appliedProjectSettings, conversationLanguage, developerModeView, saveDeveloperMode, languageView, ownerLanguage, saveAgents, saveCodexAutoReview, saveLanguage, saveTheme, saveMotion, motionView, saveUsageMeter, themeView, usageMeterView, projectDefaults, saveProjectDefaults, notificationsView, saveNotifications, startAgentSetting } from '../settings';
+import { agentSetting, agentsView, appliedProjectSettings, conversationLanguage, developerModeView, saveDeveloperMode, saveUpdateChannel, updateChannelView, languageView, ownerLanguage, saveAgents, saveCodexAutoReview, saveLanguage, saveTheme, saveMotion, motionView, saveUsageMeter, themeView, usageMeterView, projectDefaults, saveProjectDefaults, notificationsView, saveNotifications, startAgentSetting } from '../settings';
 import { FakeRuntime } from './helpers/testing';
 
 const homes: string[] = [];
@@ -182,6 +182,19 @@ test('motion: as the system until chosen, reduced beside the look, and back to t
   for (const bad of [{ motion: 'none' }, {}, null]) expect(() => saveMotion(home, bad)).toThrow();
   writeFileSync(join(home, SETTINGS_FILE), JSON.stringify({ motion: 'slow' }));
   expect(motionView(home).chosen).toBeNull();
+});
+
+test('the update channel: stable until beta is chosen, which alone stands in the file', () => {
+  const home = scratchHome();
+  expect(updateChannelView(home).beta).toBe(false);
+  saveLanguage(home, { language: 'en' });
+  expect(saveUpdateChannel(home, { beta: true }).beta).toBe(true);
+  expect(JSON.parse(readFileSync(join(home, SETTINGS_FILE), 'utf8'))).toEqual({ language: 'en', updateChannel: 'beta' });
+  expect(saveUpdateChannel(home, { beta: false }).beta).toBe(false);
+  expect(JSON.parse(readFileSync(join(home, SETTINGS_FILE), 'utf8'))).toEqual({ language: 'en' });
+  for (const bad of [{ beta: 'yes' }, {}, null]) expect(() => saveUpdateChannel(home, bad)).toThrow();
+  writeFileSync(join(home, SETTINGS_FILE), JSON.stringify({ updateChannel: 'nightly' }));
+  expect(updateChannelView(home).beta).toBe(false);
 });
 
 test('the usage limits in the bar: shown until turned off, which alone stands in the file', () => {

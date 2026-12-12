@@ -99,6 +99,31 @@ The release's own notes and `bun scripts/release.ts commits` count from the rele
 changes of every candidate in between are part of them. `bun scripts/release-status.ts` does too, and
 proposes the version a candidate in `package.json` is for.
 
+## Betas
+
+A beta, `v<version>-beta.<n>` (`v0.2.0-beta.1`), is a build of the version to come that the owner
+publishes, as a pre-release, for the apps that chose to receive betas (Configuration → About Seismic
+→ Updates; `updateChannel: "beta"` in the home's `settings.json`, which the shell reads at every
+check). Apps that did not choose never see it: the download links and the updater's
+`releases/latest/download/latest.json` stay on the newest full release, since a pre-release is never
+"latest".
+
+1. The version in `package.json` is the beta's, `0.2.0-beta.1`; committed and pushed to `main`. A
+   beta needs no section in `CHANGELOG.md`; one titled `## 0.2.0-beta.1` becomes the start of its
+   notes and what the update bar shows.
+2. `git tag v0.2.0-beta.1 <commit>` and `git push origin v0.2.0-beta.1`. The build makes a draft
+   release marked as a pre-release, as for a release candidate.
+3. The owner publishes the draft (**not** "Set as the latest release", which a pre-release cannot be).
+   Publishing starts `.github/workflows/channel.yml`, which copies the draft's `latest.json` into the
+   release `beta-channel` (made by its first run); apps on the beta channel read it there
+   (`BETA_ENDPOINT` in `desktop/src/update.rs`). A published full release goes there too, so that apps
+   on the beta channel are offered releases as well. A release candidate does not.
+
+Semver ranks `0.2.0-beta.1` below `0.2.0-rc.7`, and below `0.2.0`: a beta is offered only to apps on
+a lower version, and a build of a later version of the same line is not offered an earlier beta.
+`bun scripts/release.ts commits` and `bun scripts/release-status.ts` count a release from the release
+before it, past every candidate and beta, as for candidates.
+
 ## The updater's key
 
 Installed apps install only what is signed with Seismic's own key pair (Tauri's updater, made with

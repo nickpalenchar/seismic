@@ -44,6 +44,10 @@ use uuid::Uuid;
 /// The exit code with which the server asks the shell to install the update (src/server/selfUpdate.ts).
 pub const EXIT: i32 = 77;
 const EVERY: Duration = Duration::from_secs(6 * 3600);
+/// The manifest of the beta channel, which tauri.conf.json's endpoint (the newest release) does not
+/// cover: the release `beta-channel` holds the latest.json of the newest published beta or release
+/// (.github/workflows/channel.yml).
+const BETA_ENDPOINT: &str = "https://github.com/nickpalenchar/seismic/releases/download/beta-channel/latest.json";
 /// After a check that failed (offline, say).
 const AGAIN: Duration = Duration::from_secs(30 * 60);
 /// The switch for checking for releases (docs/release.md), with `UPDATES_ENABLED` in src/server/appUpdate.ts.
@@ -163,9 +167,22 @@ fn tree(checkout: &Path) -> Option<String> {
   (out.status.success() && !tree.is_empty()).then_some(tree)
 }
 
+/// Whether the owner chose beta versions (`updateChannel` in the home's settings.json, saved from the app's
+/// settings): read at every check, so that a change takes effect at the next one.
+fn beta_channel() -> bool {
+  fs::read_to_string(crate::home().join("settings.json"))
+    .ok()
+    .and_then(|text| serde_json::from_str::<serde_json::Value>(&text).ok())
+    .is_some_and(|settings| settings["updateChannel"] == "beta")
+}
+
 /// Asks for a newer version and downloads it; one downloaded already is not fetched again.
 fn check(app: &AppHandle, updates: &Updates) -> Result<(), String> {
-  let updater = app.updater().map_err(|e| e.to_string())?;
+  let mut builder = app.updater_builder();
+  if beta_channel() {
+    builder = builder.endpoints(vec![tauri::Url::parse(BETA_ENDPOINT).map_err(|e| e.to_string())?]).map_err(|e| e.to_string())?;
+  }
+  let updater = builder.build().map_err(|e| e.to_string())?;
   let Some(update) = tauri::async_runtime::block_on(updater.check()).map_err(|e| e.to_string())? else {
     return Ok(());
   };

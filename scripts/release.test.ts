@@ -2,7 +2,7 @@ import { afterAll, expect, test } from 'bun:test';
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { candidate, check, collect, commits, latest, material, notes, section, sums, tagBefore } from './release';
+import { beta, candidate, check, collect, commits, latest, material, notes, prerelease, section, sums, tagBefore } from './release';
 
 const tmp = mkdtempSync(join(tmpdir(), 'seismic-release-'));
 afterAll(() => rmSync(tmp, { recursive: true, force: true }));
@@ -227,8 +227,8 @@ test('a release candidate needs no section in the changelog; its notes say what 
   writeFileSync(join(repo, 'package.json'), JSON.stringify({ version: '0.2.0-rc.2' }));
   expect(check(repo, 'v0.2.0-rc.2')).toBeNull();
   expect(check(repo, 'v0.2.0-rc.3')).toBe('tag v0.2.0-rc.3, but package.json says v0.2.0-rc.2');
-  writeFileSync(join(repo, 'package.json'), JSON.stringify({ version: '0.2.0-beta.1' }));
-  expect(check(repo, 'v0.2.0-beta.1')).toBe('tag v0.2.0-beta.1 is neither v<x.y.z> nor a release candidate v<x.y.z>-rc.<n>');
+  writeFileSync(join(repo, 'package.json'), JSON.stringify({ version: '0.2.0-nightly.1' }));
+  expect(check(repo, 'v0.2.0-nightly.1')).toBe('tag v0.2.0-nightly.1 is neither v<x.y.z>, a release candidate v<x.y.z>-rc.<n> nor a beta v<x.y.z>-beta.<n>');
 
   const text = notes(repo, 'v0.2.0-rc.2', 'someone/seismic', CHANGELOG);
   expect(text).toStartWith('Release candidate 2 for Seismic 0.2.0, for trying it out before it is released.');
@@ -240,4 +240,43 @@ test('a release candidate needs no section in the changelog; its notes say what 
   
   const own = notes(repo, 'v0.2.0-rc.2', 'someone/seismic', '## 0.2.0-rc.2\n\nTry the new quit.\n');
   expect(own).toContain('it updates to the next release.\n\nTry the new quit.\n\n### Installing');
+});
+
+test('a beta is a prerelease like a candidate: no section needed, counted from the tag before it, past neither for a release', () => {
+  const repo = join(tmp, 'betas');
+  mkdirSync(repo);
+  const git = (...a: string[]) => Bun.spawnSync(['git', '-C', repo, '-c', 'user.name=T', '-c', 'user.email=t@example.com', ...a], { stderr: 'pipe' });
+  const commit = (file: string, message: string, tag?: string) => {
+    files(repo, { [file]: message });
+    git('add', '.');
+    git('commit', '-qm', message);
+    if (tag) git('tag', tag);
+  };
+  git('init', '-q', '-b', 'main');
+  commit('src/a.ts', 'First', 'v0.1.0');
+  commit('src/b.ts', 'Faster project', 'v0.2.0-beta.1');
+  commit('src/c.ts', 'Quit cleanly', 'v0.2.0-beta.2');
+  commit('src/d.ts', 'Quit faster', 'v0.2.0');
+
+  expect(beta('v0.2.0-beta.1')).toBe('0.2.0');
+  expect(beta('0.2.0-beta.12')).toBe('0.2.0');
+  expect(beta('v0.2.0-rc.1')).toBeNull();
+  expect(beta('v0.2.0')).toBeNull();
+  expect(prerelease('v0.2.0-beta.1')).toBe('0.2.0');
+  expect(prerelease('v0.2.0-rc.1')).toBe('0.2.0');
+  expect(prerelease('v0.2.0')).toBeNull();
+
+  expect(tagBefore(repo, 'v0.2.0-beta.2')).toBe('v0.2.0-beta.1');
+  expect(tagBefore(repo, 'v0.2.0')).toBe('v0.1.0');
+  expect(tagBefore(repo)).toBe('v0.2.0');
+
+  writeFileSync(join(repo, 'package.json'), JSON.stringify({ version: '0.2.0-beta.2' }));
+  expect(check(repo, 'v0.2.0-beta.2')).toBeNull();
+  expect(check(repo, 'v0.2.0-beta.3')).toBe('tag v0.2.0-beta.3, but package.json says v0.2.0-beta.2');
+
+  const text = notes(repo, 'v0.2.0-beta.2', 'someone/seismic', CHANGELOG);
+  expect(text).toStartWith('Beta 2 of Seismic 0.2.0, for trying it out before it is released.');
+  expect(text).toContain('Apps set to receive beta versions');
+  expect(text.split('\n')).toContain('<summary>All commits since v0.2.0-beta.1 (1)</summary>');
+  expect(notes(repo, 'v0.0.1-beta.1', 'someone/seismic', CHANGELOG)).toEndWith('/commits/v0.0.1-beta.1) up to this first beta.\n');
 });

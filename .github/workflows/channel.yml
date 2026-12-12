@@ -1,0 +1,31 @@
+# The beta channel's manifest. Apps set to receive betas (Configuration, About Seismic) check
+# releases/download/beta-channel/latest.json (BETA_ENDPOINT in desktop/src/update.rs); this copies the
+# latest.json of a beta or a release into that release the moment the owner publishes it, so that an
+# update is never offered before its files can be downloaded. A release candidate is no part of the
+# channel. The release `beta-channel` is made by the first run and holds nothing else.
+name: Beta channel
+
+on:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+
+jobs:
+  manifest:
+    if: ${{ !contains(github.event.release.tag_name, '-rc.') && github.event.release.tag_name != 'beta-channel' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Copy the manifest of ${{ github.event.release.tag_name }} into the beta channel
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: |
+          gh release download "$TAG" --pattern latest.json --dir manifest
+          if ! gh release view beta-channel >/dev/null 2>&1; then
+            gh release create beta-channel --prerelease --latest=false --target "${{ github.sha }}" \
+              --title "Beta channel" --notes "The manifest apps set to receive beta versions check for updates. Nothing to download here."
+          fi
+          gh release upload beta-channel manifest/latest.json --clobber

@@ -21,6 +21,14 @@ coming soon.
 | Disk | Plan for a few GB plus room for a checkout per active card; the need depends on your repositories. |
 | Tools | Git, and the agent CLI you want to use (such as Claude Code) signed in. |
 
+## Beta versions
+
+The desktop app is offered releases by default. To try a version before its release, turn on
+**Receive beta versions** under **Configuration → About Seismic → Updates**. The app is offered the newest beta at
+its next check for updates, at its start or within six hours, and releases after that. A beta may
+have faults. Turning the setting off does not go back to an earlier version; the app is offered
+releases again.
+
 When Claude Code is installed but signed out, **Log in to Claude Code** in Seismic's setup starts a restricted login session on the computer running Seismic. Open the sign-in link on the device you are using and paste a response into Seismic if Claude asks for one. The same control appears when a Claude agent needs to sign in again.
 
 On a Windows host, use **Open sign-in on Windows host** or **Open token renewal on Windows host**. Complete the flow in the terminal that opens on that computer. For token renewal, paste the generated token into Seismic afterward.

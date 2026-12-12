@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import { chosenConversationLanguage, chosenLanguage, conversationLanguageIn, OWNER_SETTINGS_FILE as SETTINGS_FILE, ownerLanguageIn, ownerSettingsWritten, systemLanguage } from '../../plugin/skills/demo/lib/language.ts';
 import { suggestToggles } from '../core/labels';
 import { type Language, LANGUAGES } from '../core/locale';
-import { AGENT_DEFAULTS, AGENT_EFFORTS, AGENT_MODELS, AGENT_ROLES, type AgentRole, type AgentSetting, type AgentsView, type LanguageView, type RemoteSetting, type Theme, THEMES, type ThemeView, type Motion, MOTIONS, type MotionView, type UsageMeterView, type DeveloperModeView, type NotificationsView, type ProjectAgents, type ProjectDefaults, type ProjectDefaultsView, type ProjectSettings, type ProjectDemoSite, HARNESSES, CODE_REVIEW_MODES, CARD_ARCHIVING, RIGHT_CLICK, type CodeReviewSetting } from '../core/types';
+import { AGENT_DEFAULTS, AGENT_EFFORTS, AGENT_MODELS, AGENT_ROLES, type AgentRole, type AgentSetting, type AgentsView, type LanguageView, type RemoteSetting, type Theme, THEMES, type ThemeView, type Motion, MOTIONS, type MotionView, type UsageMeterView, type DeveloperModeView, type NotificationsView, type UpdateChannelView, type ProjectAgents, type ProjectDefaults, type ProjectDefaultsView, type ProjectSettings, type ProjectDemoSite, HARNESSES, CODE_REVIEW_MODES, CARD_ARCHIVING, RIGHT_CLICK, type CodeReviewSetting } from '../core/types';
 import { BadRequest } from './board';
 import { firstProjectHarness, projectAgentSetting, type Harness, type ProjectConfig } from '../core/types';
 
@@ -41,6 +41,7 @@ interface Settings {
   projectDefaults?: ProjectSettings;
   developerMode?: true;
   attachRunningServers?: true;
+  updateChannel?: 'beta';
 }
 
 function read(home: string): Settings {
@@ -51,7 +52,7 @@ function read(home: string): Settings {
     const theme = THEMES.find((x) => x === o.theme);
     const motion = MOTIONS.find((x) => x === o.motion);
     const harnesses = Array.isArray(o.harnesses) ? HARNESSES.filter((h) => (o.harnesses as unknown[]).includes(h)) : undefined;
-    return { ...o, language, conversationLanguage, theme, motion, harnesses, agents: agentsOf(o.agents), remote: remoteOf(o.remote) ?? undefined, usageMeter: o.usageMeter === false ? false : undefined, codexAutoReview: o.codexAutoReview === false ? false : undefined, notifications: typeof o.notifications === 'boolean' ? o.notifications : undefined, developerMode: o.developerMode === true ? true : undefined, attachRunningServers: o.developerMode === true && o.attachRunningServers === true ? true : undefined, projectDefaults: projectSettingsShape.safeParse(renamedBaselines(o.projectDefaults ?? o.canvasDefaults)).data };
+    return { ...o, language, conversationLanguage, theme, motion, harnesses, agents: agentsOf(o.agents), remote: remoteOf(o.remote) ?? undefined, usageMeter: o.usageMeter === false ? false : undefined, codexAutoReview: o.codexAutoReview === false ? false : undefined, notifications: typeof o.notifications === 'boolean' ? o.notifications : undefined, developerMode: o.developerMode === true ? true : undefined, attachRunningServers: o.developerMode === true && o.attachRunningServers === true ? true : undefined, updateChannel: o.updateChannel === 'beta' ? 'beta' : undefined, projectDefaults: projectSettingsShape.safeParse(renamedBaselines(o.projectDefaults ?? o.canvasDefaults)).data };
   } catch {
     return {};
   }
@@ -124,6 +125,16 @@ export function saveNotifications(home: string, input: unknown): NotificationsVi
   if (typeof on !== 'boolean') throw new BadRequest('invalid', 'on must be true or false');
   save(home, 'notifications', on, `desktop notifications ${on ? 'on' : 'off'},`);
   return notificationsView(home);
+}
+
+export const updateChannelView = (home: string): UpdateChannelView => ({ file: join(home, SETTINGS_FILE), beta: read(home).updateChannel === 'beta' });
+
+/** Saves whether the app is offered beta versions (`{ beta }`). Other settings in the file stay. */
+export function saveUpdateChannel(home: string, input: unknown): UpdateChannelView {
+  const beta = (input as { beta?: unknown } | null)?.beta;
+  if (typeof beta !== 'boolean') throw new BadRequest('invalid', 'beta must be true or false');
+  save(home, 'updateChannel', beta ? 'beta' : null, `update channel ${beta ? 'beta' : 'stable'}`);
+  return updateChannelView(home);
 }
 
 export function developerModeView(home: string): DeveloperModeView {
@@ -280,7 +291,7 @@ export function withProjectDefaults<C extends ProjectSettings>(projects: C[], de
 }
 
 /** Saves one of the owner's choices, or with `null` takes it out; the other settings in the file stay. */
-function save<K extends 'language' | 'conversationLanguage' | 'theme' | 'motion' | 'remote' | 'usageMeter' | 'codexAutoReview' | 'notifications' | 'projectDefaults'>(home: string, key: K, value: Settings[K] | null, what: string) {
+function save<K extends 'language' | 'conversationLanguage' | 'theme' | 'motion' | 'remote' | 'usageMeter' | 'codexAutoReview' | 'notifications' | 'updateChannel' | 'projectDefaults'>(home: string, key: K, value: Settings[K] | null, what: string) {
   
   write(home, { ...read(home), canvasDefaults: undefined, [key]: value ?? undefined } as Settings);
   console.log(`Seismic: ${what} saved to ${join(home, SETTINGS_FILE)}`);

@@ -1605,6 +1605,12 @@ const en = {
       attach: 'Attach to running servers',
       attachHint: (command: string) => `Allow the desktop app to attach to an already running Seismic dev server (started via ${command}).`,
     },
+    updateChannel: {
+      title: 'Updates',
+      channel: 'Channel',
+      label: 'Receive beta versions',
+      hint: 'A beta comes before its release and may have faults. The app is offered one at its next check for updates, at its start or within six hours. Turning this off does not go back to an earlier version; the app is offered releases again.',
+    },
     harnesses: {
       add: 'Configure new harness',
       empty: 'No harnesses connected.',

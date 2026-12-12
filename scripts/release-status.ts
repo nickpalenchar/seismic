@@ -20,7 +20,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { distributionPaused } from './distribution';
 import { CHECKOUT, ghEnv } from './gh';
-import { candidate, RELEASE, RUNS, section, type Latest } from './release';
+import { prerelease, RELEASE, RUNS, section, type Latest } from './release';
 
 const MAIN = 'main';
 
@@ -92,12 +92,12 @@ export function status(cwd: string, gh: Gh): Status {
   if (off) problems.push(off);
   const version = JSON.parse(readFileSync(join(cwd, 'package.json'), 'utf8')).version as string;
 
-  const tagName = git(cwd, 'describe', '--tags', '--abbrev=0', '--match', 'v[0-9]*', '--exclude', 'v*-rc.*', MAIN);
+  const tagName = git(cwd, 'describe', '--tags', '--abbrev=0', '--match', 'v[0-9]*', '--exclude', 'v*-rc.*', '--exclude', 'v*-beta.*', MAIN);
   const tag = tagName ? { name: tagName, date: git(cwd, 'log', '-1', '--format=%cI', tagName)! } : undefined;
   const range = tagName ? `${tagName}..${MAIN}` : MAIN;
   const changes = commits(git(cwd, 'log', '--no-merges', '--format=%h%x09%cI%x09%s', range, '--', ...RUNS));
   const all = Number(git(cwd, 'rev-list', '--count', range) ?? 0);
-  const released = candidate(version) ?? version;
+  const released = prerelease(version) ?? version;
   const propose = !tagName || newer(released, tagName) ? released : nextVersion(tagName);
   if (tagName && !changes.length) problems.push(`Nothing that runs changed since ${tagName}.`);
 
@@ -121,7 +121,7 @@ export function status(cwd: string, gh: Gh): Status {
 
   const list = releases(gh);
   const latest = list ? (gh(['api', 'repos/{owner}/{repo}/releases/latest', '--jq', '.tag_name']) ?? null) : null;
-  const drafts = list?.filter((r) => r.draft && !candidate(r.tag_name)).map((r) => r.tag_name) ?? [];
+  const drafts = list?.filter((r) => r.draft && !prerelease(r.tag_name)).map((r) => r.tag_name) ?? [];
   if (!list) problems.push(`GitHub's releases could not be read (gh login of the repository's owner?).`);
   if (drafts.length) problems.push(`Drafts left over: ${drafts.join(', ')}.`);
 

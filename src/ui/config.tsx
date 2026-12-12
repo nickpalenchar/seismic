@@ -9,7 +9,7 @@ import { Bell, Bot, CpuAi, FastForward, Film, FolderCog, Forklift, GraduationCap
 import { forwardRef, Fragment, lazy, type ReactNode, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { allowsDemo, HANDOVER_ARTIFACTS } from '../../plugin/skills/demo/lib/artifacts.ts';
 import { DEFAULT_STYLE, QWEN3_SPEAKER, QWEN3_SPEAKERS, qwen3IsClone, qwen3Speaker, STYLED_VOICES } from '../../plugin/skills/demo/lib/voice-choices.ts';
-import { AGENT_DEFAULTS, AGENT_EFFORTS, AGENT_ROLES, agyBaseChoice, modelEffort, modelEfforts, harnessChoice, needsGit, projectAgentSetting, CARD_ARCHIVING, type CardArchiving, RIGHT_CLICK, type RightClick, CODE_REVIEW_MODES, type CodeReviewSetting, type AgentEffort, type AgentModel, type AgentRole, type AgentSetting, type ModelInfo, type Harness, type AgentsView, type ProjectDefaults, type ProjectDefaultsView, type ProjectSettings, type ConfigChecked, type DeveloperView, type DeveloperModeView, type ConfigProblem, type ConfigProblemCode, type ConfigView, type DemoSettings, type HandoverArtifact, type DemoSettingsView, type DemoSpaceView, type DemoVoiceCheck, type ProjectDemoSite, type ProjectDemoSiteState, type DemoSitesView, type TagProposalJob, type Language, type HostConfig, type LanguageView, type NarrationLanguage, type RepoConfig, type RepoSettings, type RepoTrust, type TrustGroup, type RepoValues, type ResolvedProject, type SettingsShared, type SettingValue, layerSettings, SHARED_FIELDS, NESTED_SETTINGS, type NestedSetting, isNested, type PageTags, type SetupCheck, START_FAILED, type Theme, THEMES, type ThemeView, type Motion, MOTIONS, type MotionView, type UsageMeterView, type NotificationsView, type VoiceKind, type VoiceSetupView } from '../core/types';
+import { AGENT_DEFAULTS, AGENT_EFFORTS, AGENT_ROLES, agyBaseChoice, modelEffort, modelEfforts, harnessChoice, needsGit, projectAgentSetting, CARD_ARCHIVING, type CardArchiving, RIGHT_CLICK, type RightClick, CODE_REVIEW_MODES, type CodeReviewSetting, type AgentEffort, type AgentModel, type AgentRole, type AgentSetting, type ModelInfo, type Harness, type AgentsView, type ProjectDefaults, type ProjectDefaultsView, type ProjectSettings, type ConfigChecked, type DeveloperView, type DeveloperModeView, type ConfigProblem, type ConfigProblemCode, type ConfigView, type DemoSettings, type HandoverArtifact, type DemoSettingsView, type DemoSpaceView, type DemoVoiceCheck, type ProjectDemoSite, type ProjectDemoSiteState, type DemoSitesView, type TagProposalJob, type Language, type HostConfig, type LanguageView, type NarrationLanguage, type RepoConfig, type RepoSettings, type RepoTrust, type TrustGroup, type RepoValues, type ResolvedProject, type SettingsShared, type SettingValue, layerSettings, SHARED_FIELDS, NESTED_SETTINGS, type NestedSetting, isNested, type PageTags, type SetupCheck, START_FAILED, type Theme, THEMES, type ThemeView, type Motion, MOTIONS, type MotionView, type UsageMeterView, type NotificationsView, type UpdateChannelView, type VoiceKind, type VoiceSetupView } from '../core/types';
 import { catalogDefault, DefaultEffort, HarnessOptions, ModelOptions, useConnectedHarnesses } from './agentOptions';
 import { patchOf } from '../core/diff';
 import { extension, linesOf, textsOf, visible } from './trustLines';
@@ -521,6 +521,37 @@ function AboutBlock({ on }: { on: boolean }) {
     <>
       <Head title={t.config.sections.about} />
       {server && <ServerBlock server={server} />}
+      {window.seismicApp && <UpdateChannelBlock on={on} />}
+    </>
+  );
+}
+
+/** Whether the desktop app is offered beta versions as well as releases: saved on its own, read by the app at its next check. */
+function UpdateChannelBlock({ on }: { on: boolean }) {
+  const [view, setView] = useState<UpdateChannelView | null>(null);
+  const [status, setStatus] = useState('');
+  useEffect(() => {
+    if (on) getSetting('updateChannel').then(setView, console.error);
+  }, [on]);
+  if (!view) return null;
+  const l = t.config.updateChannel;
+  const save = async (beta: boolean) => {
+    setStatus('');
+    try {
+      setView(await saveSetting('updateChannel', { beta }));
+    } catch (e) {
+      setStatus(failText(e));
+    }
+  };
+  return (
+    <>
+      <Head sub title={l.title} file={view.file} />
+      <Field label={l.channel} hint={l.hint}>
+        <SavingSwitch checked={view.beta} save={save}>
+          {l.label}
+        </SavingSwitch>
+      </Field>
+      {status && <p className={`hint ${statusClass}`}>{status}</p>}
     </>
   );
 }

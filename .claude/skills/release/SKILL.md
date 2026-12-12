@@ -9,8 +9,8 @@ The steps, their commands and the facts behind them are in `docs/release.md` § 
 it first and go through its steps in its order. This skill adds where the owner comes in and what
 to judge on the way.
 
-A release candidate (`v<version>-rc.<n>`) is not this skill's: it goes as `docs/release.md` §
-"Release candidates" says.
+A release candidate (`v<version>-rc.<n>`) and a beta (`v<version>-beta.<n>`) are not this skill's:
+they go as `docs/release.md` § "Release candidates" and § "Betas" say.
 
 The owner approves once, on the changelog's section, before anything leaves the machine. After
 that the agent pushes, tags and watches the build. Publishing the release (step 7) reaches every

@@ -484,6 +484,15 @@ Formats to stay compatible with:
 - Installers have version-less names under `releases/latest/download/` and the updater reads
   `latest.json` there, so every release is "latest", and no other release (a pre-release, say) may
   become it.
+- **A beta channel, opt-in** (2026-12-12): `v<version>-beta.<n>` tags make pre-release drafts that
+  the owner publishes; only apps with `updateChannel: "beta"` in the home's `settings.json`
+  (Configuration → About Seismic → Updates) are offered them. The shell checks
+  `releases/download/beta-channel/latest.json` instead of `releases/latest/download/latest.json`,
+  and `.github/workflows/channel.yml` copies a published beta's or release's `latest.json` there, so
+  that an update is offered only once its files can be downloaded and beta apps get releases too.
+  Rejected: a second Tauri endpoint list (the updater would offer whichever is newer to every app, so
+  nobody could stay on releases) and offering betas to everyone. Semver ranks `-beta.<n>` below `-rc.<n>`
+  and below the release, so a beta reaches only apps on a lower version.
 - A tag makes a release only as `v<version of package.json>` with its section in `CHANGELOG.md`
   (`## <version> — <date>`); the section's first twelve lines (a paragraph or an entry counting as
   one) are what installed apps show of the update.

@@ -114,10 +114,21 @@ export type Commit = { hash: string; date: string; subject: string; demos: Demo[
 
 
 const CANDIDATE = /^v?(\d+\.\d+\.\d+)-rc\.(\d+)$/;
+const BETA = /^v?(\d+\.\d+\.\d+)-beta\.(\d+)$/;
 
 /** The version a release candidate's tag is a candidate for (v0.2.0-rc.1 → 0.2.0); null for any other tag. */
 export function candidate(tag: string): string | null {
   return CANDIDATE.exec(tag)?.[1] ?? null;
+}
+
+/** The version a beta's tag is a beta of (v0.2.0-beta.1 → 0.2.0); null for any other tag. */
+export function beta(tag: string): string | null {
+  return BETA.exec(tag)?.[1] ?? null;
+}
+
+/** The version a release candidate or a beta leads to; null for a release and any other tag. */
+export function prerelease(tag: string): string | null {
+  return candidate(tag) ?? beta(tag);
 }
 
 /**
@@ -127,7 +138,7 @@ export function candidate(tag: string): string | null {
  * video) do not count.
  */
 export function tagBefore(cwd: string, tag?: string): string | null {
-  const releasesOnly = tag && candidate(tag) ? [] : ['--exclude', 'v*-rc.*'];
+  const releasesOnly = tag && prerelease(tag) ? [] : ['--exclude', 'v*-rc.*', '--exclude', 'v*-beta.*'];
   return git(cwd, 'describe', '--tags', '--abbrev=0', '--match', 'v[0-9]*', ...releasesOnly, tag ? `${tag}^` : 'HEAD');
 }
 
@@ -191,9 +202,9 @@ export function section(changelog: string, tag: string): string | null {
  */
 export function check(cwd: string, tag: string): string | null {
   const pkg = JSON.parse(readFileSync(join(cwd, 'package.json'), 'utf8')).version as string;
-  if (!/^v\d+\.\d+\.\d+$/.test(tag) && !candidate(tag)) return `tag ${tag} is neither v<x.y.z> nor a release candidate v<x.y.z>-rc.<n>`;
+  if (!/^v\d+\.\d+\.\d+$/.test(tag) && !prerelease(tag)) return `tag ${tag} is neither v<x.y.z>, a release candidate v<x.y.z>-rc.<n> nor a beta v<x.y.z>-beta.<n>`;
   if (tag !== `v${pkg}`) return `tag ${tag}, but package.json says v${pkg}`;
-  if (candidate(tag)) return null;
+  if (prerelease(tag)) return null;
   const file = join(cwd, 'CHANGELOG.md');
   if (!existsSync(file) || !section(readFileSync(file, 'utf8'), tag)) return `CHANGELOG.md has no section "## ${pkg}" (docs/release.md)`;
   return null;
@@ -216,19 +227,18 @@ const COMMITS_LISTED = 300;
  */
 export function notes(cwd: string, tag: string, repo: string, changelog: string): string {
   const text = section(changelog, tag);
-  const target = candidate(tag);
+  const target = prerelease(tag);
   if (!text && !target) throw new Error(`CHANGELOG.md has no section for ${tag}`);
-  const out = target
-    ? [
-        `Release candidate ${CANDIDATE.exec(tag)![2]} for Seismic ${target}, for trying it out before it is released. ` +
-          'Installed apps are not offered it as an update; once installed, it updates to the next release.',
-        ...(text ? ['', text] : []),
-      ]
-    : [text!];
+  const opening = candidate(tag)
+    ? `Release candidate ${CANDIDATE.exec(tag)![2]} for Seismic ${target}, for trying it out before it is released. ` +
+      'Installed apps are not offered it as an update; once installed, it updates to the next release.'
+    : `Beta ${BETA.exec(tag)?.[2]} of Seismic ${target}, for trying it out before it is released. ` +
+      'Apps set to receive beta versions (Configuration, About Seismic) are offered it as an update; the others are not.';
+  const out = target ? [opening, ...(text ? ['', text] : [])] : [text!];
   out.push('', '### Installing', '', INSTALL, '');
   const before = tagBefore(cwd, tag);
   if (!before) {
-    out.push(`[All commits](https://github.com/${repo}/commits/${tag}) up to this first ${target ? 'release candidate' : 'release'}.`);
+    out.push(`[All commits](https://github.com/${repo}/commits/${tag}) up to this first ${candidate(tag) ? 'release candidate' : beta(tag) ? 'beta' : 'release'}.`);
     return `${out.join('\n')}\n`;
   }
   const list = commits(cwd, tag);
@@ -313,10 +323,10 @@ if (import.meta.main) {
       console.error(`::error::${why}`);
       process.exit(1);
     }
-    console.log(candidate(rest[0]) ? `${rest[0]} is package.json's version, a release candidate` : `${rest[0]} is package.json's version, with its section in CHANGELOG.md`);
+    console.log(candidate(rest[0]) ? `${rest[0]} is package.json's version, a release candidate` : beta(rest[0]) ? `${rest[0]} is package.json's version, a beta` : `${rest[0]} is package.json's version, with its section in CHANGELOG.md`);
   } else if (command === 'section' && rest[1]) {
     const text = section(changelog(), rest[0]!);
-    if (!text && candidate(rest[0]!)) writeFileSync(rest[1], '');
+    if (!text && prerelease(rest[0]!)) writeFileSync(rest[1], '');
     else if (!text) {
       console.error(`CHANGELOG.md has no section for ${rest[0]}`);
       process.exit(1);
