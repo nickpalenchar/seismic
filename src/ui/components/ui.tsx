@@ -42,9 +42,9 @@ export const layerOpen = (): boolean =>
     `#${PORTAL_ID} :is([role=dialog], [role=alertdialog], [role=menu], [role=listbox], [role=tooltip])[data-state$=open], [data-radix-popper-content-wrapper] > [data-state$=open]`,
   );
 
-/** Whether a modal dialog or sheet owns keyboard input, excluding nonmodal docked sheets. */
+/** Whether a modal dialog, sheet or full-screen viewer owns keyboard input, excluding docked sheets. */
 export const modalOpen = (): boolean =>
-  !!document.querySelector(':is([data-slot=dialog-layer], [data-slot=confirm-layer], [data-slot=sheet-overlay])[data-state=open], [aria-modal=true]:not([data-state=closed]), dialog[open]');
+  !!document.querySelector(':is([data-slot=dialog-layer], [data-slot=confirm-layer], [data-slot=sheet-overlay])[data-state=open], [aria-modal=true]:not([data-state=closed]), dialog[open], .artifact-image-close, .lightbox, .demo-zoom');
 
 /**
  * Focus back to whatever opened a modal layer. Radix hands it back only to a `Trigger`; a dialog or

@@ -345,10 +345,10 @@ export function NavSheet({ on, peek, peekTop, onPeek, onDocked, width, maxWidth,
         inert={!shown}
         data-peek={shape === 'peek' || undefined}
         className={cn(
-          'z-31 box-border h-auto border border-l-0 border-glass-edge bg-glass shadow-[inset_0_1px_0_var(--glass-hi),var(--lift)] backdrop-blur-[28px] backdrop-saturate-[1.6] [&>[data-sidebar=sidebar-inner]]:bg-transparent',
+          'box-border h-auto border border-l-0 border-glass-edge bg-glass shadow-[inset_0_1px_0_var(--glass-hi),var(--lift)] backdrop-blur-[28px] backdrop-saturate-[1.6] [&>[data-sidebar=sidebar-inner]]:bg-transparent',
           on ? 'transition-[left,top,bottom,border-radius,visibility]' : 'transition-[left,visibility]',
           'duration-450 ease-[cubic-bezier(.3,.9,.3,1)]',
-          shape === 'peek' ? 'top-(--peek-top) bottom-[42px] rounded-r-lg' : 'top-0 bottom-0',
+          shape === 'peek' ? 'z-41 top-(--peek-top) bottom-[42px] rounded-r-lg' : 'z-31 top-0 bottom-0',
           shown ? 'visible' : 'invisible [transition-delay:0s,.45s]',
         )}
         {...(peek && !on && {

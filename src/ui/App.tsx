@@ -744,7 +744,10 @@ function Project({
   }, [canvasId]);
   const [tick, setTick] = useState(0);
   useEffect(() => {
-    const onResize = () => setTick((n) => n + 1);
+    const onResize = () => {
+      if (!navDocksNow()) dismissNavPreview();
+      setTick((n) => n + 1);
+    };
     addEventListener('resize', onResize);
     return () => removeEventListener('resize', onResize);
   }, []);
@@ -816,15 +819,21 @@ function Project({
       clearTimeout(navPeekTimer.current);
     };
   }, []);
+  /** Dismiss the overlay without leaving keyboard focus inside the now-hidden sidebar. */
+  const dismissNavPreview = () => {
+    clearTimeout(navPeekTimer.current);
+    if (!navLeftNow() && document.activeElement?.closest('#nav')) document.getElementById('nav-lock')?.focus({ preventScroll: true });
+    setNavPeek(false);
+  };
   /** The pointer on the menu's button or on the menu it slid in: it stays; off both a moment, it slides out. */
   const peekNav = (on: boolean, at?: DOMRect) => {
     clearTimeout(navPeekTimer.current);
     if (!navDocksNow()) {
-      setNavPeek(false);
+      dismissNavPreview();
       return;
     }
     if (!on) {
-      navPeekTimer.current = setTimeout(() => setNavPeek(false), 300);
+      navPeekTimer.current = setTimeout(dismissNavPreview, 300);
       return;
     }
     if (at) setNavPeekTop(Math.round(at.bottom + 6));
@@ -2101,8 +2110,7 @@ function Project({
   const navPreview = navPeek && !side.left && navDocks;
   useLayoutEffect(() => {
     if (navDocks) return;
-    clearTimeout(navPeekTimer.current);
-    setNavPeek(false);
+    dismissNavPreview();
   }, [navDocks]);
   const macTitlebar = window.seismicApp?.platform === 'macos';
   const desktopMenu = !!window.seismicApp;
@@ -2667,8 +2675,7 @@ function Project({
       navEscapeHeld.current = true;
       e.preventDefault();
       e.stopImmediatePropagation();
-      clearTimeout(navPeekTimer.current);
-      setNavPeek(false);
+      dismissNavPreview();
       return;
     }
     const f = focusRef.current;
@@ -3113,7 +3120,7 @@ function Project({
           </div>
         </header>
         { }
-        {desktopMenu && <div id="desktop-menu" className="pointer-events-none fixed top-[58px] left-[calc(var(--left,0px)+14px)] z-31 transition-[left] duration-450 ease-[cubic-bezier(.3,.9,.3,1)] resizing:transition-none [&>*]:pointer-events-auto">
+        {desktopMenu && <div id="desktop-menu" className="pointer-events-none fixed top-[58px] left-[calc(var(--left,0px)+14px)] z-41 transition-[left] duration-450 ease-[cubic-bezier(.3,.9,.3,1)] resizing:transition-none [&>*]:pointer-events-auto">
           <MenuButton {...menu} logo={false} docked={navDocks} dockedOn={side.left > 0} preview={navPreview} onDocked={showDocked} onPeek={peekNav} />
         </div>}
         <div
