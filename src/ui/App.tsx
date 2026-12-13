@@ -746,6 +746,7 @@ function Project({
   useEffect(() => {
     const onResize = () => {
       if (!navDocksNow()) dismissNavPreview();
+      else if (!navHiddenRef.current && (document.activeElement?.id === 'nav-lock' || lostNavFocus()?.kind === 'trigger')) navFocus.current = true;
       setTick((n) => n + 1);
     };
     addEventListener('resize', onResize);
@@ -802,6 +803,7 @@ function Project({
   const [navPeekTop, setNavPeekTop] = useState(56);
   const navPeekTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const navFocus = useRef<boolean | null>(null);
+  const navFocusOrigin = useRef<{ el: HTMLElement; kind: 'sidebar' | 'trigger' } | null>(null);
   const navEscapeHeld = useRef(false);
   useEffect(() => {
     const up = (e: KeyboardEvent) => {
@@ -810,19 +812,41 @@ function Project({
       e.preventDefault();
       e.stopImmediatePropagation();
     };
-    const blur = () => { navEscapeHeld.current = false; };
+    const blur = () => { navEscapeHeld.current = false; navFocusOrigin.current = null; };
+    const focused = (e: Pick<FocusEvent, 'target'>) => {
+      if (e.target === document.body && lostNavFocus()) return;
+      const el = e.target instanceof HTMLElement ? e.target : null;
+      navFocusOrigin.current = el?.id === 'nav-lock' ? { el, kind: 'trigger' } : el?.closest('#nav') ? { el, kind: 'sidebar' } : null;
+    };
+    const pointed = (e: PointerEvent) => {
+      if (!(e.target instanceof Element) || !e.target.closest('#nav, #nav-lock')) navFocusOrigin.current = null;
+    };
     addEventListener('keyup', up, true);
     addEventListener('blur', blur);
+    addEventListener('focusin', focused, true);
+    addEventListener('pointerdown', pointed, true);
+    focused({ target: document.activeElement });
     return () => {
       removeEventListener('keyup', up, true);
       removeEventListener('blur', blur);
+      removeEventListener('focusin', focused, true);
+      removeEventListener('pointerdown', pointed, true);
       clearTimeout(navPeekTimer.current);
     };
   }, []);
-  /** Dismiss the overlay without leaving keyboard focus inside the now-hidden sidebar. */
+  /** The control removed by a responsive commit, before the window's resize listener ran. */
+  const lostNavFocus = () => {
+    const origin = navFocusOrigin.current;
+    return document.activeElement === document.body && origin && (!origin.el.isConnected || origin.el.closest('[inert]')) ? origin : null;
+  };
+  /** Dismiss the overlay, returning focus now or after its replacement button mounts. */
   const dismissNavPreview = () => {
     clearTimeout(navPeekTimer.current);
-    if (!navLeftNow() && document.activeElement?.closest('#nav')) document.getElementById('nav-lock')?.focus({ preventScroll: true });
+    if (!navLeftNow() && (document.activeElement?.closest('#nav') || lostNavFocus())) {
+      const trigger = document.getElementById('nav-lock');
+      if (trigger) trigger.focus({ preventScroll: true });
+      else navFocus.current = false;
+    }
     setNavPeek(false);
   };
   /** The pointer on the menu's button or on the menu it slid in: it stays; off both a moment, it slides out. */
