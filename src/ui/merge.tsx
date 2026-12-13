@@ -3,7 +3,7 @@
 import { mergeQuestionTexts } from '../core/merge';
 import { actionsClass } from './cardClasses';
 import { cn } from 'cn';
-import { Fragment, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
+import { type CSSProperties, Fragment, useContext, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Collapsible, CollapsibleTrigger } from './components/collapsible';
 import { Callout, CalloutDescription } from './components/callout';
 import { TriangleAlert } from 'lucide-react';
@@ -11,7 +11,8 @@ import { type CardAction, type Item, merging, mergeableWith, mergeRank, canMerge
 import { Inline, plain } from './markdown';
 import { Body, Cards } from './message';
 import { getArchivedCards } from './clients/seismic';
-import { CardFace } from './card';
+import { CardFace, cardTone, stateVars } from './card';
+import { Badge } from './components/badge';
 import { MergeMark } from './parts';
 import { Shots } from './shots';
 import { stateLabel, t } from './strings';
@@ -33,8 +34,14 @@ export function mergeCandidates(p: Item, all: Item[], query: string): Item[] {
     .sort((a, b) => pickerRank(a) - pickerRank(b) || (b.createdAt ?? '').localeCompare(a.createdAt ?? ''));
 }
 
+/** A card's own state, stripping duplicate/merge wrappers so each side shows where the card itself stands. */
+const ownCard = (i: Item): Item => ({
+  ...withPart(i, 'idea', { proposal: i.idea?.proposal && { ...i.idea.proposal, merge: undefined } }),
+  possibleDuplicates: undefined,
+});
+
 const pickerRank = (i: Item) => i.archivedAt ? 3 : mergeRank(i) <= 1 ? 0 : mergeRank(i) === 2 ? 1 : 2;
-const kind = (i: Item) => i.archivedAt ? t.merge.archived : stateLabel(withPart(i, 'idea', { proposal: i.idea?.proposal && { ...i.idea.proposal, merge: undefined } }));
+const kind = (i: Item) => (i.archivedAt ? t.merge.archived : stateLabel(ownCard(i)));
 
 /** "Merge with" on an unworked task: opens the picker of the cards it can be merged with. */
 export function MergeButton({ item, all, act }: { item: Item; all: Item[]; act: Act }) {
@@ -111,18 +118,78 @@ const arrowClass =
   "merge-arrow relative w-[3px] h-[26px] text-proposal bg-current opacity-65 after:content-[''] after:absolute after:-bottom-px after:-left-1 after:border-x-[5.5px] after:border-x-transparent after:border-t-[7px] after:border-t-current";
 const resultClass = 'merge-result w-[min(720px,100%)] box-border py-4 px-5 rounded-xs bg-card [box-shadow:0_0_0_2px_var(--proposal),var(--shadow)] [@media(max-width:700px)]:p-3.5';
 
+const duplicateSideClass = cn(
+  'merge-side relative flex flex-[1_1_0] min-w-0 flex-col max-h-[clamp(140px,22dvh,280px)] overflow-hidden box-border rounded-xs bg-card border border-border',
+  'first:border-[1.5px] first:border-dashed first:border-proposal first:bg-proposal/4',
+);
+const duplicateHeadClass =
+  'merge-side-head flex-none flex flex-wrap items-center justify-between gap-x-2 gap-y-1 px-4 pt-3.5 pb-2 border-b border-transparent transition-colors [@media(max-width:700px)]:px-2.5 [@media(max-width:700px)]:pt-2.5 [@media(max-width:700px)]:pb-1.5';
+const duplicateBodyClass =
+  'merge-side-body min-h-0 flex-1 overflow-y-auto overflow-x-clip px-4 pt-1 pb-3.5 [@media(max-width:700px)]:px-2.5 [@media(max-width:700px)]:pb-2.5 [overflow-wrap:anywhere] [&_.p-table]:[overflow-wrap:normal] focus-visible:outline focus-visible:-outline-offset-2 focus-visible:outline-ring';
+
+/** A card's current status as a compact pill in its state's colour. */
+function CardStatusBadge({ item }: { item: Item }) {
+  const own = ownCard(item);
+  const label = item.archivedAt ? t.merge.archived : stateLabel(own, true);
+  const full = item.archivedAt ? t.merge.archived : stateLabel(own);
+  const tone = item.archivedAt ? 'muted-foreground' : cardTone(own);
+  return (
+    <Badge
+      variant="secondary"
+      title={full !== label ? full : undefined}
+      className="merge-side-status max-w-full rounded-sm bg-c-subtle text-c-strong"
+      style={stateVars(tone) as CSSProperties}
+    >
+      <span className="size-1.5 shrink-0 rounded-full bg-c" aria-hidden />
+      <span className="truncate">{label}</span>
+    </Badge>
+  );
+}
+
+/** One side of the duplicate comparison: fixed header with role and status, scrollable card content underneath. */
+function DuplicateSide({ card, label }: { card: Item; label: string }) {
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const [scrollable, setScrollable] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
+  useEffect(() => {
+    const el = bodyRef.current;
+    if (!el) return;
+    const measure = () => {
+      setScrollable(el.scrollHeight > el.clientHeight + 1);
+      setScrolled(el.scrollTop > 0);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [card.title, card.body, card.images?.length]);
+  return (
+    <div className={duplicateSideClass}>
+      <div className={cn(duplicateHeadClass, scrolled && 'border-border')}>
+        <span className={kindClass}>{label}</span>
+        <CardStatusBadge item={card} />
+      </div>
+      <div
+        ref={bodyRef}
+        tabIndex={scrollable ? 0 : undefined}
+        className={duplicateBodyClass}
+        onScroll={(e) => setScrolled(e.currentTarget.scrollTop > 0)}
+      >
+        <h3 className={cn(sideTitleClass, 'mt-0')}><Inline md={card.title} /></h3>
+        <Body md={card.body} />
+        <Shots ids={card.images} />
+      </div>
+    </div>
+  );
+}
+
 /** The two original cards, before the owner asks an agent to prepare a merge. */
 export function DuplicateMergePreview({ item, partner }: { item: Item; partner: Item }) {
   return <div className={`${viewClass} duplicate-preview mt-2.5!`}>
     <div className={sidesClass}>
       {([item, partner] as const).map((card, n) => <Fragment key={card.id}>
         {n === 1 && <div className={glueClass} aria-hidden><span className="merge-knot"><MergeMark /></span></div>}
-        <div className={cn(sideClass(true), '[box-shadow:none] border border-border first:border-[1.5px] first:border-dashed first:border-proposal')}>
-        <div className={kindClass}>{n ? t.duplicate.otherCard : t.duplicate.thisCard}</div>
-        <h3 className={sideTitleClass}><Inline md={card.title} /></h3>
-        <Body md={card.body} />
-        <Shots ids={card.images} />
-        </div>
+        <DuplicateSide card={card} label={n ? t.duplicate.otherCard : t.duplicate.thisCard} />
       </Fragment>)}
     </div>
   </div>;
