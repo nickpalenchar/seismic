@@ -196,6 +196,7 @@ const en = {
     hostLost: (host: string) => `The connection to ${host} is gone; the agent goes on once ${host} can be reached again.`,
     hostBack: (host: string) => `${host} can be reached again; the agent goes on.`,
     stalled: 'The agent stopped without being done.',
+    noPr: (said: string) => `No pull request has been opened.\n\n${said}`,
     unanswered: 'The agent stopped without answering your message. Write again and it goes on.',
     remainsUndone: (reason: string) => `${reason} What was left to do after the landing is not done; “Stop” closes the card without the rest.`,
     tryAgain: 'Try again',

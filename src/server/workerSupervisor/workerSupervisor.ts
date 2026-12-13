@@ -4240,7 +4240,7 @@ export class WorkerSupervisor {
       this.setBusy(live, true);
       live.session.send(
         card.state === 'inPr'
-          ? 'Your turn ended, and Seismic has no pull request for this card yet (pr_opened), nor did you close it as needing none (close_unchanged).'
+          ? 'Your turn ended, and Seismic has no pull request for this card yet (pr_opened), nor did you close it as needing none (close_unchanged). Should you end your turn again like this, Seismic passes your last words to the owner as a question.'
           : card.state === 'waiting'
             ? 'Your turn ended while items of the code review are still marked as being fixed by you. Hand over (ready_for_review), resubmit them (resubmit_review_item), or dispute them (dispute_review_item). Should you end your turn again like this, Seismic passes your last words to the owner as a question.'
             : 'Your turn ended without a handover (ready_for_review) or a question (ask), so the card still shows you at work. Should you end your turn again like this, Seismic passes your last words to the owner as a question.',
@@ -4250,8 +4250,15 @@ export class WorkerSupervisor {
     live.nudged = false;
     live.stalled = true;
     
-    const text = live.failed ? failureReason(clip(live.failed, 1200), this.o.board.t) : live.lastText ? clip(live.lastText, 1200) : this.o.board.t.worker.stalled;
+    const said = live.failed ? failureReason(clip(live.failed, 1200), this.o.board.t) : live.lastText ? clip(live.lastText, 1200) : this.o.board.t.worker.stalled;
+    const text = this.awaitsPr(cardId) ? this.o.board.t.worker.noPr(said) : said;
     this.toOwner(cardId, { text, options: [], stuck: true });
+  }
+
+  /** Approved to go out as a pull request that its worker has not reported yet. */
+  private awaitsPr(cardId: string): boolean {
+    const card = this.o.board.item(cardId);
+    return card?.state === 'inPr' && !card.review?.pr && !card.review?.contribution;
   }
 
   /**
@@ -4332,7 +4339,8 @@ export class WorkerSupervisor {
   /**
    * Waits for a sign of life from the worker; without one for a long while, its turn counts as ended.
    * While its background work runs (a watcher waiting for a deploy, say) that may take long: the
-   * wait is the work's own, which wakes the worker when it ends.
+   * wait is the work's own, which wakes the worker when it ends. Not so before the card's pull
+   * request is reported: a process left hanging would keep the owner from hearing that there is none.
    */
   private waitForWorker(cardId: string, live: Live) {
     this.setBusy(live, true);
@@ -4344,7 +4352,7 @@ export class WorkerSupervisor {
       if (this.live.get(cardId) !== live) return;
       this.turnEnded(cardId, live, 0, true);
       this.parkLater(cardId);
-    }, live.background > 0 ? (this.o.backgroundLimit ?? BACKGROUND_LIMIT) : (this.o.backgroundGrace ?? BACKGROUND_GRACE));
+    }, live.background > 0 && !this.awaitsPr(cardId) ? (this.o.backgroundLimit ?? BACKGROUND_LIMIT) : (this.o.backgroundGrace ?? BACKGROUND_GRACE));
     
     if (began && [...this.live.values()].includes(live)) this.o.board.changed();
   }
