@@ -5,9 +5,9 @@ description: How to install Seismic.
 
 The install guide lives on its own page: **[Install Seismic](/install/)**.
 
-:::note[Coming soon]
-For now Seismic is built from source; the page walks through it. Official release channels are
-coming soon.
+:::note[In beta]
+Seismic is in beta. The page links the desktop app's downloads on GitHub and walks through
+building from source.
 :::
 
 ## System requirements
