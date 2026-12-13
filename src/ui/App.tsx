@@ -795,7 +795,7 @@ function Project({
   };
   const [cOn, setCOn, cOnRef] = useLive(false);
   
-  const [navPeek, setNavPeek] = useState(false);
+  const [navPeek, setNavPeek, navPeekRef] = useLive(false);
   const [navPeekTop, setNavPeekTop] = useState(56);
   const navPeekTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   /** The pointer on the menu's button or on the menu it slid in: it stays; off both a moment, it slides out. */
@@ -2076,6 +2076,7 @@ function Project({
   
   const side = sideNow();
   const macTitlebar = window.seismicApp?.platform === 'macos';
+  const desktopMenu = !!window.seismicApp;
   const quickSide = useRef(0);
   useEffect(() => {
     const from = camSide.current;
@@ -2627,6 +2628,13 @@ function Project({
   }
   const keys = useRef<(e: KeyboardEvent) => void>(() => {});
   keys.current = (e: KeyboardEvent) => {
+    if (e.key === 'Escape' && navPeekRef.current && !navLeftNow() && navDocksNow()) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      clearTimeout(navPeekTimer.current);
+      setNavPeek(false);
+      return;
+    }
     const f = focusRef.current;
     const typing = e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || (e.target instanceof HTMLElement && e.target.isContentEditable);
     
@@ -3039,7 +3047,7 @@ function Project({
         >
           <div className="left flex items-center gap-2.5">
             {extensions.map((e, i) => { const Slot = e.slots?.topBar; return Slot ? <Slot key={i} /> : null; })}
-            {macTitlebar ? <MenuLogo /> : <MenuButton {...menu} docked={navDocksNow()} dockedOn={side.left > 0} onDocked={showDocked} onPeek={peekNav} />}
+            {desktopMenu ? <MenuLogo /> : <MenuButton {...menu} docked={navDocksNow()} dockedOn={side.left > 0} onDocked={showDocked} onPeek={peekNav} />}
           </div>
           <CardSearch items={items} field={searchField} hidden={!!focus} onOpen={(item) => void openFresh(item)} />
           <div className="right flex items-center justify-end gap-2.5">
@@ -3072,9 +3080,9 @@ function Project({
         <div
           id="floating-row"
           ref={rowRef}
-          className={cn('group/row pointer-events-none fixed top-[58px] right-[calc(var(--side,0px)+14px)] z-24 flex items-center gap-2.5 transition-[right,left] duration-450 ease-[cubic-bezier(.3,.9,.3,1)] resizing:transition-none [&>*]:pointer-events-auto', side.left || macTitlebar ? 'left-[calc(var(--left,0px)+14px)]' : 'left-[calc(var(--left,0px)+48px)]')}
+          className={cn('group/row pointer-events-none fixed top-[58px] right-[calc(var(--side,0px)+14px)] z-24 flex items-center gap-2.5 transition-[right,left] duration-450 ease-[cubic-bezier(.3,.9,.3,1)] resizing:transition-none [&>*]:pointer-events-auto', side.left || desktopMenu ? 'left-[calc(var(--left,0px)+14px)]' : 'left-[calc(var(--left,0px)+48px)]')}
         >
-          {macTitlebar && <MenuButton {...menu} logo={false} docked={navDocksNow()} dockedOn={side.left > 0} onDocked={showDocked} onPeek={peekNav} />}
+          {desktopMenu && <MenuButton {...menu} logo={false} docked={navDocksNow()} dockedOn={side.left > 0} onDocked={showDocked} onPeek={peekNav} />}
           <NavPill {...nav} />
           <div className="right ml-auto flex flex-none items-center gap-2.5 [&>*]:pointer-events-auto">
             <Tooltip content={t.projectSettings.button}>

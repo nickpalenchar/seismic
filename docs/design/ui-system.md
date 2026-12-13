@@ -179,7 +179,7 @@ scripts/desktop-strings.ts` writes and a test keeps current (2026-11-24).
   three lines leave and the menu's own `panel-left` button at its top (on every page of it) and the
   same key let it go. Narrower, the key opens and closes the dropdown. The peek is for a mouse
   alone: a tap would peek and lock at once. In the browser the button sits at the bar's start
-  beside the logo; in the app on a Mac the window's traffic lights take that place, so it floats at
+  beside the logo; in the desktop app it floats at
   the start of the project's row, before the project pill, and the logo stays in the bar alone.
 - **The left menu is about the open project** (2026-11-27): under Inbox and Configure agents, a
   "Project" section names the open project and lists its views (Canvas, Table, Queue, Parked,

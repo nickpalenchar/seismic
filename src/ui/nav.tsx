@@ -181,7 +181,7 @@ const withKeys = (label: string, keys: string) => (
 );
 
 /**
- * The menu's button, three lines, and in the browser the logo beside it; in the app on a Mac the
+ * The menu's button, three lines, and in the browser the logo beside it; in the desktop app the
  * button floats at the start of the project's row instead, beside the project's switcher, and the
  * logo stays in the bar alone. Where the window is wide enough the menu docks on the left: pointing
  * at the button slides it in over the project for a look (`onPeek`), and a click (or ⌘\) keeps it
@@ -326,12 +326,6 @@ export function NavSheet({ on, peek, peekTop, onPeek, onDocked, width, maxWidth,
         {...(peek && !on && {
           onPointerEnter: () => onPeek(true),
           onPointerLeave: (e: React.PointerEvent) => { if (e.pointerType === 'mouse') onPeek(false); },
-          onKeyDown: (e: React.KeyboardEvent) => {
-            if (e.key !== 'Escape') return;
-            e.preventDefault();
-            e.stopPropagation();
-            onPeek(false);
-          },
         })}
       >
         <SidebarContent className="overflow-clip">
@@ -646,6 +640,9 @@ function CloseMenu({ onClose }: { onClose: (keyboard: boolean) => void }) {
         aria-label={t.leftMenu.unlock}
         aria-expanded
         aria-controls="nav"
+        onKeyDown={(e) => {
+          if (e.key === 'Enter' && e.repeat) e.preventDefault();
+        }}
         onClick={(e) => onClose(e.detail === 0)}
       >
         <PanelLeft size={18} strokeWidth={2} aria-hidden />
