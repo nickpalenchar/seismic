@@ -25,6 +25,7 @@ import { cn } from 'cn';
 import { Sidebar, SidebarContent, SidebarGroup, SidebarMenu, SidebarMenuButton, SidebarMenuItem, SidebarProvider } from './components/sidebar';
 import { Sheet, SheetClose, SheetContent, SheetDescription, SheetTitle } from './components/sheet';
 import { HostIcon } from './hosts/page';
+import { modalOpen } from './components/ui';
 import { currentHost, hostError, hosts, openHosts, useHosts } from './hosts/shell';
 
 
@@ -206,7 +207,7 @@ const withKeys = (label: string, keys: string) => (
  * the trigger's own opening is held back and the button takes over a button's own activation: a
  * click focuses it, Enter acts once however long it is held, Space on its release.
  */
-export function MenuButton({ docked, dockedOn, onDocked, onPeek, logo = true, ...p }: MenuProps & { docked: boolean; dockedOn: boolean; onDocked: (on: boolean, keyboard?: boolean) => void; onPeek: (on: boolean, at?: DOMRect) => void; logo?: boolean }) {
+export function MenuButton({ docked, dockedOn, preview, onDocked, onPeek, logo = true, ...p }: MenuProps & { docked: boolean; dockedOn: boolean; preview: boolean; onDocked: (on: boolean, keyboard?: boolean) => void; onPeek: (on: boolean, at?: DOMRect) => void; logo?: boolean }) {
   const [open, setOpen] = useState(false);
   const spaceHeld = useRef(false);
   const restoreFocus = useRef<(() => void) | null>(null);
@@ -216,7 +217,7 @@ export function MenuButton({ docked, dockedOn, onDocked, onPeek, logo = true, ..
   live.current = { docked, dockedOn, onDocked, open };
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (!isMenuKey(e)) return;
+      if (!isMenuKey(e) || e.defaultPrevented || modalOpen()) return;
       e.preventDefault();
       if (e.repeat) return;
       const now = live.current;
@@ -235,7 +236,7 @@ export function MenuButton({ docked, dockedOn, onDocked, onPeek, logo = true, ..
       className={cn('grid size-[34px] flex-none cursor-pointer place-items-center rounded-xs bg-transparent p-0 text-foreground hover:bg-foreground/7 data-[on]:bg-foreground/7', logo && '-ml-1.5', !logo && 'rounded-full border border-glass-edge bg-glass shadow-glass backdrop-blur-[28px] hover:bg-glass hover:shadow-lift data-[on]:bg-muted')}
       aria-label={docked ? t.leftMenu.lock : t.leftMenu.button}
       {...(docked && {
-        'aria-expanded': false,
+        'aria-expanded': preview || dockedOn,
         'aria-controls': 'nav',
         'aria-haspopup': undefined,
         onClick: (e: React.MouseEvent) => lock(e.detail === 0),

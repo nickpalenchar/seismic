@@ -799,9 +799,30 @@ function Project({
   const [navPeekTop, setNavPeekTop] = useState(56);
   const navPeekTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const navFocus = useRef<boolean | null>(null);
+  const navEscapeHeld = useRef(false);
+  useEffect(() => {
+    const up = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || !navEscapeHeld.current) return;
+      navEscapeHeld.current = false;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    };
+    const blur = () => { navEscapeHeld.current = false; };
+    addEventListener('keyup', up, true);
+    addEventListener('blur', blur);
+    return () => {
+      removeEventListener('keyup', up, true);
+      removeEventListener('blur', blur);
+      clearTimeout(navPeekTimer.current);
+    };
+  }, []);
   /** The pointer on the menu's button or on the menu it slid in: it stays; off both a moment, it slides out. */
   const peekNav = (on: boolean, at?: DOMRect) => {
     clearTimeout(navPeekTimer.current);
+    if (!navDocksNow()) {
+      setNavPeek(false);
+      return;
+    }
     if (!on) {
       navPeekTimer.current = setTimeout(() => setNavPeek(false), 300);
       return;
@@ -2076,6 +2097,13 @@ function Project({
   }
   
   const side = sideNow();
+  const navDocks = navDocksNow();
+  const navPreview = navPeek && !side.left && navDocks;
+  useLayoutEffect(() => {
+    if (navDocks) return;
+    clearTimeout(navPeekTimer.current);
+    setNavPeek(false);
+  }, [navDocks]);
   const macTitlebar = window.seismicApp?.platform === 'macos';
   const desktopMenu = !!window.seismicApp;
   useEffect(() => {
@@ -2635,7 +2663,8 @@ function Project({
   }
   const keys = useRef<(e: KeyboardEvent) => void>(() => {});
   keys.current = (e: KeyboardEvent) => {
-    if (e.key === 'Escape' && navPeekRef.current && !navLeftNow() && navDocksNow()) {
+    if (e.key === 'Escape' && (navEscapeHeld.current || (navPeekRef.current && !navLeftNow() && navDocksNow()))) {
+      navEscapeHeld.current = true;
       e.preventDefault();
       e.stopImmediatePropagation();
       clearTimeout(navPeekTimer.current);
@@ -3054,7 +3083,7 @@ function Project({
         >
           <div className="left flex items-center gap-2.5">
             {extensions.map((e, i) => { const Slot = e.slots?.topBar; return Slot ? <Slot key={i} /> : null; })}
-            {desktopMenu ? <MenuLogo /> : <MenuButton {...menu} docked={navDocksNow()} dockedOn={side.left > 0} onDocked={showDocked} onPeek={peekNav} />}
+            {desktopMenu ? <MenuLogo /> : <MenuButton {...menu} docked={navDocks} dockedOn={side.left > 0} preview={navPreview} onDocked={showDocked} onPeek={peekNav} />}
           </div>
           <CardSearch items={items} field={searchField} hidden={!!focus} onOpen={(item) => void openFresh(item)} />
           <div className="right flex items-center justify-end gap-2.5">
@@ -3084,12 +3113,15 @@ function Project({
           </div>
         </header>
         { }
+        {desktopMenu && <div id="desktop-menu" className="pointer-events-none fixed top-[58px] left-[calc(var(--left,0px)+14px)] z-31 transition-[left] duration-450 ease-[cubic-bezier(.3,.9,.3,1)] resizing:transition-none [&>*]:pointer-events-auto">
+          <MenuButton {...menu} logo={false} docked={navDocks} dockedOn={side.left > 0} preview={navPreview} onDocked={showDocked} onPeek={peekNav} />
+        </div>}
         <div
           id="floating-row"
           ref={rowRef}
           className={cn('group/row pointer-events-none fixed top-[58px] right-[calc(var(--side,0px)+14px)] z-24 flex items-center gap-2.5 transition-[right,left] duration-450 ease-[cubic-bezier(.3,.9,.3,1)] resizing:transition-none [&>*]:pointer-events-auto', side.left || desktopMenu ? 'left-[calc(var(--left,0px)+14px)]' : 'left-[calc(var(--left,0px)+48px)]')}
         >
-          {desktopMenu && <MenuButton {...menu} logo={false} docked={navDocksNow()} dockedOn={side.left > 0} onDocked={showDocked} onPeek={peekNav} />}
+          {desktopMenu && !side.left && <div className="size-[34px] flex-none" aria-hidden />}
           <NavPill {...nav} />
           <div className="right ml-auto flex flex-none items-center gap-2.5 [&>*]:pointer-events-auto">
             <Tooltip content={t.projectSettings.button}>
@@ -3152,7 +3184,7 @@ function Project({
             {online && usage.map((u) => <UsagePill key={u.harness} usage={u} />)}
           </div>
         </footer>
-        <NavSheet on={side.left > 0} peek={navPeek && !side.left && navDocksNow()} peekTop={navPeekTop} onPeek={peekNav} onDocked={showDocked} width={navWidth} maxWidth={innerWidth - NAV_PROJECT_MIN} onWidthChange={setNavWidth} onWidthEnd={saveNavWidth} onResizing={dock.setResizing} {...menu} />
+        <NavSheet on={side.left > 0} peek={navPreview} peekTop={navPeekTop} onPeek={peekNav} onDocked={showDocked} width={navWidth} maxWidth={innerWidth - NAV_PROJECT_MIN} onWidthChange={setNavWidth} onWidthEnd={saveNavWidth} onResizing={dock.setResizing} {...menu} />
         <Minimap
           cam={cam}
           side={side}

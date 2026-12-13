@@ -42,6 +42,10 @@ export const layerOpen = (): boolean =>
     `#${PORTAL_ID} :is([role=dialog], [role=alertdialog], [role=menu], [role=listbox], [role=tooltip])[data-state$=open], [data-radix-popper-content-wrapper] > [data-state$=open]`,
   );
 
+/** Whether a modal dialog or sheet owns keyboard input, excluding nonmodal docked sheets. */
+export const modalOpen = (): boolean =>
+  !!document.querySelector(':is([data-slot=dialog-layer], [data-slot=confirm-layer], [data-slot=sheet-overlay])[data-state=open], [aria-modal=true]:not([data-state=closed]), dialog[open]');
+
 /**
  * Focus back to whatever opened a modal layer. Radix hands it back only to a `Trigger`; a dialog or
  * sheet opened by a button of its own (`open` set from outside, often from several places) would leave
