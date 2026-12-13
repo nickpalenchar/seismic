@@ -2,8 +2,8 @@ import { afterEach, describe, expect, test } from 'bun:test';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { artifact, identify, until } from '../helpers/testing';
-import { board, dir, eachTest, main, manual, runtime, setWorkers, setup, spaces, workers } from '../helpers/workerSupervisor';
-import { git } from '../../workstations';
+import { board, dir, eachTest, main, manual, origin, runtime, setWorkers, setup, spaces, workers } from '../helpers/workerSupervisor';
+import { branchName, git } from '../../workstations';
 import { cardTalk } from '../../../ui/talk';
 import { generic } from '../../../adapters/generic';
 import { WorkerSupervisor } from '../../workerSupervisor/workerSupervisor';
@@ -11,19 +11,17 @@ import { WorkerSupervisor } from '../../workerSupervisor/workerSupervisor';
 eachTest();
 afterEach(() => workers.shutdown());
 
-/**
- * Real repositories, fake sessions, and a git hook whose release the test controls. A start whose git
- * preparation fails resolves anyway and puts the card back without a workstation: that throws with the
- * card's logged errors, and the session is the one working in the workstation the card resolved to.
- */
-async function card(files: Record<string, string>, subject = 'Update checkout') {
-  spaces.ensureClones(main, spaces.list().length + 1);
-  for (const w of spaces.list()) identify(w.path);
+/** Start from a prepared branch so these tests can exercise landing independently of clone startup. */
+async function card(files: Record<string, string>, subject = 'Update checkout', source = main) {
+  const clones = spaces.list();
+  const cwd = clones.find((w) => !w.card_id)?.path ?? spaces.ensureClones(source, clones.length + 1).at(-1)!;
   const c = manual();
+  identify(cwd);
+  git(cwd, 'switch', '--quiet', '--create', branchName(c.title, c.id), 'origin/main');
+  if (!spaces.retake(c.id, cwd)) throw new Error(`Could not assign ${cwd} to ${subject}`);
   await workers.start(c.id);
-  const cwd = board.row(c.id).workstation;
-  if (!cwd) throw new Error(`${subject} got no workstation: ${board.events(c.id).filter((e) => e.kind === 'error').map((e) => e.text).join('; ') || 'no error logged'}`);
-  const session = runtime.sessions.findLast((s) => s.spec.cwd === cwd)!;
+  const session = runtime.sessions.findLast((s) => s.spec.cwd === cwd && !s.closed);
+  if (!session) throw new Error(`No worker session started in ${cwd} for ${subject}`);
   for (const [file, text] of Object.entries(files)) {
     mkdirSync(join(cwd, file, '..'), { recursive: true });
     writeFileSync(join(cwd, file), text);
@@ -54,6 +52,19 @@ async function heldMerge(cwd: string) {
 }
 
 describe('the visible landing queue', () => {
+  test('a prepared clone can land when the startup fetch would fail', async () => {
+    const cwd = spaces.list()[0]!.path;
+    git(cwd, 'config', 'remote.origin.uploadpack', 'false');
+    expect(() => git(cwd, 'fetch', '--quiet', 'origin')).toThrow();
+
+    const a = await card({ 'a.ts': 'a' }, 'Land from a prepared clone');
+    expect(a.cwd).toBe(cwd);
+    await a.handOver();
+    await workers.approve(a.id);
+    expect(board.item(a.id)?.state).toBe('live');
+    expect(git(main, 'log', '-1', '--format=%s')).toBe('Land from a prepared clone');
+  });
+
   test('waiters move up and clear their positions after landing', async () => {
     const a = await card({ 'a.ts': 'a' }, 'First'); await a.handOver();
     const b = await card({ 'b.ts': 'b' }, 'Second'); await b.handOver();
@@ -185,9 +196,10 @@ test('a direct push notifies from the workstation even while the checkout stays 
   workers.shutdown();
   rmSync(dir, { recursive: true, force: true });
   setup({ ...generic, land: 'pr', direct: true, workstations: 'clones' }, true);
-  const a = await card({ 'shared.ts': 'pushed' }, 'Push checkout directly'); await a.handOver();
-  const b = await card({ 'shared.ts': 'in progress' });
+  const a = await card({ 'shared.ts': 'pushed' }, 'Push checkout directly', origin); await a.handOver();
+  const b = await card({ 'shared.ts': 'in progress' }, 'Continue checkout work', origin);
   await workers.approve(a.id, { direct: true });
+  expect(git(origin, 'log', '-1', '--format=%s')).toBe('Push checkout directly');
   expect(git(main, 'log', '-1', '--format=%s')).toBe('init');
   expect(board.row(b.id).unheard).toContain('Push checkout directly');
 });
