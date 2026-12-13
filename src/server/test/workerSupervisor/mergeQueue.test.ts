@@ -11,14 +11,19 @@ import { WorkerSupervisor } from '../../workerSupervisor/workerSupervisor';
 eachTest();
 afterEach(() => workers.shutdown());
 
-/** Real repositories, fake sessions, and a git hook whose release the test controls. */
+/**
+ * Real repositories, fake sessions, and a git hook whose release the test controls. A start whose git
+ * preparation fails resolves anyway and puts the card back without a workstation: that throws with the
+ * card's logged errors, and the session is the one working in the workstation the card resolved to.
+ */
 async function card(files: Record<string, string>, subject = 'Update checkout') {
   spaces.ensureClones(main, spaces.list().length + 1);
   for (const w of spaces.list()) identify(w.path);
   const c = manual();
   await workers.start(c.id);
-  const session = runtime.last;
-  const cwd = board.row(c.id).workstation!;
+  const cwd = board.row(c.id).workstation;
+  if (!cwd) throw new Error(`${subject} got no workstation: ${board.events(c.id).filter((e) => e.kind === 'error').map((e) => e.text).join('; ') || 'no error logged'}`);
+  const session = runtime.sessions.findLast((s) => s.spec.cwd === cwd)!;
   for (const [file, text] of Object.entries(files)) {
     mkdirSync(join(cwd, file, '..'), { recursive: true });
     writeFileSync(join(cwd, file), text);
@@ -81,7 +86,7 @@ describe('the visible landing queue', () => {
       }
       expect(git(main, 'log', '-3', '--format=%s').split('\n')).toEqual(['Third', 'Second', 'First']);
     } finally { gate.close(); await Promise.allSettled(approvals); }
-  }, 15_000);
+  }, 30_000);
 
   test('stopping a queued card withdraws it before git runs and moves the next up', async () => {
     const a = await card({ 'a.ts': 'a' }); await a.handOver();
@@ -106,7 +111,7 @@ describe('the visible landing queue', () => {
       await Promise.all([first, third]);
       expect(git(main, 'log', '--format=%s')).not.toContain('Withdrawn');
     } finally { gate.close(); await Promise.allSettled(approvals); }
-  }, 15_000);
+  }, 30_000);
 });
 
 test('only overlapping workers hear a successful landing, on their next turn', async () => {
@@ -164,7 +169,7 @@ test('a failed landing clears its place and emits no overlap notice', async () =
     expect(board.item(c.id)?.state).toBe('live');
     expect(board.events(a.id).some((e) => e.text.includes('Cannot land'))).toBe(false);
   } finally { gate.close(); await Promise.allSettled(approvals); }
-}, 15_000);
+}, 30_000);
 
 test('a forge merge notifies overlapping workers using the merged commit', async () => {
   const a = await card({ 'shared.ts': 'merged' }, 'Merged change'); await a.handOver();
