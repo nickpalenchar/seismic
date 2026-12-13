@@ -74,7 +74,7 @@ import { cardHooks, shownState, stateVars } from './card';
 import { CardHandles, CardView, DepLinks, depHead, depWidth, linkPath, linkSpot, Edges, Links, Minimap, minimapArea, OldBunPill, PlanView, RestartPill, Sheet, SourcePill, TalkIcon, UpdatePill, WorkstationsPill } from './parts';
 import { clock, failText, t } from './strings';
 import { ProjectSwitcher, useSwitcherFeed, waitingPerProject } from './projectSwitcher';
-import { loadNavHidden, loadNavWidth, MenuButton, MenuLogo, NAV_PROJECT_MIN, NavPill, NavSheet, saveNavHidden, saveNavWidth } from './nav';
+import { focusMenuControl, loadNavHidden, loadNavWidth, MenuButton, MenuLogo, NAV_PROJECT_MIN, NavPill, NavSheet, saveNavHidden, saveNavWidth } from './nav';
 import { projectPath, cardPath, feedbackLogPath, followedPath, goTo, cameByGoTo, named, knowProjects, projectNamed, queryWithout, readAddress, readView, withView, followedView } from './address';
 import { type QuickReply, sendReply } from './quickReply';
 import { NeedsYouSheet } from './needsYou';
@@ -2081,17 +2081,8 @@ function Project({
   useEffect(() => {
     const on = navFocus.current;
     if (on === null) return;
-    const target = on ? [...document.querySelectorAll<HTMLElement>('[data-nav-unlock]')].find((b) => !b.closest('[inert]')) : document.getElementById('nav-lock');
-    if (!target) return;
     navFocus.current = null;
-    let cancelled = false;
-    const frame = requestAnimationFrame(async () => {
-      target.focus({ preventScroll: true });
-      if (document.activeElement === target) return;
-      await Promise.allSettled(target.closest('#nav')?.getAnimations().map((animation) => animation.finished) ?? []);
-      if (!cancelled && target.isConnected) target.focus({ preventScroll: true });
-    });
-    return () => { cancelled = true; cancelAnimationFrame(frame); };
+    return focusMenuControl(on);
   }, [side.left]);
   const quickSide = useRef(0);
   useEffect(() => {

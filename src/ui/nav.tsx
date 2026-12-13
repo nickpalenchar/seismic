@@ -172,6 +172,20 @@ export const isMenuKey = (
   platform = typeof navigator !== 'undefined' ? navigator.platform : '',
 ) => (menuCombo(platform)[0] === '⌘' ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey) && !e.altKey && !e.shiftKey && (e.code === 'Backslash' || e.key === '\\');
 
+/** Focus the menu's replacement control after it mounts and becomes visible; return its cancellation. */
+export function focusMenuControl(on: boolean) {
+  let cancelled = false;
+  const frame = requestAnimationFrame(async () => {
+    const target = on ? [...document.querySelectorAll<HTMLElement>('[data-nav-unlock]')].find((b) => !b.closest('[inert]')) : document.getElementById('nav-lock');
+    if (!target) return;
+    target.focus({ preventScroll: true });
+    if (document.activeElement === target) return;
+    await Promise.allSettled(target.closest('#nav')?.getAnimations().map((animation) => animation.finished) ?? []);
+    if (!cancelled && target.isConnected) target.focus({ preventScroll: true });
+  });
+  return () => { cancelled = true; cancelAnimationFrame(frame); };
+}
+
 /** A label with its key beside it, for a tooltip. */
 const withKeys = (label: string, keys: string) => (
   <span className="flex items-center gap-2">
@@ -187,14 +201,16 @@ const withKeys = (label: string, keys: string) => (
  * at the button slides it in over the project for a look (`onPeek`), and a click (or ⌘\) keeps it
  * open beside the project; it then closes from its own button at its top, and the three lines leave
  * the bar. Otherwise the menu drops down under the button, and ⌘\ opens and closes that.
- * Docking closes the dropdown, so narrowing the window again leaves it closed. The button stays the
- * dropdown's trigger in both, so a dropdown that docking closes hands the focus back to it; docked,
+ * Docking closes the dropdown, so narrowing the window again leaves it closed. A dropdown that
+ * docking closes hands focus to the sidebar's own control, or the trigger if still hidden; docked,
  * the trigger's own opening is held back and the button takes over a button's own activation: a
  * click focuses it, Enter acts once however long it is held, Space on its release.
  */
 export function MenuButton({ docked, dockedOn, onDocked, onPeek, logo = true, ...p }: MenuProps & { docked: boolean; dockedOn: boolean; onDocked: (on: boolean, keyboard?: boolean) => void; onPeek: (on: boolean, at?: DOMRect) => void; logo?: boolean }) {
   const [open, setOpen] = useState(false);
   const spaceHeld = useRef(false);
+  const restoreFocus = useRef<(() => void) | null>(null);
+  useEffect(() => () => restoreFocus.current?.(), []);
   if (docked && open) setOpen(false);
   const live = useRef({ docked, dockedOn, onDocked, open });
   live.current = { docked, dockedOn, onDocked, open };
@@ -204,7 +220,7 @@ export function MenuButton({ docked, dockedOn, onDocked, onPeek, logo = true, ..
       e.preventDefault();
       if (e.repeat) return;
       const now = live.current;
-      if (now.docked) now.onDocked(!now.dockedOn);
+      if (now.docked) now.onDocked(!now.dockedOn, true);
       else setOpen(!now.open);
     };
     addEventListener('keydown', key, true);
@@ -252,7 +268,18 @@ export function MenuButton({ docked, dockedOn, onDocked, onPeek, logo = true, ..
         {!(docked && dockedOn) && <Tooltip content={tip} side={logo ? 'bottom' : 'right'}><MenuTrigger asChild>{button}</MenuTrigger></Tooltip>}
         {logo && <MenuLogo />}
       </div>
-      <MenuContent className={cn(menuPanel, 'w-[min(310px,calc(100vw-28px))] overflow-x-hidden')}>
+      <MenuContent
+        className={cn(menuPanel, 'w-[min(310px,calc(100vw-28px))] overflow-x-hidden')}
+        onCloseAutoFocus={(e) => {
+          const now = live.current;
+          if (!now.docked) return;
+          e.preventDefault();
+          const active = document.activeElement;
+          if (active && active !== document.body && !active.closest('[data-slot=dropdown-menu-content]')) return;
+          restoreFocus.current?.();
+          restoreFocus.current = focusMenuControl(now.dockedOn);
+        }}
+      >
         <MenuBody {...p} floating />
       </MenuContent>
     </Menu>
@@ -320,7 +347,7 @@ export function NavSheet({ on, peek, peekTop, onPeek, onDocked, width, maxWidth,
           'z-31 box-border h-auto border border-l-0 border-glass-edge bg-glass shadow-[inset_0_1px_0_var(--glass-hi),var(--lift)] backdrop-blur-[28px] backdrop-saturate-[1.6] [&>[data-sidebar=sidebar-inner]]:bg-transparent',
           on ? 'transition-[left,top,bottom,border-radius,visibility]' : 'transition-[left,visibility]',
           'duration-450 ease-[cubic-bezier(.3,.9,.3,1)]',
-          shape === 'peek' ? 'top-(--peek-top) bottom-[42px] rounded-r-lg shadow-[inset_0_1px_0_var(--glass-hi),var(--lift),0_12px_40px_rgb(0_0_0/.18)]' : 'top-0 bottom-0',
+          shape === 'peek' ? 'top-(--peek-top) bottom-[42px] rounded-r-lg' : 'top-0 bottom-0',
           shown ? 'visible' : 'invisible [transition-delay:0s,.45s]',
         )}
         {...(peek && !on && {
