@@ -206,6 +206,7 @@ const en = {
         title: 'Side sheets and voice',
         rows: [
           { keys: [['C']], text: 'Seismic on and off' },
+          { get keys() { return [menuCombo()]; }, text: 'Keep the menu open, or close it' },
           { keys: [['A']], text: 'Archive on and off' },
           { keys: [['Hold space']], text: 'Speak; with the cursor in a field, dictate into it' },
           { keys: [['?']], text: 'This overview' },
@@ -2718,6 +2719,8 @@ const en = {
     sidebarDescription: 'Navigation on a small screen',
     toggleSidebar: 'Toggle sidebar',
     button: 'Menu: inbox, project, agents and settings',
+    lock: 'Keep the menu open',
+    unlock: 'Close the menu',
     inbox: 'Inbox',
     configureAgents: 'Configure agents',
     back: 'Back to the menu',
@@ -3189,6 +3192,15 @@ function validTag(tag: string): boolean {
 export function switcherCombo(platform = typeof navigator !== 'undefined' ? navigator.platform : '') {
   return /Mac|iPhone|iPad/.test(platform) ? ['⌘', 'P'] : ['Ctrl', 'P'];
 }
+
+/** The keys that keep the left menu open or close it: ⌘ and backslash on a Mac, an iPhone or an iPad, Ctrl and backslash elsewhere. */
+export const menuCombo = (platform?: string) => [switcherCombo(platform)[0]!, '\\'];
+
+/** The key that keeps the left menu open or closes it, as the system writes it: ⌘\, or Ctrl+\. */
+export const menuKeys = (platform?: string) => {
+  const [modifier, key] = menuCombo(platform);
+  return modifier === '⌘' ? `${modifier}${key}` : `${modifier}+${key}`;
+};
 
 /** The key that opens the quick project switcher, as the system writes it: ⌘P, or Ctrl+P. */
 export const switcherKeys = (platform?: string) => {

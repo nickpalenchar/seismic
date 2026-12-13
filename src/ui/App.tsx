@@ -74,7 +74,7 @@ import { cardHooks, shownState, stateVars } from './card';
 import { CardHandles, CardView, DepLinks, depHead, depWidth, linkPath, linkSpot, Edges, Links, Minimap, minimapArea, OldBunPill, PlanView, RestartPill, Sheet, SourcePill, TalkIcon, UpdatePill, WorkstationsPill } from './parts';
 import { clock, failText, t } from './strings';
 import { ProjectSwitcher, useSwitcherFeed, waitingPerProject } from './projectSwitcher';
-import { loadNavHidden, loadNavWidth, MenuButton, NAV_PROJECT_MIN, NavPill, NavSheet, saveNavHidden, saveNavWidth } from './nav';
+import { loadNavHidden, loadNavWidth, MenuButton, MenuLogo, NAV_PROJECT_MIN, NavPill, NavSheet, saveNavHidden, saveNavWidth } from './nav';
 import { projectPath, cardPath, feedbackLogPath, followedPath, goTo, cameByGoTo, named, knowProjects, projectNamed, queryWithout, readAddress, readView, withView, followedView } from './address';
 import { type QuickReply, sendReply } from './quickReply';
 import { NeedsYouSheet } from './needsYou';
@@ -795,9 +795,32 @@ function Project({
   };
   const [cOn, setCOn, cOnRef] = useLive(false);
   
-  const showDocked = (on: boolean) => {
+  const [navPeek, setNavPeek] = useState(false);
+  const [navPeekTop, setNavPeekTop] = useState(56);
+  const navPeekTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  /** The pointer on the menu's button or on the menu it slid in: it stays; off both a moment, it slides out. */
+  const peekNav = (on: boolean, at?: DOMRect) => {
+    clearTimeout(navPeekTimer.current);
+    if (!on) {
+      navPeekTimer.current = setTimeout(() => setNavPeek(false), 300);
+      return;
+    }
+    if (at) setNavPeekTop(Math.round(at.bottom + 6));
+    setNavPeek(true);
+  };
+  /**
+   * Keeps the docked menu open or lets it go. The focus moves to the button that takes the place of
+   * the one the keyboard pressed (the menu's own at its top, or the three lines), and a keyboard's
+   * focus out of the menu as it goes to the three lines. After a click it stays put: on the three
+   * lines it would show their tooltip.
+   */
+  const showDocked = (on: boolean, keyboard = false) => {
+    clearTimeout(navPeekTimer.current);
+    setNavPeek(false);
     setNavHidden(!on);
     saveNavHidden(!on);
+    const el = document.activeElement;
+    if (el && ((keyboard && el.closest('#nav-lock, [data-nav-unlock]')) || (!on && el.closest('#nav') && (keyboard || el.matches(':focus-visible'))))) requestAnimationFrame(() => (on ? [...document.querySelectorAll<HTMLElement>('[data-nav-unlock]')].find((b) => !b.closest('[inert]')) : document.getElementById('nav-lock'))?.focus({ preventScroll: true }));
   };
   /**
    * What the panels docked at the window's edges take of it, as just set: the sheet on the right and
@@ -2052,6 +2075,7 @@ function Project({
   }
   
   const side = sideNow();
+  const macTitlebar = window.seismicApp?.platform === 'macos';
   const quickSide = useRef(0);
   useEffect(() => {
     const from = camSide.current;
@@ -3009,13 +3033,13 @@ function Project({
           ref={barRef}
           className={cn(
             'group/bar frost-bar fixed top-0 right-[var(--side,0px)] left-[var(--left,0px)] z-25 box-border grid h-[50px] grid-cols-[1fr_minmax(150px,440px)_1fr] items-center gap-3.5 border-b border-border px-3.5 transition-[right,left,padding-left] duration-450 ease-[cubic-bezier(.3,.9,.3,1)] resizing:transition-none data-[fit~="3"]:grid-cols-[auto_minmax(34px,440px)_auto]',
-            window.seismicApp?.platform === 'macos' && !side.left && 'pl-23',
+            macTitlebar && !side.left && 'pl-23',
           )}
-          {...(window.seismicApp?.platform === 'macos' ? { 'data-tauri-drag-region': '' } : {})}
+          {...(macTitlebar ? { 'data-tauri-drag-region': '' } : {})}
         >
           <div className="left flex items-center gap-2.5">
             {extensions.map((e, i) => { const Slot = e.slots?.topBar; return Slot ? <Slot key={i} /> : null; })}
-            <MenuButton {...menu} docked={navDocksNow()} dockedOn={side.left > 0} onDocked={showDocked} />
+            {macTitlebar ? <MenuLogo /> : <MenuButton {...menu} docked={navDocksNow()} dockedOn={side.left > 0} onDocked={showDocked} onPeek={peekNav} />}
           </div>
           <CardSearch items={items} field={searchField} hidden={!!focus} onOpen={(item) => void openFresh(item)} />
           <div className="right flex items-center justify-end gap-2.5">
@@ -3048,8 +3072,9 @@ function Project({
         <div
           id="floating-row"
           ref={rowRef}
-          className={cn('group/row pointer-events-none fixed top-[58px] right-[calc(var(--side,0px)+14px)] z-24 flex items-center gap-2.5 transition-[right,left] duration-450 ease-[cubic-bezier(.3,.9,.3,1)] resizing:transition-none [&>*]:pointer-events-auto', side.left ? 'left-[calc(var(--left,0px)+14px)]' : 'left-[calc(var(--left,0px)+48px)]')}
+          className={cn('group/row pointer-events-none fixed top-[58px] right-[calc(var(--side,0px)+14px)] z-24 flex items-center gap-2.5 transition-[right,left] duration-450 ease-[cubic-bezier(.3,.9,.3,1)] resizing:transition-none [&>*]:pointer-events-auto', side.left || macTitlebar ? 'left-[calc(var(--left,0px)+14px)]' : 'left-[calc(var(--left,0px)+48px)]')}
         >
+          {macTitlebar && <MenuButton {...menu} logo={false} docked={navDocksNow()} dockedOn={side.left > 0} onDocked={showDocked} onPeek={peekNav} />}
           <NavPill {...nav} />
           <div className="right ml-auto flex flex-none items-center gap-2.5 [&>*]:pointer-events-auto">
             <Tooltip content={t.projectSettings.button}>
@@ -3112,7 +3137,7 @@ function Project({
             {online && usage.map((u) => <UsagePill key={u.harness} usage={u} />)}
           </div>
         </footer>
-        <NavSheet on={side.left > 0} onOpenChange={showDocked} width={navWidth} maxWidth={innerWidth - NAV_PROJECT_MIN} onWidthChange={setNavWidth} onWidthEnd={saveNavWidth} onResizing={dock.setResizing} {...menu} />
+        <NavSheet on={side.left > 0} peek={navPeek && !side.left && navDocksNow()} peekTop={navPeekTop} onPeek={peekNav} onDocked={showDocked} width={navWidth} maxWidth={innerWidth - NAV_PROJECT_MIN} onWidthChange={setNavWidth} onWidthEnd={saveNavWidth} onResizing={dock.setResizing} {...menu} />
         <Minimap
           cam={cam}
           side={side}

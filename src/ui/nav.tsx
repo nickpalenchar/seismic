@@ -8,8 +8,8 @@
 
 
 
-import { Archive, ArrowLeft, Bot, Car, ChartLine, Check, ChevronDown, ChevronRight, CircleHelp, Cog, FileCheck, Inbox, ListOrdered, Map as MapIcon, MessageSquareHeart, PanelLeftClose, PanelLeftOpen, Pause, Play, Plus, ScrollText, Settings, SquareMenu, SunMoon, Table2, Users, X } from 'lucide-react';
-import { type ComponentProps, createContext, type ReactNode, type Ref, useContext, useLayoutEffect, useRef, useState } from 'react';
+import { Archive, ArrowLeft, Bot, Car, ChartLine, Check, ChevronDown, ChevronRight, CircleHelp, Cog, FileCheck, Inbox, ListOrdered, Map as MapIcon, Menu as MenuIcon, MessageSquareHeart, PanelLeft, Pause, Play, Plus, ScrollText, Settings, SunMoon, Table2, Users, X } from 'lucide-react';
+import { type ComponentProps, createContext, type ReactNode, type Ref, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { Canvas, ProjectInfo } from '../core/types';
 import { projectPath, switchTo } from './address';
 import { CanvasIcon, ProjectIcon } from './canvasIcon';
@@ -17,7 +17,7 @@ import { Sign, Wordmark } from './logo';
 import { InboxList, type InboxProps } from './inbox';
 import { closeBarMenus, leaveMenu, Menu, MenuContent, MenuItem, MenuTrigger } from './components/menu';
 import { AgentsFailed, ProjectAgents, useProjectAgents } from './parts';
-import { switcherKeys, t } from './strings';
+import { menuCombo, menuKeys, switcherKeys, t } from './strings';
 import { LanguageBlock, MotionBlock, ThemeBlock } from './config';
 import { Tooltip } from './components/tooltip';
 import { PillButton } from './components/pill';
@@ -166,30 +166,65 @@ export interface MenuProps extends MenuActions {
   project: ProjectInfo;
 }
 
+/** Whether a key press keeps the menu open or closes it (`menuKeys`): ⌘\ on a Mac, Ctrl+\ elsewhere. */
+export const isMenuKey = (
+  e: Pick<KeyboardEvent, 'key' | 'code' | 'metaKey' | 'ctrlKey' | 'altKey' | 'shiftKey'>,
+  platform = typeof navigator !== 'undefined' ? navigator.platform : '',
+) => (menuCombo(platform)[0] === '⌘' ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey) && !e.altKey && !e.shiftKey && (e.code === 'Backslash' || e.key === '\\');
+
+/** A label with its key beside it, for a tooltip. */
+const withKeys = (label: string, keys: string) => (
+  <span className="flex items-center gap-2">
+    {label}
+    <kbd className="grid h-5 place-items-center rounded-xs border border-border px-1 font-mono text-xs text-muted-foreground">{keys}</kbd>
+  </span>
+);
+
 /**
- * The menu's sign and the logo in the bar, so it reads as a button. Where the window is wide enough
- * the menu is docked on the left: a click hides the sidebar or shows it again, the sign showing which
- * it does. Otherwise the menu drops down under it; docking closes that dropdown, so narrowing the
- * window again leaves it closed. The button stays the dropdown's trigger in both, so a dropdown that
- * docking closes hands the focus back to it; docked, the trigger's own opening is held back and the
- * button takes over a button's own activation: a click focuses it, Enter acts once however long it is
- * held, Space on its release. Narrow, the bar shows the sign alone in it (barFit.ts).
+ * The menu's button, three lines, and in the browser the logo beside it; in the app on a Mac the
+ * button floats at the start of the project's row instead, beside the project's switcher, and the
+ * logo stays in the bar alone. Where the window is wide enough the menu docks on the left: pointing
+ * at the button slides it in over the project for a look (`onPeek`), and a click (or ⌘\) keeps it
+ * open beside the project; it then closes from its own button at its top, and the three lines leave
+ * the bar. Otherwise the menu drops down under the button, and ⌘\ opens and closes that.
+ * Docking closes the dropdown, so narrowing the window again leaves it closed. The button stays the
+ * dropdown's trigger in both, so a dropdown that docking closes hands the focus back to it; docked,
+ * the trigger's own opening is held back and the button takes over a button's own activation: a
+ * click focuses it, Enter acts once however long it is held, Space on its release.
  */
-export function MenuButton({ docked, dockedOn, onDocked, ...p }: MenuProps & { docked: boolean; dockedOn: boolean; onDocked: (on: boolean) => void }) {
+export function MenuButton({ docked, dockedOn, onDocked, onPeek, logo = true, ...p }: MenuProps & { docked: boolean; dockedOn: boolean; onDocked: (on: boolean, keyboard?: boolean) => void; onPeek: (on: boolean, at?: DOMRect) => void; logo?: boolean }) {
   const [open, setOpen] = useState(false);
   const spaceHeld = useRef(false);
   if (docked && open) setOpen(false);
-  const on = docked ? dockedOn : open;
-  const Icon = !docked ? SquareMenu : dockedOn ? PanelLeftClose : PanelLeftOpen;
-  const logo = (
+  const live = useRef({ docked, dockedOn, onDocked, open });
+  live.current = { docked, dockedOn, onDocked, open };
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => {
+      if (!isMenuKey(e)) return;
+      e.preventDefault();
+      if (e.repeat) return;
+      const now = live.current;
+      if (now.docked) now.onDocked(!now.dockedOn);
+      else setOpen(!now.open);
+    };
+    addEventListener('keydown', key, true);
+    return () => removeEventListener('keydown', key, true);
+  }, []);
+  const lock = (keyboard = false) => onDocked(true, keyboard);
+  const tip = docked ? withKeys(t.leftMenu.lock, menuKeys()) : t.leftMenu.button;
+  const button = (
     <button
-      data-on={on || undefined}
-      className="-ml-1.5 mr-1 flex h-[34px] cursor-pointer items-center gap-1 rounded-xs bg-transparent px-1.5 text-foreground hover:bg-foreground/7 data-[on]:bg-foreground/7"
-      aria-label={t.leftMenu.button}
+      id="nav-lock"
+      data-on={open || undefined}
+      className={cn('grid size-[34px] flex-none cursor-pointer place-items-center rounded-xs bg-transparent p-0 text-foreground hover:bg-foreground/7 data-[on]:bg-foreground/7', logo && '-ml-1.5', !logo && 'rounded-full border border-glass-edge bg-glass shadow-glass backdrop-blur-[28px] hover:bg-glass hover:shadow-lift data-[on]:bg-muted')}
+      aria-label={docked ? t.leftMenu.lock : t.leftMenu.button}
       {...(docked && {
-        'aria-expanded': dockedOn,
+        'aria-expanded': false,
+        'aria-controls': 'nav',
         'aria-haspopup': undefined,
-        onClick: () => onDocked(!dockedOn),
+        onClick: (e: React.MouseEvent) => lock(e.detail === 0),
+        onPointerEnter: (e: React.PointerEvent<HTMLButtonElement>) => { if (e.pointerType === 'mouse') onPeek(true, e.currentTarget.getBoundingClientRect()); },
+        onPointerLeave: (e: React.PointerEvent<HTMLButtonElement>) => { if (e.pointerType === 'mouse') onPeek(false); },
         onPointerDown: (e: React.PointerEvent<HTMLButtonElement>) => {
           e.preventDefault();
           e.currentTarget.focus();
@@ -198,31 +233,24 @@ export function MenuButton({ docked, dockedOn, onDocked, ...p }: MenuProps & { d
           if (e.key !== 'Enter' && e.key !== ' ' && e.key !== 'ArrowDown') return;
           e.preventDefault();
           if (e.key === ' ') spaceHeld.current = true;
-          else if (e.key === 'Enter' && !e.repeat) onDocked(!dockedOn);
+          else if (e.key === 'Enter' && !e.repeat) lock(true);
         },
         onKeyUp: (e: React.KeyboardEvent) => {
           if (e.key !== ' ' || !spaceHeld.current) return;
           spaceHeld.current = false;
-          onDocked(!dockedOn);
+          lock(true);
         },
         onBlur: () => { spaceHeld.current = false; },
       })}
     >
-      <Icon className="mr-1 block flex-none" size={18} strokeWidth={2} aria-hidden />
-      { }
-      <span className="block leading-0 group-data-[fit~='1']/bar:hidden">
-        <Wordmark height={22} />
-      </span>
-      <span className="hidden leading-0 group-data-[fit~='1']/bar:block">
-        <Sign size={24} />
-      </span>
+      <MenuIcon size={18} strokeWidth={2} aria-hidden />
     </button>
   );
   return (
     <Menu open={open} onOpenChange={(o) => setOpen(o && !docked)}>
-      <div>
-        { }
-        <Tooltip content={t.leftMenu.button}><MenuTrigger asChild>{logo}</MenuTrigger></Tooltip>
+      <div className="flex items-center gap-1">
+        {!(docked && dockedOn) && <Tooltip content={tip} side={logo ? 'bottom' : 'right'}><MenuTrigger asChild>{button}</MenuTrigger></Tooltip>}
+        {logo && <MenuLogo />}
       </div>
       <MenuContent className={cn(menuPanel, 'w-[min(310px,calc(100vw-28px))] overflow-x-hidden')}>
         <MenuBody {...p} floating />
@@ -231,9 +259,35 @@ export function MenuButton({ docked, dockedOn, onDocked, ...p }: MenuProps & { d
   );
 }
 
-/** The menu docked as a sidebar on the left, sliding in and out. */
-export function NavSheet({ on, onOpenChange, width, maxWidth, onWidthChange, onWidthEnd, onResizing, ...p }: MenuProps & { on: boolean; onOpenChange: (open: boolean) => void; width: number; maxWidth: number; onWidthChange: (width: number) => void; onWidthEnd: (width: number) => void; onResizing: (active: boolean) => void }) {
-  
+/** Seismic's logo in the bar: the wordmark, the sign alone where the bar runs short (barFit.ts). */
+export function MenuLogo() {
+  return (
+    <span className="flex h-[34px] items-center px-1 text-foreground" data-tauri-drag-region="">
+      { }
+      <span className="pointer-events-none block leading-0 group-data-[fit~='1']/bar:hidden">
+        <Wordmark height={22} />
+      </span>
+      <span className="pointer-events-none hidden leading-0 group-data-[fit~='1']/bar:block">
+        <Sign size={24} />
+      </span>
+    </span>
+  );
+}
+
+/**
+ * The menu docked as a sidebar on the left, sliding in and out: kept open (`on`) beside the project,
+ * the full height of the window; for a look (`peek`, the pointer on the menu's button) over the
+ * project, as a panel from under the button (`peekTop`) to above the status bar, which stays while
+ * the pointer is on it and slides out as it leaves. Sliding out, it keeps the shape it had; it takes
+ * the other shape out of view, and morphs only into the docked one, so a peek sliding in never
+ * passes over its button.
+ */
+export function NavSheet({ on, peek, peekTop, onPeek, onDocked, width, maxWidth, onWidthChange, onWidthEnd, onResizing, ...p }: MenuProps & { on: boolean; peek: boolean; peekTop: number; onPeek: (on: boolean) => void; onDocked: (on: boolean, keyboard?: boolean) => void; width: number; maxWidth: number; onWidthChange: (width: number) => void; onWidthEnd: (width: number) => void; onResizing: (active: boolean) => void }) {
+  const shown = on || peek;
+  const lastShape = useRef<'docked' | 'peek'>('docked');
+  const shape = on ? 'docked' : peek ? 'peek' : lastShape.current;
+  lastShape.current = shape;
+
   const titlebar = window.seismicApp?.platform === 'macos';
   const grip = useRef<{ x: number; width: number } | null>(null);
   const nextWidth = (width: number) => Math.max(NAV_MIN_W, Math.min(width, NAV_MAX_W, maxWidth));
@@ -256,20 +310,33 @@ export function NavSheet({ on, onOpenChange, width, maxWidth, onWidthChange, onW
   return (
     
     
-    <SidebarProvider open={on} onOpenChange={onOpenChange} className="contents" style={{ '--sidebar-width': `${width}px` } as React.CSSProperties}>
+    <SidebarProvider open={shown} onOpenChange={(o) => onDocked(o)} className="contents" style={{ '--sidebar-width': `${width}px`, '--peek-top': `${peekTop}px` } as React.CSSProperties}>
       <Sidebar
         id="nav"
-        aria-hidden={!on}
-        inert={!on}
+        aria-hidden={!shown}
+        inert={!shown}
+        data-peek={shape === 'peek' || undefined}
         className={cn(
-          'z-31 box-border border border-l-0 border-glass-edge bg-glass shadow-[inset_0_1px_0_var(--glass-hi),var(--lift)] backdrop-blur-[28px] backdrop-saturate-[1.6] [&>[data-sidebar=sidebar-inner]]:bg-transparent',
-          'transition-[left,visibility] duration-450 ease-[cubic-bezier(.3,.9,.3,1)]',
-          on ? 'visible' : 'invisible [transition-delay:0s,.45s]',
+          'z-31 box-border h-auto border border-l-0 border-glass-edge bg-glass shadow-[inset_0_1px_0_var(--glass-hi),var(--lift)] backdrop-blur-[28px] backdrop-saturate-[1.6] [&>[data-sidebar=sidebar-inner]]:bg-transparent',
+          on ? 'transition-[left,top,bottom,border-radius,visibility]' : 'transition-[left,visibility]',
+          'duration-450 ease-[cubic-bezier(.3,.9,.3,1)]',
+          shape === 'peek' ? 'top-(--peek-top) bottom-[42px] rounded-r-lg shadow-[inset_0_1px_0_var(--glass-hi),var(--lift),0_12px_40px_rgb(0_0_0/.18)]' : 'top-0 bottom-0',
+          shown ? 'visible' : 'invisible [transition-delay:0s,.45s]',
         )}
+        {...(peek && !on && {
+          onPointerEnter: () => onPeek(true),
+          onPointerLeave: (e: React.PointerEvent) => { if (e.pointerType === 'mouse') onPeek(false); },
+          onKeyDown: (e: React.KeyboardEvent) => {
+            if (e.key !== 'Escape') return;
+            e.preventDefault();
+            e.stopPropagation();
+            onPeek(false);
+          },
+        })}
       >
         <SidebarContent className="overflow-clip">
           <SidebarGroup className="min-h-0 flex-1 p-0">
-            <MenuBody {...p} titlebar={titlebar} docked />
+            <MenuBody {...p} titlebar={titlebar && shape === 'docked'} docked {...(on && { onClose: (keyboard: boolean) => onDocked(false, keyboard) })} />
           </SidebarGroup>
         </SidebarContent>
         {on && <button
@@ -342,7 +409,7 @@ export function PhoneNavSheet({ open, onOpenChange, ...p }: MenuProps & { open: 
  * Docked, each page is as tall as the menu and scrolls on its own, so nothing scrolls sideways as they
  * slide; on the main page only the list above Configure scrolls, and Configure stays at the foot.
  */
-function MenuBody({ floating, titlebar, phone, docked, ...p }: MenuProps & { floating?: boolean; titlebar?: boolean; phone?: boolean; docked?: boolean }) {
+function MenuBody({ floating, titlebar, phone, docked, onClose, ...p }: MenuProps & { floating?: boolean; titlebar?: boolean; phone?: boolean; docked?: boolean; onClose?: (keyboard: boolean) => void }) {
   const [page, setPage] = useState<'main' | 'agents' | 'inbox' | 'appearance'>('main');
   const previousPage = useRef(page);
   const configureButton = useRef<HTMLButtonElement>(null);
@@ -412,7 +479,9 @@ function MenuBody({ floating, titlebar, phone, docked, ...p }: MenuProps & { flo
         <div className={cn(scroller, docked && 'flex-1 pb-2')}>
         {!phone && !titlebar && <HostSwitcher />}
         <div className={head(titlebar)} {...drag}>
+          {onClose && titlebar && <CloseMenu onClose={onClose} />}
           {!titlebar && <NavList className={cn(list, 'min-w-0 flex-1')}>{inbox}</NavList>}
+          {onClose && !titlebar && <CloseMenu onClose={onClose} />}
         </div>
         {!phone && titlebar && <HostSwitcher />}
         <NavList className={list}>
@@ -456,10 +525,12 @@ function MenuBody({ floating, titlebar, phone, docked, ...p }: MenuProps & { flo
       <InMenu.Provider value={!floating ? null : page === 'agents' ? ACTIVE : INACTIVE}>
       <div {...subPage('agents')}>
         <div className={head(titlebar)} {...drag}>
-          <Act sidebarItem={false} className="-ml-0.5 flex h-8 cursor-pointer items-center gap-2 rounded-sm bg-transparent px-2.5 text-base text-foreground hover:bg-muted" ref={backButton} keep onAct={() => go('main')} tip={m.back} aria-label={m.back}>
+          {onClose && titlebar && <CloseMenu onClose={onClose} />}
+          <Act sidebarItem={false} className="-ml-0.5 flex h-8 min-w-0 cursor-pointer items-center gap-2 rounded-sm bg-transparent px-2.5 text-base text-foreground hover:bg-muted" ref={backButton} keep onAct={() => go('main')} tip={m.back} aria-label={m.back}>
             <ArrowLeft size={16} strokeWidth={2} aria-hidden />
             <b>{m.configureAgents}</b>
           </Act>
+          {onClose && !titlebar && <span className="ml-auto"><CloseMenu onClose={onClose} /></span>}
         </div>
         <NavList className={list}>
           {agentEntries.map((e) => <Entry key={e.label} icon={e.icon} label={e.label} soon={!e.onClick} {...(e.onClick ? { onClick: run(e.onClick) } : {})} />)}
@@ -478,10 +549,12 @@ function MenuBody({ floating, titlebar, phone, docked, ...p }: MenuProps & { flo
       { }
       <div {...subPage('inbox', true)}>
         <div className={head(titlebar)} {...drag}>
-          <Act sidebarItem={false} className="-ml-0.5 flex h-8 cursor-pointer items-center gap-2 rounded-sm bg-transparent px-2.5 text-base text-foreground hover:bg-muted" ref={inboxBackButton} keep onAct={() => go('main')} tip={m.back} aria-label={m.back}>
+          {onClose && titlebar && <CloseMenu onClose={onClose} />}
+          <Act sidebarItem={false} className="-ml-0.5 flex h-8 min-w-0 cursor-pointer items-center gap-2 rounded-sm bg-transparent px-2.5 text-base text-foreground hover:bg-muted" ref={inboxBackButton} keep onAct={() => go('main')} tip={m.back} aria-label={m.back}>
             <ArrowLeft size={16} strokeWidth={2} aria-hidden />
             <b>{m.inbox}</b>
           </Act>
+          {onClose && !titlebar && <span className="ml-auto"><CloseMenu onClose={onClose} /></span>}
         </div>
         { }
         {p.inbox && page === 'inbox' && (
@@ -493,10 +566,12 @@ function MenuBody({ floating, titlebar, phone, docked, ...p }: MenuProps & { flo
       { }
       <div {...subPage('appearance', true)}>
         <div className={head(titlebar)} {...drag}>
-          <Act sidebarItem={false} className="-ml-0.5 flex h-8 cursor-pointer items-center gap-2 rounded-sm bg-transparent px-2.5 text-base text-foreground hover:bg-muted" ref={appearanceBackButton} keep onAct={() => go('main')} tip={m.back} aria-label={m.back}>
+          {onClose && titlebar && <CloseMenu onClose={onClose} />}
+          <Act sidebarItem={false} className="-ml-0.5 flex h-8 min-w-0 cursor-pointer items-center gap-2 rounded-sm bg-transparent px-2.5 text-base text-foreground hover:bg-muted" ref={appearanceBackButton} keep onAct={() => go('main')} tip={m.back} aria-label={m.back}>
             <ArrowLeft size={16} strokeWidth={2} aria-hidden />
             <b>{m.appearance}</b>
           </Act>
+          {onClose && !titlebar && <span className="ml-auto"><CloseMenu onClose={onClose} /></span>}
         </div>
         <div className="px-1 pt-1">
           <LanguageBlock on={page === 'appearance'} />
@@ -557,6 +632,25 @@ function HostSwitcher() {
       )}
       {problem && <p role="alert" className="m-0 px-2.5 pb-2 text-xs text-destructive [overflow-wrap:anywhere]">{problem}</p>}
     </div>
+  );
+}
+
+/** The docked menu's own button at its top, which lets it go: the bar's three lines come back. */
+function CloseMenu({ onClose }: { onClose: (keyboard: boolean) => void }) {
+  return (
+    <Tooltip content={withKeys(t.leftMenu.unlock, menuKeys())} side="bottom">
+      <button
+        data-nav-unlock=""
+        type="button"
+        className="grid size-8 flex-none cursor-pointer place-items-center rounded-xs bg-transparent p-0 text-muted-foreground hover:bg-muted hover:text-foreground"
+        aria-label={t.leftMenu.unlock}
+        aria-expanded
+        aria-controls="nav"
+        onClick={(e) => onClose(e.detail === 0)}
+      >
+        <PanelLeft size={18} strokeWidth={2} aria-hidden />
+      </button>
+    </Tooltip>
   );
 }
 

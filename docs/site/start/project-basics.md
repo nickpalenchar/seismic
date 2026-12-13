@@ -7,11 +7,13 @@ A **Project** is the unit Seismic keeps memory for. Everything you do in Seismic
 
 ## The menu
 
-The menu holds the inbox, the agents' configuration, the open project's views and the settings. Its button
-sits at the top left, beside the Seismic logo. On a wide window the menu is docked as a sidebar on
-the left: the button hides it (a panel icon with an arrow pointing left) and shows it again (the
-arrow pointing right). On a smaller window the button shows a menu icon and the menu drops down
-under it.
+The menu holds the inbox, the agents' configuration, the open project's views and the settings. Its button,
+three lines, sits at the top left beside the Seismic logo; in the Mac app it sits at the start of
+the project's row, before the project's name. On a wide window, pointing at the button slides the
+menu in over the project for a look, and it slides away again once the pointer leaves it. A click
+on the button keeps it open as a sidebar on the left; the panel icon at the top of the sidebar
+closes it again. `⌘\` (`Ctrl+\` on Windows and Linux) does either. On a smaller window the menu
+drops down under the button.
 
 From top to bottom it holds:
 

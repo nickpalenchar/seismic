@@ -166,13 +166,21 @@ scripts/desktop-strings.ts` writes and a test keeps current (2026-11-24).
   the card. Tab moves focus to the Card actions menu. Esc also folds the card when that menu is open.
   The connection dots stay out of the Tab order: an arrow follows the pointer.
 - **The left menu docks wherever the window is wide enough** (2026-11-27): by the window's width
-  alone (more than 760 px and room for the project beside the menu), the menu is a sidebar, and
-  the button in the bar shows and hides it (Lucide `panel-left-open` / `panel-left-close`);
-  narrower, it drops down under that button (`square-menu`). A sheet opening on the right does
+  alone (more than 760 px and room for the project beside the menu), the menu is a sidebar;
+  narrower, it drops down under its button. A sheet opening on the right does
   not undock it: the sheet takes its width from what the menu leaves. Rejected: a pin inside the
   menu to choose between the two, a choice the window size already makes; undocking whenever a
   sheet leaves the project too little room, which swapped the sidebar for the dropdown each time
   a plan doc opened.
+- **The left menu peeks on hover and locks on click** (2026-12-13), as Notion's sidebar does: its
+  button is three lines (Lucide `menu`) everywhere. Where it docks, pointing at the button slides
+  the menu in over the project, as a panel from under the button to above the status bar that stays
+  while the pointer is on it; a click (or ⌘\ / Ctrl+\) keeps it open beside the project, where the
+  three lines leave and the menu's own `panel-left` button at its top (on every page of it) and the
+  same key let it go. Narrower, the key opens and closes the dropdown. The peek is for a mouse
+  alone: a tap would peek and lock at once. In the browser the button sits at the bar's start
+  beside the logo; in the app on a Mac the window's traffic lights take that place, so it floats at
+  the start of the project's row, before the project pill, and the logo stays in the bar alone.
 - **The left menu is about the open project** (2026-11-27): under Inbox and Configure agents, a
   "Project" section names the open project and lists its views (Canvas, Table, Queue, Parked,
   Archive); a "Configure" section holds Appearance, Settings and, below a line, the controls and
