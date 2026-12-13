@@ -68,7 +68,7 @@ import { attachTo, imageFiles } from './shots';
 import { cardDraft, drafted, fieldOn, focusedDraft, keepDrafts, MIC_DRAFT, SEISMIC_DRAFT, takesImages } from './draft';
 import { HoldToTalk, PushToTalk, SPACE_SHOWS_MS, TAP_MS, usePushToTalk, useTold } from './voice';
 import { acksClass, Toasts, useToasts } from './components/toast';
-import { layerOpen } from './components/ui';
+import { layerOpen, modalOpen } from './components/ui';
 import { videoOf } from './spot';
 import { cardHooks, shownState, stateVars } from './card';
 import { CardHandles, CardView, DepLinks, depHead, depWidth, linkPath, linkSpot, Edges, Links, Minimap, minimapArea, OldBunPill, PlanView, RestartPill, Sheet, SourcePill, TalkIcon, UpdatePill, WorkstationsPill } from './parts';
@@ -812,14 +812,18 @@ function Project({
       e.preventDefault();
       e.stopImmediatePropagation();
     };
-    const blur = () => { navEscapeHeld.current = false; navFocusOrigin.current = null; };
+    const blur = () => { navEscapeHeld.current = false; navFocusOrigin.current = null; navFocus.current = null; };
     const focused = (e: Pick<FocusEvent, 'target'>) => {
       if (e.target === document.body && lostNavFocus()) return;
       const el = e.target instanceof HTMLElement ? e.target : null;
       navFocusOrigin.current = el?.id === 'nav-lock' ? { el, kind: 'trigger' } : el?.closest('#nav') ? { el, kind: 'sidebar' } : null;
+      if (!navFocusOrigin.current && e.target !== document.body) navFocus.current = null;
     };
     const pointed = (e: PointerEvent) => {
-      if (!(e.target instanceof Element) || !e.target.closest('#nav, #nav-lock')) navFocusOrigin.current = null;
+      if (!(e.target instanceof Element) || !e.target.closest('#nav, #nav-lock')) {
+        navFocusOrigin.current = null;
+        navFocus.current = null;
+      }
     };
     addEventListener('keyup', up, true);
     addEventListener('blur', blur);
@@ -2695,6 +2699,7 @@ function Project({
   }
   const keys = useRef<(e: KeyboardEvent) => void>(() => {});
   keys.current = (e: KeyboardEvent) => {
+    if (e.key === 'Escape' && !navEscapeHeld.current && (modalOpen() || (e.target instanceof Element && e.target.closest('[role=menu], [role=listbox], [data-slot=popover-content]')))) return;
     if (e.key === 'Escape' && (navEscapeHeld.current || (navPeekRef.current && !navLeftNow() && navDocksNow()))) {
       navEscapeHeld.current = true;
       e.preventDefault();

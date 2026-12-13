@@ -173,18 +173,51 @@ export const isMenuKey = (
   platform = typeof navigator !== 'undefined' ? navigator.platform : '',
 ) => (menuCombo(platform)[0] === '⌘' ? e.metaKey && !e.ctrlKey : e.ctrlKey && !e.metaKey) && !e.altKey && !e.shiftKey && (e.code === 'Backslash' || e.key === '\\');
 
+/** Focus after rendering and visibility transitions, unless newer input or focus supersedes the handoff. */
+function focusAfterRender(find: () => HTMLElement | null | undefined) {
+  let cancelled = false;
+  let moving = false;
+  let frame = 0;
+  const cleanup = () => {
+    removeEventListener('focusin', focused, true);
+    removeEventListener('pointerdown', cancel, true);
+    removeEventListener('keydown', keyed, true);
+    removeEventListener('blur', cancel);
+  };
+  const cancel = () => { cancelled = true; cancelAnimationFrame(frame); cleanup(); };
+  const focused = (e: FocusEvent) => { if (!moving && e.target !== document.body) cancel(); };
+  const keyed = (e: KeyboardEvent) => { if (!e.repeat) cancel(); };
+  addEventListener('focusin', focused, true);
+  addEventListener('pointerdown', cancel, true);
+  addEventListener('keydown', keyed, true);
+  addEventListener('blur', cancel);
+  frame = requestAnimationFrame(async () => {
+    try {
+      if (cancelled || modalOpen()) return;
+      const target = find();
+      if (!target) return;
+      moving = true;
+      target.focus({ preventScroll: true });
+      moving = false;
+      if (document.activeElement === target) return;
+      const waitingAt = document.activeElement;
+      await Promise.allSettled(target.closest('#nav')?.getAnimations().map((animation) => animation.finished) ?? []);
+      if (!cancelled && !modalOpen() && target.isConnected && document.activeElement === waitingAt) {
+        moving = true;
+        target.focus({ preventScroll: true });
+        moving = false;
+      }
+    } finally {
+      moving = false;
+      cleanup();
+    }
+  });
+  return cancel;
+}
+
 /** Focus the menu's replacement control after it mounts and becomes visible; return its cancellation. */
 export function focusMenuControl(on: boolean) {
-  let cancelled = false;
-  const frame = requestAnimationFrame(async () => {
-    const target = on ? [...document.querySelectorAll<HTMLElement>('[data-nav-unlock]')].find((b) => !b.closest('[inert]')) : document.getElementById('nav-lock');
-    if (!target) return;
-    target.focus({ preventScroll: true });
-    if (document.activeElement === target) return;
-    await Promise.allSettled(target.closest('#nav')?.getAnimations().map((animation) => animation.finished) ?? []);
-    if (!cancelled && target.isConnected) target.focus({ preventScroll: true });
-  });
-  return () => { cancelled = true; cancelAnimationFrame(frame); };
+  return focusAfterRender(() => on ? [...document.querySelectorAll<HTMLElement>('[data-nav-unlock]')].find((b) => !b.closest('[inert]')) : document.getElementById('nav-lock'));
 }
 
 /** A label with its key beside it, for a tooltip. */
@@ -444,15 +477,14 @@ function MenuBody({ floating, titlebar, phone, docked, onClose, ...p }: MenuProp
     if (previousPage.current !== page) {
       const from = previousPage.current;
       const target = page === 'agents' ? backButton : page === 'inbox' ? inboxBackButton : page === 'appearance' ? appearanceBackButton : from === 'appearance' ? appearanceButton : from === 'inbox' ? inboxButton : configureButton;
-      const frame = requestAnimationFrame(() => target.current?.focus({ preventScroll: true }));
       previousPage.current = page;
-      return () => cancelAnimationFrame(frame);
+      return focusAfterRender(() => target.current);
     }
   }, [page]);
   const go = (next: typeof page) => {
     if (next !== page) setPage(next);
   };
-  const scroller = docked && pageScroller(titlebar);
+  const scroller = docked && pageScroller(!!onClose);
   const m = t.leftMenu;
   const drag = titlebar ? { 'data-tauri-drag-region': '' } : {};
   
@@ -500,7 +532,7 @@ function MenuBody({ floating, titlebar, phone, docked, onClose, ...p }: MenuProp
       <div className={cn(pageClass(page !== 'main', !docked && page !== 'main'), docked && 'flex flex-col self-stretch')} inert={page !== 'main'}>
         <div className={cn(scroller, docked && 'flex-1 pb-2')}>
         {!phone && !titlebar && <HostSwitcher />}
-        <div className={head(titlebar)} {...drag}>
+        <div className={head(titlebar, !!onClose)} {...drag}>
           {onClose && titlebar && <CloseMenu onClose={onClose} />}
           {!titlebar && <NavList className={cn(list, 'min-w-0 flex-1')}>{inbox}</NavList>}
           {onClose && !titlebar && <CloseMenu onClose={onClose} />}
@@ -546,7 +578,7 @@ function MenuBody({ floating, titlebar, phone, docked, onClose, ...p }: MenuProp
       </InMenu.Provider>
       <InMenu.Provider value={!floating ? null : page === 'agents' ? ACTIVE : INACTIVE}>
       <div {...subPage('agents')}>
-        <div className={head(titlebar)} {...drag}>
+        <div className={head(titlebar, !!onClose)} {...drag}>
           {onClose && titlebar && <CloseMenu onClose={onClose} />}
           <Act sidebarItem={false} className="-ml-0.5 flex h-8 min-w-0 cursor-pointer items-center gap-2 rounded-sm bg-transparent px-2.5 text-base text-foreground hover:bg-muted" ref={backButton} keep onAct={() => go('main')} tip={m.back} aria-label={m.back}>
             <ArrowLeft size={16} strokeWidth={2} aria-hidden />
@@ -570,7 +602,7 @@ function MenuBody({ floating, titlebar, phone, docked, onClose, ...p }: MenuProp
       <InMenu.Provider value={!floating ? null : page === 'inbox' ? ACTIVE : INACTIVE}>
       { }
       <div {...subPage('inbox', true)}>
-        <div className={head(titlebar)} {...drag}>
+        <div className={head(titlebar, !!onClose)} {...drag}>
           {onClose && titlebar && <CloseMenu onClose={onClose} />}
           <Act sidebarItem={false} className="-ml-0.5 flex h-8 min-w-0 cursor-pointer items-center gap-2 rounded-sm bg-transparent px-2.5 text-base text-foreground hover:bg-muted" ref={inboxBackButton} keep onAct={() => go('main')} tip={m.back} aria-label={m.back}>
             <ArrowLeft size={16} strokeWidth={2} aria-hidden />
@@ -587,7 +619,7 @@ function MenuBody({ floating, titlebar, phone, docked, onClose, ...p }: MenuProp
       <InMenu.Provider value={!floating ? null : page === 'appearance' ? ACTIVE : INACTIVE}>
       { }
       <div {...subPage('appearance', true)}>
-        <div className={head(titlebar)} {...drag}>
+        <div className={head(titlebar, !!onClose)} {...drag}>
           {onClose && titlebar && <CloseMenu onClose={onClose} />}
           <Act sidebarItem={false} className="-ml-0.5 flex h-8 min-w-0 cursor-pointer items-center gap-2 rounded-sm bg-transparent px-2.5 text-base text-foreground hover:bg-muted" ref={appearanceBackButton} keep onAct={() => go('main')} tip={m.back} aria-label={m.back}>
             <ArrowLeft size={16} strokeWidth={2} aria-hidden />
@@ -683,22 +715,23 @@ function CloseMenu({ onClose }: { onClose: (keyboard: boolean) => void }) {
 const pageClass = (away: boolean, collapsed = away) => cn('min-w-0', away && 'invisible [transition:visibility_0s_.3s]', collapsed && 'h-0');
 
 /**
- * A page's head: the inbox's entry or the way back. In the app on a Mac the window's
- * traffic lights sit in it, as tall as the bar; it stays put as the list scrolls under it (a sticky box
- * keeps clear of its scroller's padding, hence the negative top).
+ * A page's head: the inbox's entry or the way back. With Close present it stays put as the list
+ * scrolls; in the Mac app the traffic lights sit in it too. The sticky box
+ * keeps clear of its scroller's padding, hence the negative top.
  */
-const head = (titlebar?: boolean) =>
+const head = (titlebar?: boolean, pinned?: boolean) =>
   cn(
     'mb-0.5 flex min-h-8 items-center gap-2.5',
-    titlebar && 'sticky -top-3.5 z-1 -mx-3.5 -mt-3.5 h-[50px] bg-surface/88 pr-3.5 pl-23 backdrop-blur-[16px] reduced:bg-surface',
+    pinned && 'sticky -top-3.5 z-1 -mx-3.5 -mt-3.5 h-[50px] bg-surface/88 px-3.5 backdrop-blur-[16px] reduced:bg-surface',
+    titlebar && 'pl-23',
   );
 
 /**
  * A docked page's scroller: it scrolls up and down only. It is the `menu` container there, so the
- * page's queries measure the width inside its padding, as the dropdown's grid does. In the app on a
- * Mac it keeps the sticky head's height clear when it brings a focused entry into view.
+ * page's queries measure the width inside its padding, as the dropdown's grid does. When pinned,
+ * it keeps the sticky head's height clear when it brings a focused entry into view.
  */
-const pageScroller = (titlebar?: boolean) => cn('@container/menu min-h-0 overflow-x-hidden overflow-y-auto px-3.5 pt-3.5', titlebar && 'scroll-pt-[50px]');
+const pageScroller = (pinned?: boolean) => cn('@container/menu min-h-0 overflow-x-hidden overflow-y-auto px-3.5 pt-3.5', pinned && 'scroll-pt-[50px]');
 
 /**
  * The Configure section's box: docked, at the foot of the menu, below the list's scroller, so it
