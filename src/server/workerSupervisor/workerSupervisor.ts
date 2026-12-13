@@ -4875,7 +4875,7 @@ export function describeTool(name: string, input: Record<string, unknown>, t: Me
     case 'Write':
       return t.tool.write(file('file_path'));
     case 'Bash':
-      return `$ ${clip(s('command').replace(/\s*\\\r?\n\s*/g, ' ').split('\n')[0]!, 120)}`;
+      return `$ ${clip(s('command').replace(/\\\r?\n/g, '').split('\n')[0]!, 120)}`;
     case 'Grep':
       return t.tool.grep(clip(s('pattern'), 60));
     case 'Glob':

@@ -67,6 +67,20 @@ test('a session runs a turn, calls a Seismic tool over the MCP endpoint and ends
   await until(() => events.filter((e) => e.type === 'idle').length === 2);
 });
 
+test('failed searches keep their tool name when completion omits parameters', async () => {
+  const events: AgentEvent[] = [];
+  start(spec(workstation(), events), 'SEARCH grep_search needle\nSEARCH search_web news');
+  await until(() => events.some((e) => e.type === 'idle'));
+  expect(events.filter((e) => e.type === 'tool' || e.type === 'toolDone')).toEqual([
+    { type: 'tool', name: 'Grep', input: { pattern: 'needle' } },
+    { type: 'toolDone', name: 'Grep', ok: false },
+    { type: 'tool', name: 'WebSearch', input: { query: 'news' } },
+    { type: 'toolDone', name: 'WebSearch', ok: false },
+  ]);
+  expect(nativeTool('grep_search').name).toBe('Grep');
+  expect(nativeTool('search_web').name).toBe('WebSearch');
+});
+
 test('a second message waits for the turn, a failed turn reports the usage limit, resume names the conversation', async () => {
   const repo = workstation();
   const events: AgentEvent[] = [];
@@ -343,7 +357,9 @@ test('agy steps name the file, command or search behind them in the activity log
   expect(line('read_file', { Path: '/w/src/server/app.ts', StartLine: 1, EndLine: 40 })).toBe('Reads server/app.ts');
   expect(line('edit_file', { Path: '/w/src/ui/detail.tsx', Target: 'a', Replacement: 'b' })).toBe('Edits ui/detail.tsx');
   expect(line('write_file', { Path: '/w/docs/plan/x.md', Content: '#' })).toBe('Writes plan/x.md');
-  expect(line('run_command', { CommandLine: 'rm -rf \\\n  dist build' })).toBe('$ rm -rf dist build');
+  expect(line('run_command', { CommandLine: 'rm -rf \\\n  dist build' })).toBe('$ rm -rf   dist build');
+  expect(line('run_command', { CommandLine: 'cat src/\\\napp.ts' })).toBe('$ cat src/app.ts');
+  expect(line('run_command', { CommandLine: 'cat src/ \\\n  app.ts' })).toBe('$ cat src/   app.ts');
   expect(line('search_web', { query: 'bun test parallel' })).toBe('Searches the web for “bun test parallel”');
   expect(line('grep_search', { Query: 'spotifyClientId', SearchPath: '/w/src' })).toBe('Searches for “spotifyClientId”');
 });

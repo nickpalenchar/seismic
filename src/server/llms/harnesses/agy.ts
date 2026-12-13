@@ -318,8 +318,8 @@ export function nativeTool(name: string, parameters: Record<string, unknown> = {
   const file = first('Path', 'AbsolutePath', 'TargetFile', 'FilePath', 'DirectoryPath', 'SearchPath', 'path', 'file_path');
   const query = first('Query', 'query', 'Pattern', 'pattern');
   if (/command|shell|terminal|exec|bash/i.test(name)) return { name: 'Bash', input: { command: first('CommandLine', 'command', 'cmd') || name } };
-  if (/web/i.test(name) && query) return { name: 'WebSearch', input: { query } };
-  if (/grep|search/i.test(name) && query) return { name: 'Grep', input: { pattern: query, ...(file ? { path: file } : {}) } };
+  if (/web/i.test(name) && (query || /search/i.test(name))) return { name: 'WebSearch', input: { query } };
+  if (/grep|search/i.test(name)) return { name: 'Grep', input: { pattern: query, ...(file ? { path: file } : {}) } };
   if (/write|create_file/i.test(name)) return { name: 'Write', input: { ...parameters, file_path: file } };
   if (/edit|replace|patch|delete/i.test(name)) return { name: 'Edit', input: { ...parameters, file_path: file } };
   if (/view|read|list|grep|find|search|open/i.test(name)) return { name: 'Read', input: { ...parameters, file_path: file } };
@@ -372,7 +372,7 @@ export function createAgyRuntime(launch: Launch = launchInstalled, executable: (
       try { closeConfig.current = installMcpConfig(spec.cwd); } catch (error) { endpoint.dispose(); throw error; }
 
       const queue: string[] = [];
-      const seen = new Set<number>();
+      const seen = new Map<number, string>();
       
       const own = (name: string, parameters?: Record<string, unknown> | null) => name === 'call_mcp_tool' ? parameters?.ServerName === AGY_SERVER : [...registration.tools.keys()].some((w) => name === w || name.endsWith(w));
       let closing = false;
@@ -489,12 +489,13 @@ export function createAgyRuntime(launch: Launch = launchInstalled, executable: (
           else if (s.step_type === 'tool' && s.tool_name && !own(s.tool_name, s.tool_info?.parameters)) {
             const index = s.step_index ?? -1;
             if (!seen.has(index) && s.state === 'ACTIVE') {
-              seen.add(index);
               const t = nativeTool(s.tool_name, s.tool_info?.parameters ?? {});
+              seen.set(index, t.name);
               emit({ type: 'tool', name: t.name, input: t.input });
             } else if (s.state === 'DONE' || s.state === 'ERROR') {
+              const name = seen.get(index) ?? nativeTool(s.tool_name, s.tool_info?.parameters ?? {}).name;
               seen.delete(index);
-              emit({ type: 'toolDone', name: nativeTool(s.tool_name).name, ok: s.state === 'DONE' });
+              emit({ type: 'toolDone', name, ok: s.state === 'DONE' });
             }
           }
         } else if (parsed.event === 'result') {

@@ -49,10 +49,14 @@ for await (const chunk of process.stdin) {
     if (first) { out({ event: 'step_update', step_update: { step_type: 'agent_response', step_index: step++, state: 'ACTIVE', text_delta: `ARGV ${JSON.stringify(args)} ` } }); first = false; }
     let failed = false;
     for (const directive of frame.message.content.split('\n')) {
-      const m = /^(CALL|RUN|FAIL)\b\s*(\S*)\s*(.*)$/.exec(directive.trim());
+      const m = /^(CALL|RUN|SEARCH|FAIL)\b\s*(\S*)\s*(.*)$/.exec(directive.trim());
       if (!m) continue;
       if (m[1] === 'FAIL') failed = true;
-      else if (m[1] === 'RUN') {
+      else if (m[1] === 'SEARCH') {
+        const index = step++;
+        out({ event: 'step_update', step_update: { step_type: 'tool', step_index: index, state: 'ACTIVE', tool_name: m[2], tool_info: { parameters: { Query: m[3] } } } });
+        out({ event: 'step_update', step_update: { step_type: 'tool', step_index: index, state: 'ERROR', tool_name: m[2] } });
+      } else if (m[1] === 'RUN') {
         const index = step++;
         const command = [m[2], m[3]].filter(Boolean).join(' ');
         out({ event: 'step_update', step_update: { step_type: 'tool', step_index: index, state: 'ACTIVE', tool_name: 'run_command', tool_info: { parameters: { command } } } });
