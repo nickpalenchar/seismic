@@ -239,3 +239,10 @@ scripts/desktop-strings.ts` writes and a test keeps current (2026-11-24).
 - **Esc in a docked sheet's inner view** goes back to its list: the docked sheet's Radix layer
   prevents Esc's default and the page's key handler listens in the capture phase, so the view
   marks itself `data-esc-back` and the page leaves Esc there to it.
+- **A card link is one pill everywhere** (2026-12-13): `CardPill` (`cardLink.tsx`) draws it in
+  rendered text and in the description field, which renders it through a portal into each pill's
+  element, so a pill there follows its card live. Rejected: `renderToStaticMarkup` in the field,
+  which pulled `react-dom/server` into the page and over its size budget. In the field, Backspace or
+  Delete next to a pill selects it, ringed, and only a second press deletes it (the owner's choice,
+  against losing a pill to one key too many). Copying or cutting text with pills, in the field or
+  in rendered text, puts each pill on the clipboard as its card's title in double asterisks.

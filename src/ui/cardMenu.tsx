@@ -5,7 +5,7 @@
 
 
 
-import { type ClipboardEvent, forwardRef, useContext, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
+import { type ClipboardEvent, forwardRef, type KeyboardEvent, useContext, useEffect, useImperativeHandle, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Item } from '../core/types';
 import { cardPath } from './address';
@@ -38,6 +38,20 @@ function pill(href: string, text: string): HTMLSpanElement {
   el.dataset.href = href;
   el.dataset.text = text;
   return el;
+}
+
+/** The pill right before the caret (`back`) or right after it, where the caret stands next to one. */
+function pillBeside(root: HTMLElement, back: boolean): HTMLElement | null {
+  const sel = getSelection();
+  if (!sel?.rangeCount || !sel.isCollapsed || !sel.anchorNode || !root.contains(sel.anchorNode)) return null;
+  const at = sel.anchorNode;
+  let next: Node | null | undefined;
+  if (at.nodeType === 3) {
+    if (back ? sel.anchorOffset > 0 : sel.anchorOffset < (at.nodeValue ?? '').length) return null;
+    next = back ? at.previousSibling : at.nextSibling;
+  } else next = at.childNodes[back ? sel.anchorOffset - 1 : sel.anchorOffset];
+  while (next?.nodeType === 3 && !next.nodeValue) next = back ? next.previousSibling : next.nextSibling;
+  return next instanceof HTMLElement && next.dataset.href ? next : null;
 }
 
 /** The field's content for `md`: a block per line, its words and its pills. */
@@ -126,6 +140,28 @@ export const LinkField = forwardRef<
     if (now.length === pills.length && now.every((p, k) => p === pills[k])) return;
     for (const p of now) if (!pills.includes(p)) p.replaceChildren();
     setPills(now);
+  };
+  useEffect(() => {
+    const mark = () => {
+      const sel = getSelection();
+      for (const p of root.current?.querySelectorAll<HTMLElement>('[data-href]') ?? []) p.toggleAttribute('data-picked', !!sel && !sel.isCollapsed && sel.containsNode(p));
+    };
+    document.addEventListener('selectionchange', mark);
+    return () => document.removeEventListener('selectionchange', mark);
+  }, []);
+  /**
+   * Backspace or Delete next to a pill selects it first, ringed, and only a second press deletes it,
+   * so a pill is not lost to one key too many.
+   */
+  const pickFirst = (e: KeyboardEvent<HTMLDivElement>) => {
+    if ((e.key !== 'Backspace' && e.key !== 'Delete') || e.altKey || e.metaKey || e.ctrlKey || e.shiftKey || !root.current) return;
+    const p = pillBeside(root.current, e.key === 'Backspace');
+    if (!p) return;
+    e.preventDefault();
+    const r = document.createRange();
+    r.selectNode(p);
+    getSelection()?.removeAllRanges();
+    getSelection()?.addRange(r);
   };
   const lookAtCursor = () => {
     const el = root.current;
@@ -219,7 +255,10 @@ export const LinkField = forwardRef<
           e.preventDefault();
           document.execCommand('insertText', false, e.clipboardData.getData('text/plain'));
         }}
-        onKeyDown={list.onKeyDown}
+        onKeyDown={(e) => {
+          list.onKeyDown(e);
+          if (!e.defaultPrevented) pickFirst(e);
+        }}
       />
       {pills.map((p) => createPortal(<CardPill card={referenced(items, p.dataset.href!)} text={p.dataset.text!} />, p))}
       {menu.length > 0 && <CardMenu cards={menu} box={list} at={found?.place} />}
