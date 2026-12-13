@@ -55,6 +55,7 @@ const en = {
     write: (file: string) => `Writes ${file}`,
     grep: (pattern: string) => `Searches for “${pattern}”`,
     glob: (pattern: string) => `Looks for files ${pattern}`,
+    web: (query: string) => `Searches the web for “${query}”`,
     todo: 'Plans the next steps',
   },
   worker: {

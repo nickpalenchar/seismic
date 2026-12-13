@@ -308,11 +308,21 @@ const frame = z.object({
   result: z.object({ status: z.string().optional(), error: z.string().nullish() }).passthrough().optional(),
 });
 
-/** What `agy` calls a tool of its own, as the Claude tool the orchestration knows it by. */
+/**
+ * What `agy` calls a tool of its own, as the Claude tool the orchestration knows it by, with its file,
+ * command or query under the Claude tool's keys so the activity log can name them. agy names the
+ * file `Path` (read_file, edit_file, write_file); the other keys cover its older and listing tools.
+ */
 export function nativeTool(name: string, parameters: Record<string, unknown> = {}): { name: string; input: Record<string, unknown> } {
-  if (/command|shell|terminal|exec|bash/i.test(name)) return { name: 'Bash', input: { command: parameters.command ?? parameters.CommandLine ?? parameters.cmd ?? name } };
-  if (/edit|write|replace|patch|create_file|delete/i.test(name)) return { name: 'Edit', input: parameters };
-  if (/view|read|list|grep|find|search|open/i.test(name)) return { name: 'Read', input: parameters };
+  const first = (...keys: string[]) => keys.map((k) => parameters[k]).find((v): v is string => typeof v === 'string' && v !== '') ?? '';
+  const file = first('Path', 'AbsolutePath', 'TargetFile', 'FilePath', 'DirectoryPath', 'SearchPath', 'path', 'file_path');
+  const query = first('Query', 'query', 'Pattern', 'pattern');
+  if (/command|shell|terminal|exec|bash/i.test(name)) return { name: 'Bash', input: { command: first('CommandLine', 'command', 'cmd') || name } };
+  if (/web/i.test(name) && query) return { name: 'WebSearch', input: { query } };
+  if (/grep|search/i.test(name) && query) return { name: 'Grep', input: { pattern: query, ...(file ? { path: file } : {}) } };
+  if (/write|create_file/i.test(name)) return { name: 'Write', input: { ...parameters, file_path: file } };
+  if (/edit|replace|patch|delete/i.test(name)) return { name: 'Edit', input: { ...parameters, file_path: file } };
+  if (/view|read|list|grep|find|search|open/i.test(name)) return { name: 'Read', input: { ...parameters, file_path: file } };
   return { name, input: parameters };
 }
 

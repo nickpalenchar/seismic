@@ -18,6 +18,8 @@ import { environment, SessionRegistry, useSessionRegistry } from '../../../llms/
 import type { AgentEvent, AgentSession, AgentSpec, AgentTool } from '../../../runtime';
 import { gitRepo, until } from '../../helpers/testing';
 import { git } from '../../../workstations';
+import { MESSAGES } from '../../../../core/messages';
+import { describeTool } from '../../../workerSupervisor/workerSupervisor';
 
 const fake = join(fixturesDir, 'fakeAgy.ts');
 const fixtureModels = () => parseAgyModels(readFileSync(join(fixturesDir, 'agy-models.txt'), 'utf8'));
@@ -330,7 +332,20 @@ test('parsing: models, limits, native tools', () => {
   expect(parseAgyModels('Fetching available models...\n* gemini-pro (default)\n- gemini-flash\n').map((m) => [m.model, m.isDefault])).toEqual([['gemini-pro', true], ['gemini-flash', false]]);
   expect(agyLimit('RESOURCE_EXHAUSTED: retry in 2 hours', 0)).toEqual({ resetsAt: 7_200_000 });
   expect(agyLimit('boom')).toBeUndefined();
-  expect(nativeTool('write_to_file', { path: 'a' }).name).toBe('Edit');
+  expect(nativeTool('write_to_file', { path: 'a' }).name).toBe('Write');
+});
+
+test('agy steps name the file, command or search behind them in the activity log', () => {
+  const line = (name: string, parameters: Record<string, unknown>) => {
+    const t = nativeTool(name, parameters);
+    return describeTool(t.name, t.input, MESSAGES.en);
+  };
+  expect(line('read_file', { Path: '/w/src/server/app.ts', StartLine: 1, EndLine: 40 })).toBe('Reads server/app.ts');
+  expect(line('edit_file', { Path: '/w/src/ui/detail.tsx', Target: 'a', Replacement: 'b' })).toBe('Edits ui/detail.tsx');
+  expect(line('write_file', { Path: '/w/docs/plan/x.md', Content: '#' })).toBe('Writes plan/x.md');
+  expect(line('run_command', { CommandLine: 'rm -rf \\\n  dist build' })).toBe('$ rm -rf dist build');
+  expect(line('search_web', { query: 'bun test parallel' })).toBe('Searches the web for “bun test parallel”');
+  expect(line('grep_search', { Query: 'spotifyClientId', SearchPath: '/w/src' })).toBe('Searches for “spotifyClientId”');
 });
 
 test('the usage limits of a real `agy -p /usage` answer, each scoped to its group of models', () => {
