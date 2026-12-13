@@ -798,6 +798,7 @@ function Project({
   const [navPeek, setNavPeek, navPeekRef] = useLive(false);
   const [navPeekTop, setNavPeekTop] = useState(56);
   const navPeekTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const navFocus = useRef<boolean | null>(null);
   /** The pointer on the menu's button or on the menu it slid in: it stays; off both a moment, it slides out. */
   const peekNav = (on: boolean, at?: DOMRect) => {
     clearTimeout(navPeekTimer.current);
@@ -820,7 +821,7 @@ function Project({
     setNavHidden(!on);
     saveNavHidden(!on);
     const el = document.activeElement;
-    if (el && ((keyboard && el.closest('#nav-lock, [data-nav-unlock]')) || (!on && el.closest('#nav') && (keyboard || el.matches(':focus-visible'))))) requestAnimationFrame(() => (on ? [...document.querySelectorAll<HTMLElement>('[data-nav-unlock]')].find((b) => !b.closest('[inert]')) : document.getElementById('nav-lock'))?.focus({ preventScroll: true }));
+    if (el && ((keyboard && el.closest('#nav-lock, [data-nav-unlock]')) || (!on && el.closest('#nav') && (keyboard || el.matches(':focus-visible'))))) navFocus.current = on;
   };
   /**
    * What the panels docked at the window's edges take of it, as just set: the sheet on the right and
@@ -2077,6 +2078,21 @@ function Project({
   const side = sideNow();
   const macTitlebar = window.seismicApp?.platform === 'macos';
   const desktopMenu = !!window.seismicApp;
+  useEffect(() => {
+    const on = navFocus.current;
+    if (on === null) return;
+    const target = on ? [...document.querySelectorAll<HTMLElement>('[data-nav-unlock]')].find((b) => !b.closest('[inert]')) : document.getElementById('nav-lock');
+    if (!target) return;
+    navFocus.current = null;
+    let cancelled = false;
+    const frame = requestAnimationFrame(async () => {
+      target.focus({ preventScroll: true });
+      if (document.activeElement === target) return;
+      await Promise.allSettled(target.closest('#nav')?.getAnimations().map((animation) => animation.finished) ?? []);
+      if (!cancelled && target.isConnected) target.focus({ preventScroll: true });
+    });
+    return () => { cancelled = true; cancelAnimationFrame(frame); };
+  }, [side.left]);
   const quickSide = useRef(0);
   useEffect(() => {
     const from = camSide.current;
