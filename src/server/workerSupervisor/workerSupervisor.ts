@@ -4875,7 +4875,7 @@ export function describeTool(name: string, input: Record<string, unknown>, t: Me
     case 'Write':
       return t.tool.write(file('file_path'));
     case 'Bash':
-      return `$ ${clip(s('command').replace(/\\\r?\n/g, '').split('\n')[0]!, 120)}`;
+      return `$ ${clip(commandPreview(s('command')), 120)}`;
     case 'Grep':
       return t.tool.grep(clip(s('pattern'), 60));
     case 'Glob':
@@ -4890,6 +4890,44 @@ export function describeTool(name: string, input: Record<string, unknown>, t: Me
     default:
       return name;
   }
+}
+
+/** The first shell line, with only active backslash-newline continuations removed. */
+function commandPreview(command: string): string {
+  let line = '';
+  let quote: "'" | '"' | null = null;
+  let wordStart = true;
+  let comment = false;
+  for (let i = 0; i < command.length; i++) {
+    const ch = command[i]!;
+    const newline = command[i + 1] === '\n' ? 1 : command[i + 1] === '\r' && command[i + 2] === '\n' ? 2 : 0;
+    if (ch === '\\' && newline && quote !== "'" && !comment) {
+      i += newline;
+      continue;
+    }
+    if (ch === '\n' || ch === '\r' && command[i + 1] === '\n') break;
+    line += ch;
+    if (comment) continue;
+    if (quote === "'") {
+      if (ch === "'") quote = null;
+    } else if (quote === '"') {
+      if (ch === '"') quote = null;
+      else if (ch === '\\' && ['"', '\\', '$', '`'].includes(command[i + 1] ?? '')) line += command[++i]!;
+    } else if (ch === '\\' && i + 1 < command.length) {
+      line += command[++i]!;
+      wordStart = false;
+    } else if (ch === "'" || ch === '"') {
+      quote = ch;
+      wordStart = false;
+    } else if (ch === '#' && wordStart) {
+      comment = true;
+    } else if (/\s|[;&|()<>]/.test(ch)) {
+      wordStart = true;
+    } else {
+      wordStart = false;
+    }
+  }
+  return line;
 }
 
 /** What a tool call that needs the owner's permission does, as the question shows it: a command whole, line by line as code, else its log line or its input. */

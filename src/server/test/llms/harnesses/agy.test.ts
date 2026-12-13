@@ -360,6 +360,11 @@ test('agy steps name the file, command or search behind them in the activity log
   expect(line('run_command', { CommandLine: 'rm -rf \\\n  dist build' })).toBe('$ rm -rf   dist build');
   expect(line('run_command', { CommandLine: 'cat src/\\\napp.ts' })).toBe('$ cat src/app.ts');
   expect(line('run_command', { CommandLine: 'cat src/ \\\n  app.ts' })).toBe('$ cat src/   app.ts');
+  expect(line('run_command', { CommandLine: 'echo "src/\\\napp.ts"' })).toBe('$ echo "src/app.ts"');
+  expect(line('run_command', { CommandLine: "echo '\\\nnext'" })).toBe("$ echo '\\");
+  expect(line('run_command', { CommandLine: 'echo \\\\\nnext' })).toBe('$ echo \\\\');
+  expect(line('run_command', { CommandLine: 'echo ok # \\\nnext' })).toBe('$ echo ok # \\');
+  expect(line('run_command', { CommandLine: 'echo foo#\\\nbar' })).toBe('$ echo foo#bar');
   expect(line('search_web', { query: 'bun test parallel' })).toBe('Searches the web for “bun test parallel”');
   expect(line('grep_search', { Query: 'spotifyClientId', SearchPath: '/w/src' })).toBe('Searches for “spotifyClientId”');
 });
